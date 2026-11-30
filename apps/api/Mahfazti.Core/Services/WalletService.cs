@@ -17,17 +17,20 @@ namespace Mahfazti.Core.Services
         private readonly IRepository<Category> _categoryRepository;
         private readonly IRepository<Account> _accountRepository;
         private readonly ILogger<WalletService> _logger;
+        private readonly IRepository<AccountAssetTransaction>? _assetTxRepo;
 
         public WalletService(
             IRepository<WalletTransaction> transactionRepository,
             IRepository<Category> categoryRepository,
             IRepository<Account> accountRepository,
-            ILogger<WalletService> logger)
+            ILogger<WalletService> logger,
+            IRepository<AccountAssetTransaction>? assetTxRepo = null)
         {
             _transactionRepository = transactionRepository;
             _categoryRepository = categoryRepository;
             _accountRepository = accountRepository;
             _logger = logger;
+            _assetTxRepo = assetTxRepo;
         }
 
         public async Task<WalletHomeDataDto> GetHomeDataAsync(
@@ -69,11 +72,13 @@ namespace Mahfazti.Core.Services
                 )) ?? new List<WalletTransaction>();
 
                 var periodDeposits = allMatching
-                    .Where(t => IsType(t.Type, "Deposit") || IsType(t.Type, "Income") || (IsType(t.Type, "Transfer") && accountId.HasValue && t.ToAccountId == accountId))
+                    .Where(t => (IsType(t.Type, "Deposit") || IsType(t.Type, "Income") || (IsType(t.Type, "Transfer") && accountId.HasValue && t.ToAccountId == accountId))
+                                && (t.Tags == null || (!t.Tags.Contains("asset_sale") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("asset_liquidation"))))
                     .Sum(t => t.Amount);
 
                 var periodWithdrawals = allMatching
-                    .Where(t => IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense") || (IsType(t.Type, "Transfer") && accountId.HasValue && t.AccountId == accountId))
+                    .Where(t => (IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense") || (IsType(t.Type, "Transfer") && accountId.HasValue && t.AccountId == accountId))
+                                && (t.Tags == null || (!t.Tags.Contains("asset_purchase") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer"))))
                     .Sum(t => t.Amount + t.TransferFee);
 
                 return new WalletHomeDataDto
@@ -106,16 +111,23 @@ namespace Mahfazti.Core.Services
             }
 
             var accounts = (await _accountRepository.GetAllAsync(
-                a => a.UserId == userId && !a.IsDeleted && !a.ExcludeFromTotal,
+                a => a.UserId == userId && !a.IsDeleted,
                 isTracking: false)) ?? new List<Account>();
 
             if (accounts.Count == 0)
                 return (await GetBalanceAsync(userId, accountId)).TotalBalance;
 
-            return accounts
+            var financialAccounts = accounts.Where(a =>
+                !string.Equals(a.Type, "gold", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(a.Type, "silver", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(a.Type, "investment", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(a.Type, "certificate", StringComparison.OrdinalIgnoreCase) &&
+                string.IsNullOrEmpty(a.PropertyCategory));
+
+            return financialAccounts
                        .Where(a => !string.Equals(a.Type, "credit_card", StringComparison.OrdinalIgnoreCase))
                        .Sum(a => a.Balance)
-                   - accounts
+                   - financialAccounts
                        .Where(a => string.Equals(a.Type, "credit_card", StringComparison.OrdinalIgnoreCase))
                        .Sum(a => Math.Abs(a.Balance));
         }
@@ -150,17 +162,24 @@ namespace Mahfazti.Core.Services
                     }
                 }
 
-                // Overall balance from non-excluded accounts
+                // Overall balance from financial accounts (excludes precious metals)
                 var accounts = (await _accountRepository.GetAllAsync(
-                    a => a.UserId == userId && !a.IsDeleted && !a.ExcludeFromTotal,
+                    a => a.UserId == userId && !a.IsDeleted,
                     isTracking: false
                 )) ?? new List<Account>();
 
                 decimal totalBalance = 0m;
-                if (accounts.Any())
+                var financialAccounts = accounts.Where(a =>
+                    !string.Equals(a.Type, "gold", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(a.Type, "silver", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(a.Type, "investment", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(a.Type, "certificate", StringComparison.OrdinalIgnoreCase) &&
+                    string.IsNullOrEmpty(a.PropertyCategory)).ToList();
+
+                if (financialAccounts.Any())
                 {
-                    totalBalance = accounts.Where(a => a.Type != "credit_card").Sum(a => a.Balance)
-                                 - accounts.Where(a => a.Type == "credit_card").Sum(a => Math.Abs(a.Balance));
+                    totalBalance = financialAccounts.Where(a => a.Type != "credit_card").Sum(a => a.Balance)
+                                 - financialAccounts.Where(a => a.Type == "credit_card").Sum(a => Math.Abs(a.Balance));
                 }
 
                 var allTx = (await _transactionRepository.GetAllAsync(
@@ -168,8 +187,8 @@ namespace Mahfazti.Core.Services
                     isTracking: false
                 )) ?? new List<WalletTransaction>();
 
-                var totalDep = allTx.Where(t => IsType(t.Type, "Deposit") || IsType(t.Type, "Income")).Sum(t => t.Amount);
-                var totalWth = allTx.Where(t => IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense")).Sum(t => t.Amount + t.TransferFee);
+                var totalDep = allTx.Where(t => (IsType(t.Type, "Deposit") || IsType(t.Type, "Income")) && (t.Tags == null || (!t.Tags.Contains("asset_sale") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("asset_liquidation")))).Sum(t => t.Amount);
+                var totalWth = allTx.Where(t => (IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense")) && (t.Tags == null || (!t.Tags.Contains("asset_purchase") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer")))).Sum(t => t.Amount + t.TransferFee);
 
                 if (!accounts.Any())
                 {
@@ -495,7 +514,267 @@ namespace Mahfazti.Core.Services
             if (transaction == null)
                 return false;
 
-            // Revert balance impact
+            bool hasSaleTag = transaction.Tags != null &&
+                (transaction.Tags.Contains("asset_sale", StringComparison.OrdinalIgnoreCase) ||
+                 transaction.Tags.Contains("asset_liquidation", StringComparison.OrdinalIgnoreCase));
+
+            AccountAssetTransaction? linkedSaleTx = null;
+            if (_assetTxRepo != null)
+            {
+                linkedSaleTx = await _assetTxRepo.GetAsync(
+                    a => a.LinkedWalletTransactionId == id && a.UserId == userId && !a.IsDeleted,
+                    isTracking: true
+                );
+            }
+
+            if (hasSaleTag || (linkedSaleTx != null && linkedSaleTx.Type.Equals("Sell", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (_assetTxRepo == null)
+                    throw new InvalidOperationException("Cannot delete an asset sale transaction because the asset transaction repository is unavailable.");
+
+                if (linkedSaleTx == null || !linkedSaleTx.Type.Equals("Sell", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Linked asset sale record not found. Cannot delete this sale proceeds transaction independently.");
+
+                var assetAcc = await _accountRepository.GetAsync(
+                    a => a.Id == linkedSaleTx.AccountId && a.UserId == userId && !a.IsDeleted,
+                    isTracking: true
+                );
+                if (assetAcc == null)
+                    throw new InvalidOperationException("Linked asset account not found. Cannot undo asset sale.");
+
+                Account? finAcc = null;
+                decimal? origFinBalance = null;
+                if (transaction.AccountId.HasValue)
+                {
+                    finAcc = await _accountRepository.GetAsync(
+                        a => a.Id == transaction.AccountId.Value && a.UserId == userId && !a.IsDeleted,
+                        isTracking: true
+                    );
+                }
+
+                var origAssetStatus = assetAcc.Status;
+                var origSoldDate = assetAcc.SoldDate;
+                var origSoldPrice = assetAcc.SoldPrice;
+                var origArchivedAt = assetAcc.ArchivedAt;
+                var origAssetBalance = assetAcc.Balance;
+
+                var dbTx = await _accountRepository.BeginTransactionAsync();
+                try
+                {
+                    if (finAcc != null)
+                    {
+                        origFinBalance = finAcc.Balance;
+                        var reversalAmount = linkedSaleTx.FinancialAccountAmount ?? transaction.Amount;
+                        if (transaction.Type.Equals("Deposit", StringComparison.OrdinalIgnoreCase) ||
+                            transaction.Type.Equals("Income", StringComparison.OrdinalIgnoreCase))
+                        {
+                            finAcc.Balance -= reversalAmount;
+                        }
+                        else if (transaction.Type.Equals("Withdrawal", StringComparison.OrdinalIgnoreCase) ||
+                                 transaction.Type.Equals("Expense", StringComparison.OrdinalIgnoreCase))
+                        {
+                            finAcc.Balance += reversalAmount;
+                        }
+                        await _accountRepository.UpdateAsync(finAcc);
+                    }
+
+                    transaction.IsDeleted = true;
+                    transaction.UpdatedAt = DateTime.UtcNow;
+                    await _transactionRepository.UpdateAsync(transaction);
+                    await _transactionRepository.SaveAsync();
+
+                    linkedSaleTx.IsDeleted = true;
+                    linkedSaleTx.UpdatedAt = DateTime.UtcNow;
+                    await _assetTxRepo.UpdateAsync(linkedSaleTx);
+
+                    int? deletedLinkedValuationId = null;
+                    if (linkedSaleTx.LinkedAssetTransactionId.HasValue &&
+                        (linkedSaleTx.Type.Equals("AddCapital", StringComparison.OrdinalIgnoreCase) ||
+                         linkedSaleTx.Type.Equals("WithdrawCapital", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        var linkedValTx = await _assetTxRepo.GetAsync(
+                            t => t.Id == linkedSaleTx.LinkedAssetTransactionId.Value && t.AccountId == assetAcc.Id && t.UserId == userId && !t.IsDeleted,
+                            isTracking: true
+                        );
+                        if (linkedValTx != null && linkedValTx.Type.Equals("Valuation", StringComparison.OrdinalIgnoreCase))
+                        {
+                            linkedValTx.IsDeleted = true;
+                            linkedValTx.UpdatedAt = DateTime.UtcNow;
+                            deletedLinkedValuationId = linkedValTx.Id;
+                            await _assetTxRepo.UpdateAsync(linkedValTx);
+                        }
+                    }
+                    await _assetTxRepo.SaveAsync();
+
+                    var remainingTxs = await _assetTxRepo.GetAllAsync(
+                        filter: t => t.AccountId == assetAcc.Id && t.UserId == userId && !t.IsDeleted && t.Id != linkedSaleTx.Id && (!deletedLinkedValuationId.HasValue || t.Id != deletedLinkedValuationId.Value),
+                        orderBy: q => q.OrderBy(t => t.CreatedAt).ThenBy(t => t.Id),
+                        isTracking: false
+                    );
+
+                    var otherActiveSale = remainingTxs?
+                        .Where(t => t.Type.Equals("Sell", StringComparison.OrdinalIgnoreCase))
+                        .OrderByDescending(t => t.TransactionDate)
+                        .ThenByDescending(t => t.Id)
+                        .FirstOrDefault();
+
+                    if (otherActiveSale != null)
+                    {
+                        assetAcc.Balance = 0;
+                        assetAcc.Status = "sold";
+                        assetAcc.SoldDate = otherActiveSale.TransactionDate;
+                        assetAcc.SoldPrice = otherActiveSale.Amount;
+                        assetAcc.ArchivedAt ??= DateTime.UtcNow;
+                    }
+                    else
+                    {
+                        assetAcc.Status = "active";
+                        assetAcc.SoldDate = null;
+                        assetAcc.SoldPrice = null;
+                        assetAcc.ArchivedAt = null;
+                        if (!string.IsNullOrEmpty(assetAcc.Note) && assetAcc.Note.Contains("[Sold / تم البيع]"))
+                        {
+                            assetAcc.Note = assetAcc.Note.Replace("[Sold / تم البيع]", "").Trim();
+                        }
+
+                        var latestValuation = remainingTxs?
+                            .Where(t => t.Type.Equals("Valuation", StringComparison.OrdinalIgnoreCase))
+                            .OrderByDescending(t => t.CreatedAt)
+                            .ThenByDescending(t => t.Id)
+                            .FirstOrDefault();
+
+                        decimal currentVal;
+                        if (latestValuation != null)
+                        {
+                            currentVal = latestValuation.Amount;
+                            assetAcc.LastValuationDate = latestValuation.TransactionDate;
+
+                            var subsequentTxs = remainingTxs!
+                                .Where(t => t.CreatedAt > latestValuation.CreatedAt ||
+                                            (t.CreatedAt == latestValuation.CreatedAt && t.Id > latestValuation.Id))
+                                .OrderBy(t => t.CreatedAt)
+                                .ThenBy(t => t.Id);
+
+                            foreach (var subTx in subsequentTxs)
+                            {
+                                if ((subTx.Type.Equals("TopUp", StringComparison.OrdinalIgnoreCase) && assetAcc.PropertyCategory == "fund") ||
+                                    (subTx.Type.Equals("AddCapital", StringComparison.OrdinalIgnoreCase) && subTx.AdjustsMarketValue))
+                                {
+                                    currentVal += subTx.Amount;
+                                }
+                                else if ((subTx.Type.Equals("Withdraw", StringComparison.OrdinalIgnoreCase) && assetAcc.PropertyCategory == "fund") ||
+                                         (subTx.Type.Equals("WithdrawCapital", StringComparison.OrdinalIgnoreCase) && subTx.AdjustsMarketValue))
+                                {
+                                    currentVal = Math.Max(0, currentVal - subTx.Amount);
+                                }
+                            }
+                        }
+                        else if (linkedSaleTx.OldValue.HasValue)
+                        {
+                            currentVal = linkedSaleTx.OldValue.Value;
+                            assetAcc.LastValuationDate = assetAcc.PurchaseDate ?? assetAcc.CreatedAt;
+                        }
+                        else
+                        {
+                            currentVal = (assetAcc.HasExplicitPurchasePrice ? assetAcc.PurchasePrice : null) ?? assetAcc.InitialBalance;
+                            assetAcc.LastValuationDate = assetAcc.PurchaseDate ?? assetAcc.CreatedAt;
+
+                            if (remainingTxs != null)
+                            {
+                                foreach (var remTx in remainingTxs)
+                                {
+                                    if ((remTx.Type.Equals("TopUp", StringComparison.OrdinalIgnoreCase) && assetAcc.PropertyCategory == "fund") ||
+                                        (remTx.Type.Equals("AddCapital", StringComparison.OrdinalIgnoreCase) && remTx.AdjustsMarketValue))
+                                    {
+                                        currentVal += remTx.Amount;
+                                    }
+                                    else if ((remTx.Type.Equals("Withdraw", StringComparison.OrdinalIgnoreCase) && assetAcc.PropertyCategory == "fund") ||
+                                             (remTx.Type.Equals("WithdrawCapital", StringComparison.OrdinalIgnoreCase) && remTx.AdjustsMarketValue))
+                                    {
+                                        currentVal = Math.Max(0, currentVal - remTx.Amount);
+                                    }
+                                }
+                            }
+                        }
+
+                        assetAcc.Balance = currentVal;
+                    }
+
+                    if (remainingTxs != null)
+                    {
+                        var cat = assetAcc.PropertyCategory?.ToLowerInvariant();
+                        if (cat == "fund")
+                        {
+                            var baseCap = (assetAcc.HasExplicitPurchasePrice ? assetAcc.PurchasePrice : null) ?? 0m;
+                            var topUps = remainingTxs.Where(t => t.Type.Equals("TopUp", StringComparison.OrdinalIgnoreCase) && !t.IsInitialFunding).Sum(t => t.Amount);
+                            var withdraws = remainingTxs.Where(t => t.Type.Equals("Withdraw", StringComparison.OrdinalIgnoreCase)).Sum(t => t.Amount);
+                            assetAcc.TotalInvestedAmount = (assetAcc.HasExplicitPurchasePrice || topUps > 0)
+                                ? Math.Max(0, baseCap + topUps - withdraws)
+                                : null;
+                        }
+                        else if (cat is "car" or "apartment" or "business" or "other" or "somethingelse")
+                        {
+                            var baseCap = (assetAcc.HasExplicitPurchasePrice ? assetAcc.PurchasePrice : null) ?? 0m;
+                            var addCap = remainingTxs.Where(t => t.Type.Equals("AddCapital", StringComparison.OrdinalIgnoreCase) && !t.IsInitialFunding).Sum(t => t.Amount);
+                            var withCap = remainingTxs.Where(t => t.Type.Equals("WithdrawCapital", StringComparison.OrdinalIgnoreCase)).Sum(t => t.Amount);
+                            assetAcc.TotalInvestedAmount = (assetAcc.HasExplicitPurchasePrice || addCap > 0)
+                                ? Math.Max(0, baseCap + addCap - withCap)
+                                : null;
+
+                            var latestVal = remainingTxs
+                                .Where(t => t.Type.Equals("Valuation", StringComparison.OrdinalIgnoreCase))
+                                .OrderByDescending(t => t.CreatedAt)
+                                .ThenByDescending(t => t.Id)
+                                .FirstOrDefault();
+                            var postValTxs = latestVal != null
+                                ? remainingTxs.Where(t => t.CreatedAt > latestVal.CreatedAt ||
+                                                          (t.CreatedAt == latestVal.CreatedAt && t.Id > latestVal.Id))
+                                : remainingTxs;
+                            var pendingDelta = 0m;
+                            foreach (var capTx in postValTxs)
+                            {
+                                if (capTx.IsInitialFunding || capTx.AdjustsMarketValue) continue;
+                                if (capTx.Type.Equals("AddCapital", StringComparison.OrdinalIgnoreCase))
+                                    pendingDelta += capTx.Amount;
+                                else if (capTx.Type.Equals("WithdrawCapital", StringComparison.OrdinalIgnoreCase))
+                                    pendingDelta -= capTx.Amount;
+                            }
+                            assetAcc.PendingCapitalAdjustment = pendingDelta;
+                        }
+                    }
+
+                    assetAcc.UpdatedAt = DateTime.UtcNow;
+                    await _accountRepository.UpdateAsync(assetAcc);
+                    await _accountRepository.SaveAsync();
+
+                    if (dbTx != null)
+                    {
+                        await _accountRepository.CommitTransactionAsync();
+                        await dbTx.DisposeAsync();
+                    }
+                    return true;
+                }
+                catch
+                {
+                    assetAcc.Status = origAssetStatus;
+                    assetAcc.SoldDate = origSoldDate;
+                    assetAcc.SoldPrice = origSoldPrice;
+                    assetAcc.ArchivedAt = origArchivedAt;
+                    assetAcc.Balance = origAssetBalance;
+                    if (finAcc != null && origFinBalance.HasValue)
+                    {
+                        finAcc.Balance = origFinBalance.Value;
+                    }
+                    if (dbTx != null)
+                    {
+                        await _accountRepository.RollbackTransactionAsync();
+                        await dbTx.DisposeAsync();
+                    }
+                    throw;
+                }
+            }
+
+            // Revert balance impact for standard transactions
             if (transaction.AccountId.HasValue)
             {
                 var account = await _accountRepository.GetAsync(a => a.Id == transaction.AccountId.Value && a.UserId == userId, isTracking: true);
@@ -527,6 +806,25 @@ namespace Mahfazti.Core.Services
 
             await _transactionRepository.UpdateAsync(transaction);
             await _transactionRepository.SaveAsync();
+
+            if (_assetTxRepo != null &&
+                transaction.Tags != null &&
+                (transaction.Tags.Contains("asset_income", StringComparison.OrdinalIgnoreCase) ||
+                 transaction.Tags.Contains("asset_expense", StringComparison.OrdinalIgnoreCase)))
+            {
+                var linkedAssetTx = await _assetTxRepo.GetAsync(
+                    a => a.LinkedWalletTransactionId == id && a.UserId == userId && !a.IsDeleted,
+                    isTracking: true
+                );
+                if (linkedAssetTx != null)
+                {
+                    linkedAssetTx.IsDeleted = true;
+                    linkedAssetTx.UpdatedAt = DateTime.UtcNow;
+                    await _assetTxRepo.UpdateAsync(linkedAssetTx);
+                    await _assetTxRepo.SaveAsync();
+                }
+            }
+
             return true;
         }
 

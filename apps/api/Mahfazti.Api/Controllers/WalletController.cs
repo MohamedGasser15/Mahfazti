@@ -134,10 +134,17 @@ namespace Mahfazti.Api.Controllers
         public async Task<IActionResult> DeleteTransaction(int id)
         {
             var userId = GetUserId();
-            var deleted = await _walletService.DeleteTransactionAsync(id, userId);
-            if (!deleted)
-                return NotFound();
-            return NoContent();
+            try
+            {
+                var deleted = await _walletService.DeleteTransactionAsync(id, userId);
+                if (!deleted)
+                    return NotFound();
+                return NoContent();
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
         }
 
         // POST: api/wallet/voice-parse

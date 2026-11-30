@@ -26,6 +26,9 @@ namespace Mahfazti.Infrastructure.Data
         public DbSet<FinancialInstitution> FinancialInstitutions { get; set; }
         public DbSet<EmailVerification> EmailVerifications { get; set; }
         public DbSet<PasswordResetVerification> PasswordResetVerifications { get; set; }
+        public DbSet<AccountMetalTransaction> AccountMetalTransactions { get; set; }
+        public DbSet<AccountMetalValuationSnapshot> AccountMetalValuationSnapshots { get; set; }
+        public DbSet<AccountAssetTransaction> AccountAssetTransactions { get; set; }
 
         public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options)
         {
@@ -54,6 +57,9 @@ namespace Mahfazti.Infrastructure.Data
             builder.Entity<WalletTransaction>().HasQueryFilter(t => !t.IsDeleted);
             builder.Entity<Account>().HasQueryFilter(a => !a.IsDeleted);
             builder.Entity<UserRecurringBill>().HasQueryFilter(b => !b.IsDeleted);
+            builder.Entity<AccountMetalTransaction>().HasQueryFilter(m => !m.IsDeleted);
+            builder.Entity<AccountMetalValuationSnapshot>().HasQueryFilter(s => !s.Account!.IsDeleted);
+            builder.Entity<AccountAssetTransaction>().HasQueryFilter(m => !m.IsDeleted);
 
             // Make PhoneNumber unique
             builder.Entity<ApplicationUser>()
@@ -91,6 +97,53 @@ namespace Mahfazti.Infrastructure.Data
                 .HasOne(wt => wt.RecurringBill)
                 .WithMany()
                 .HasForeignKey(wt => wt.RecurringBillId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            // Metal Transaction relationships
+            builder.Entity<AccountMetalTransaction>()
+                .HasOne(m => m.Account)
+                .WithMany(a => a.MetalTransactions)
+                .HasForeignKey(m => m.AccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<AccountMetalValuationSnapshot>()
+                .HasIndex(s => new { s.AccountId, s.RecordedAt });
+
+            builder.Entity<AccountMetalValuationSnapshot>()
+                .HasOne(s => s.Account)
+                .WithMany()
+                .HasForeignKey(s => s.AccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<AccountMetalTransaction>()
+                .HasOne(m => m.FinancialAccount)
+                .WithMany()
+                .HasForeignKey(m => m.FinancialAccountId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<AccountMetalTransaction>()
+                .HasOne(m => m.LinkedWalletTransaction)
+                .WithMany()
+                .HasForeignKey(m => m.LinkedWalletTransactionId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            // Asset Transaction relationships
+            builder.Entity<AccountAssetTransaction>()
+                .HasOne(a => a.Account)
+                .WithMany(acc => acc.AssetTransactions)
+                .HasForeignKey(a => a.AccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<AccountAssetTransaction>()
+                .HasOne(a => a.FinancialAccount)
+                .WithMany()
+                .HasForeignKey(a => a.FinancialAccountId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            builder.Entity<AccountAssetTransaction>()
+                .HasOne(a => a.LinkedWalletTransaction)
+                .WithMany()
+                .HasForeignKey(a => a.LinkedWalletTransactionId)
                 .OnDelete(DeleteBehavior.SetNull);
 
             // Category relationships

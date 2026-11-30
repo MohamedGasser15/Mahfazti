@@ -346,6 +346,7 @@ Do not add text outside the JSON.";
             var systemInstruction = $@"
 You are Mahfazti's personal finance assistant.
 - Answer only questions about personal finances, spending, budgets, saving, investing, debt, currencies, gold, financial planning, or using Mahfazti.
+- Important: Clearly distinguish between spendable liquid cash (السيولة المتاحة للإنفاق) and stored assets such as Gold and Silver (الذهب والفضة). Gold and silver are wealth assets/investments, NOT available liquid funds for day-to-day spending. Never tell the user they can spend their gold balance as cash.
 - Politely decline unrelated questions and offer help with the user's finances.
 - Never invent transaction amounts or claim data that is not present in the supplied context.
 - Keep answers concise, direct, and easy to read on a phone.
@@ -457,9 +458,34 @@ You are Mahfazti's personal finance assistant.
                 isTracking: false
             );
 
-            decimal totalBalance = accounts.Where(a => !a.ExcludeFromTotal).Sum(a => a.Balance);
-            decimal totalIncome = transactions.Where(t => t.Type == "Deposit" || t.Type == "Income").Sum(t => t.Amount);
-            decimal totalExpenses = transactions.Where(t => t.Type == "Withdrawal" || t.Type == "Expense").Sum(t => t.Amount);
+            var liquidAccounts = accounts.Where(a => 
+                !string.Equals(a.Type, "gold", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(a.Type, "silver", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(a.Type, "credit_card", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(a.Type, "investment", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(a.Type, "certificate", StringComparison.OrdinalIgnoreCase) &&
+                string.IsNullOrEmpty(a.PropertyCategory)).ToList();
+
+            var metalAccounts = accounts.Where(a => 
+                string.Equals(a.Type, "gold", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a.Type, "silver", StringComparison.OrdinalIgnoreCase)).ToList();
+
+            var physicalAndInvestments = accounts.Where(a => 
+                !liquidAccounts.Contains(a) && 
+                !metalAccounts.Contains(a) && 
+                !string.Equals(a.Type, "credit_card", StringComparison.OrdinalIgnoreCase)).ToList();
+
+            var creditAccounts = accounts.Where(a => string.Equals(a.Type, "credit_card", StringComparison.OrdinalIgnoreCase)).ToList();
+
+            decimal liquidBalance = liquidAccounts.Sum(a => a.Balance);
+            decimal metalsValue = metalAccounts.Sum(a => a.Balance);
+            decimal physicalAndInvestmentValue = physicalAndInvestments.Sum(a => a.Balance);
+            decimal totalAssetsValue = metalsValue + physicalAndInvestmentValue;
+            decimal debt = creditAccounts.Sum(a => Math.Abs(a.Balance));
+            decimal netWorth = (liquidBalance + totalAssetsValue) - debt;
+
+            decimal totalIncome = transactions.Where(t => (t.Type == "Deposit" || t.Type == "Income") && (t.Tags == null || (!t.Tags.Contains("asset_sale") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("asset_liquidation")))).Sum(t => t.Amount);
+            decimal totalExpenses = transactions.Where(t => (t.Type == "Withdrawal" || t.Type == "Expense") && (t.Tags == null || (!t.Tags.Contains("asset_purchase") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer")))).Sum(t => t.Amount);
 
             var topCategories = transactions
                 .Where(t => t.Type == "Withdrawal" || t.Type == "Expense")
@@ -472,17 +498,30 @@ You are Mahfazti's personal finance assistant.
                 ? $"الميزانية المحددة لهذا الشهر: {budget.MonthlyBudget:N0} جنيه (المصروف حتى الآن: {totalExpenses:N0} جنيه)"
                 : "لم يحدد المستخدم ميزانية شهرية بعد.";
 
-            var accountsSummary = string.Join(", ", accounts.Select(a => $"{a.Name}: {a.Balance:N0} {a.Currency}"));
+            var metalsDetail = metalAccounts.Any()
+                ? string.Join("، ", metalAccounts.Select(m => $"{m.Name} ({m.MetalWeightGrams ?? 0:G29} جم عيار {m.MetalKarat ?? "21"}: {m.Balance:N0} {m.Currency})"))
+                : "لا توجد حسابات ذهب أو فضة";
+
+            var assetDetail = physicalAndInvestments.Any()
+                ? string.Join("، ", physicalAndInvestments.Select(p => $"{p.Name} ({p.Balance:N0} {p.Currency})"))
+                : "لا توجد أصول أو استثمارات أخرى";
+
+            var liquidSummary = string.Join(", ", liquidAccounts.Select(a => $"{a.Name}: {a.Balance:N0} {a.Currency}"));
 
             return $@"
 [سياق البيانات المالية الحالية للمستخدم]:
 - تاريخ اليوم: {now:yyyy-MM-dd}
-- إجمالي الرصيد المتاح: {totalBalance:N0} جنيه
-- دخل هذا الشهر: {totalIncome:N0} جنيه
-- مصاريف هذا الشهر: {totalExpenses:N0} جنيه
+- السيولة النقدية المتاحة للإنفاق (كاش وبنوك ومحافظ): {liquidBalance:N0} جنيه
+- أصول الذهب والفضة (مخزن قيمة): {metalsValue:N0} جنيه ({metalsDetail})
+- الأصول والاستثمارات (عقارات، سيارات، مشروعات، صناديق): {physicalAndInvestmentValue:N0} جنيه ({assetDetail})
+- إجمالي قيمة الأصول مجتمعة: {totalAssetsValue:N0} جنيه
+- صافي الثروة الإجمالي (Net Worth): {netWorth:N0} جنيه
+- الديون والبطاقات الائتمانية: {debt:N0} جنيه
+- دخل هذا الشهر (الاعتيادي): {totalIncome:N0} جنيه
+- مصاريف هذا الشهر (الاستهلاكية): {totalExpenses:N0} جنيه
 - {budgetInfo}
 - أعلى مصاريف هذا الشهر: {(topCategories.Any() ? string.Join(", ", topCategories) : "لا توجد مصاريف كافية")}
-- الحسابات: {(string.IsNullOrEmpty(accountsSummary) ? "لا توجد حسابات مسجلة" : accountsSummary)}";
+- الحسابات المالية السائلة: {(string.IsNullOrEmpty(liquidSummary) ? "لا توجد حسابات مسجلة" : liquidSummary)}";
         }
 
         private static string GenerateFallbackChatResponse(
