@@ -36,6 +36,8 @@ namespace Mahfazti.Core.DependencyInjection
             services.AddScoped<IAuditLogService, AuditLogService>();
             services.AddScoped<IRoleService, RoleService>();
             services.AddHttpClient<IExchangeRateService, ExchangeRateService>();
+            services.AddHttpClient<IPreciousMetalsService, PreciousMetalsService>();
+            services.AddHttpClient<IMetalHistoricalDataService, MetalHistoricalDataService>();
             services.AddScoped<ICurrencyService, CurrencyService>();
             services.AddScoped<IFinancialInstitutionService, FinancialInstitutionService>();
             services.AddScoped<ISubscriptionService, SubscriptionService>();
