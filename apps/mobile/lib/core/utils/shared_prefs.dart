@@ -174,6 +174,44 @@ class SharedPrefs {
     await _prefs.remove(key);
   }
 
+  // Get Started Onboarding Cards
+  static const String _getStartedDismissedCardsKey =
+      'get_started_dismissed_cards';
+  static const String _getStartedInsightsExploredKey =
+      'get_started_insights_explored';
+
+  static Set<String> getDismissedGetStartedCards() {
+    try {
+      final list = _prefs.getStringList(_getStartedDismissedCardsKey);
+      return list == null ? <String>{} : list.toSet();
+    } catch (_) {
+      return <String>{};
+    }
+  }
+
+  static Future<void> setDismissedGetStartedCards(Set<String> ids) async {
+    try {
+      await _prefs.setStringList(
+        _getStartedDismissedCardsKey,
+        ids.toList(growable: false),
+      );
+    } catch (_) {}
+  }
+
+  static bool get getStartedInsightsExplored {
+    try {
+      return _prefs.getBool(_getStartedInsightsExploredKey) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> setGetStartedInsightsExplored(bool value) async {
+    try {
+      await _prefs.setBool(_getStartedInsightsExploredKey, value);
+    } catch (_) {}
+  }
+
   static Future<void> clearAll() async {
     await _prefs.clear();
     await _secure.deleteAll();

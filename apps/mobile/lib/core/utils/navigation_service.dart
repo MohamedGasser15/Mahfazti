@@ -38,23 +38,15 @@ class _AppModalObserver extends NavigatorObserver {
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     super.didPop(route, previousRoute);
-    if (_hidesNavBar(route) && route is PopupRoute) {
-      final anim = route.animation;
-      if (anim != null && !anim.isDismissed) {
-        void listener(AnimationStatus status) {
-          if (status == AnimationStatus.dismissed) {
-            anim.removeStatusListener(listener);
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _decrement();
-            });
-          }
-        }
-
-        anim.addStatusListener(listener);
+    if (_hidesNavBar(route)) {
+      // A pop starts the route's reverse animation; it does not mean the
+      // modal has left the screen yet. Keep native platform views (the iOS tab
+      // bar) hidden until the route transition has fully completed, otherwise
+      // they can show through a glass sheet while it is closing.
+      if (route is TransitionRoute<dynamic>) {
+        route.completed.then((_) => _decrement());
       } else {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _decrement();
-        });
+        _decrement();
       }
     }
   }

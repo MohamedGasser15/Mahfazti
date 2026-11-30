@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -8,22 +9,41 @@ import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
+import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics/analytics_models.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics/analytics_seed.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Shared state + calculations for both the iOS and the Android analytics views.
 class AnalyticsController extends ChangeNotifier {
   AnalyticsController({
     WalletRepository? repository,
+    AccountRepository? accountRepository,
+    Future<List<AccountItem>> Function()? accountsFetcher,
+    Future<({List<AccountItem> accounts, bool isFromCache})> Function()?
+    accountsWithSourceFetcher,
+    Future<double?> Function(String from, String to)? exchangeRateFetcher,
+    Future<TotalWealthSummaryModel?> Function()? wealthSummaryFetcher,
     this.seedSampleData = false,
-  }) : _repository = repository ?? WalletRepository() {
+  }) : _repository = repository ?? WalletRepository(),
+       _accountRepository = accountRepository ?? AccountRepository(),
+       _accountsFetcher = accountsFetcher,
+       _accountsWithSourceFetcher = accountsWithSourceFetcher,
+       _exchangeRateFetcher = exchangeRateFetcher,
+       _wealthSummaryFetcher = wealthSummaryFetcher {
     SharedPrefs.currencyNotifier.addListener(_onCurrencyPreferenceChanged);
     _currencyCode = SharedPrefs.currencyNotifier.value;
   }
 
   final WalletRepository _repository;
+  final AccountRepository _accountRepository;
+  final Future<List<AccountItem>> Function()? _accountsFetcher;
+  final Future<({List<AccountItem> accounts, bool isFromCache})> Function()?
+  _accountsWithSourceFetcher;
+  final Future<double?> Function(String from, String to)? _exchangeRateFetcher;
+  final Future<TotalWealthSummaryModel?> Function()? _wealthSummaryFetcher;
 
   /// When enabled, the bundled sample transactions fill in periods where the
   /// API has no data (or is unreachable) so the demo dashboard stays useful.
@@ -68,6 +88,10 @@ class AnalyticsController extends ChangeNotifier {
   double _deltaAmount = 0.0;
   double _deltaPercent = 0.0;
   bool _deltaIsPositive = true;
+  String _wealthBaseCurrency = 'EGP';
+  String _wealthConversionStatus = 'complete';
+  List<String> _unconvertedCurrencies = const [];
+  bool _isWealthFromCache = false;
 
   List<WealthItem> _assetsList = const [];
   List<WealthItem> _debtList = const [];
@@ -82,6 +106,12 @@ class AnalyticsController extends ChangeNotifier {
   double get deltaAmount => _deltaAmount;
   double get deltaPercent => _deltaPercent;
   bool get deltaIsPositive => _deltaIsPositive;
+  String get wealthBaseCurrency => _wealthBaseCurrency;
+  String get wealthConversionStatus => _wealthConversionStatus;
+  List<String> get unconvertedCurrencies => _unconvertedCurrencies;
+  bool get hasUnconvertedCurrencies =>
+      _wealthConversionStatus == 'partial' || _unconvertedCurrencies.isNotEmpty;
+  bool get isWealthFromCache => _isWealthFromCache;
 
   List<WealthItem> get assetsList => _assetsList;
   List<WealthItem> get debtList => _debtList;
@@ -170,193 +200,9 @@ class AnalyticsController extends ChangeNotifier {
   }
 
   List<double> get trendPoints {
-    if (currentWealthBase <= 0.0) return const [0.0, 0.0];
-    final m = currentWealthBase / 100.0;
-
-    switch (_wealthTab) {
-      case WealthTab.netWorth:
-        // Soaring, high-altitude curves reaching the summit (واحدة فوق)
-        switch (_wealthPeriod) {
-          case WealthPeriod.oneMonth:
-            // Dynamic double-peak rollercoaster with sharp spike & deep plunge (Matching screenshot)
-            return [
-              5 * m,
-              6 * m,
-              12 * m,
-              7 * m,
-              28 * m,
-              62 * m,
-              16 * m,
-              32 * m,
-              22 * m,
-              54 * m,
-              72 * m,
-              58 * m,
-              98 * m,
-              60 * m,
-              86 * m,
-              96 * m,
-              100 * m,
-            ];
-          case WealthPeriod.threeMonths:
-            // 3-Stage Rocket with three progressive breakthrough crests
-            return [
-              12 * m,
-              18 * m,
-              42 * m,
-              28 * m,
-              36 * m,
-              68 * m,
-              50 * m,
-              58 * m,
-              86 * m,
-              72 * m,
-              94 * m,
-              100 * m,
-            ];
-          case WealthPeriod.oneYear:
-            // Parabolic compounder arc (hockey-stick growth)
-            return [
-              8 * m,
-              12 * m,
-              10 * m,
-              16 * m,
-              20 * m,
-              28 * m,
-              44 * m,
-              55 * m,
-              72 * m,
-              84 * m,
-              95 * m,
-              100 * m,
-            ];
-          case WealthPeriod.all:
-            // Matches screenshot: flat baseline runway, mini wave, explosive peak, sharp dip, then final crest
-            return [
-              3 * m,
-              3 * m,
-              3 * m,
-              3 * m,
-              3 * m,
-              2.5 * m,
-              4 * m,
-              24 * m,
-              16 * m,
-              30 * m,
-              65 * m,
-              96 * m,
-              64 * m,
-              88 * m,
-            ];
-        }
-
-      case WealthTab.assets:
-        // Stable, accumulated capital floating in the middle (واحدة نص)
-        switch (_wealthPeriod) {
-          case WealthPeriod.oneMonth:
-            // Golden plateau: jumps to high shelf with gentle organic fluctuations
-            return [
-              50 * m,
-              54 * m,
-              68 * m,
-              74 * m,
-              72 * m,
-              76 * m,
-              73 * m,
-              75 * m,
-              78 * m,
-              74 * m,
-              77 * m,
-              80 * m,
-            ];
-          case WealthPeriod.threeMonths:
-            // Ascending staircase / ladder with distinct consolidation steps
-            return [
-              42 * m,
-              43 * m,
-              55 * m,
-              55 * m,
-              56 * m,
-              68 * m,
-              68 * m,
-              69 * m,
-              82 * m,
-              83 * m,
-            ];
-          case WealthPeriod.oneYear:
-            // Majestic rounded dome peaking mid-year then settling
-            return [
-              36 * m,
-              44 * m,
-              54 * m,
-              66 * m,
-              76 * m,
-              82 * m,
-              78 * m,
-              74 * m,
-              72 * m,
-            ];
-          case WealthPeriod.all:
-            // Bedrock foundation with continuous linear upward ramp
-            return [
-              28 * m,
-              34 * m,
-              40 * m,
-              48 * m,
-              54 * m,
-              62 * m,
-              68 * m,
-              75 * m,
-            ];
-        }
-
-      case WealthTab.debt:
-        // Low-lying, depressed curve hugging the floor (واحدة واطي)
-        switch (_wealthPeriod) {
-          case WealthPeriod.oneMonth:
-            // Rapid paydown plunge: sharp drop to near zero
-            return [
-              24 * m,
-              22 * m,
-              9 * m,
-              6 * m,
-              10 * m,
-              5 * m,
-              4 * m,
-              6 * m,
-              3 * m,
-            ];
-          case WealthPeriod.threeMonths:
-            // Double-step reduction: two installment drops
-            return [
-              28 * m,
-              26 * m,
-              16 * m,
-              15 * m,
-              17 * m,
-              14 * m,
-              8 * m,
-              6 * m,
-              3 * m,
-            ];
-          case WealthPeriod.oneYear:
-            // Exponential debt decay steadily melting down towards baseline
-            return [
-              34 * m,
-              28 * m,
-              22 * m,
-              17 * m,
-              13 * m,
-              10 * m,
-              7 * m,
-              5 * m,
-              3 * m,
-            ];
-          case WealthPeriod.all:
-            // Complete multi-year debt elimination to near zero
-            return [36 * m, 30 * m, 22 * m, 14 * m, 8 * m, 4 * m, 2 * m];
-        }
-    }
+    // Only return points if genuine historical data is tracked.
+    // Fake multiplier curves are removed to prevent displaying manufactured trends.
+    return const [];
   }
 
   /// Calculates the timestamp corresponding to a normalized progress fraction [t] in [0, 1].
@@ -427,8 +273,45 @@ class AnalyticsController extends ChangeNotifier {
 
   Future<void> _loadWealth() async {
     try {
+      TotalWealthSummaryModel? backendSummary;
+      try {
+        backendSummary = _wealthSummaryFetcher != null
+            ? await _wealthSummaryFetcher()
+            : await _accountRepository.getTotalWealthSummary();
+      } catch (_) {
+        backendSummary = null;
+      }
+
+      final baseCurrency = (backendSummary?.baseCurrency ?? 'EGP')
+          .trim()
+          .toUpperCase();
+      final rateCache = <String, double?>{};
+      final localUnconverted = <String>[];
+
+      Future<double?> resolveRateToBase(String rawCurrency) async {
+        final normalized = rawCurrency.trim().isEmpty
+            ? baseCurrency
+            : rawCurrency.trim().toUpperCase();
+        if (normalized == baseCurrency) return 1.0;
+        if (rateCache.containsKey(normalized)) return rateCache[normalized];
+
+        double? fetched;
+        try {
+          fetched = _exchangeRateFetcher != null
+              ? await _exchangeRateFetcher(normalized, baseCurrency)
+              : await _accountRepository.getExchangeRate(
+                  normalized,
+                  baseCurrency,
+                );
+        } catch (_) {
+          fetched = null;
+        }
+        final valid = (fetched != null && fetched > 0) ? fetched : null;
+        rateCache[normalized] = valid;
+        return valid;
+      }
+
       final prefs = await SharedPreferences.getInstance();
-      final customAccountsJson = prefs.getString('wallet_custom_accounts');
       final overridesJson = prefs.getString('wallet_override_balances');
       final namesJson = prefs.getString('wallet_override_names');
 
@@ -452,141 +335,209 @@ class AnalyticsController extends ChangeNotifier {
         } catch (_) {}
       }
 
+      List<AccountItem> accounts = const [];
+      bool isFromCache = false;
+      try {
+        if (_accountsWithSourceFetcher != null) {
+          final res = await _accountsWithSourceFetcher();
+          accounts = res.accounts;
+          isFromCache = res.isFromCache;
+        } else if (_accountsFetcher != null) {
+          accounts = await _accountsFetcher();
+          isFromCache = false;
+        } else {
+          final res = await _accountRepository.getAccountsWithSource();
+          accounts = res.accounts;
+          isFromCache = res.isFromCache;
+        }
+      } catch (_) {
+        isFromCache = true;
+        final customAccountsJson = prefs.getString('wallet_custom_accounts');
+        if (customAccountsJson != null) {
+          try {
+            final list = jsonDecode(customAccountsJson) as List<dynamic>;
+            accounts = list
+                .whereType<Map<String, dynamic>>()
+                .map(AccountItem.fromJson)
+                .toList();
+          } catch (_) {}
+        }
+      }
+
       double assets = 0;
       double debt = 0;
       double spendable = 0;
       final assetsList = <WealthItem>[];
       final debtList = <WealthItem>[];
 
-      if (customAccountsJson != null) {
-        final list = jsonDecode(customAccountsJson) as List<dynamic>;
-        for (final item in list) {
-          if (item is Map<String, dynamic>) {
-            final id = item['id'] as String? ?? '';
-            final name = names[id] ?? (item['name'] as String? ?? '');
-            final type = item['type'] as String? ?? 'bank';
-            final exclude = item['excludeFromTotal'] as bool? ?? false;
-            final bal =
-                overrides[id] ?? (item['balance'] as num?)?.toDouble() ?? 0.0;
+      for (final acc in accounts) {
+        final id = acc.id;
+        final name = isFromCache ? (names[id] ?? acc.name) : acc.name;
+        final type = acc.type;
+        if (acc.excludeFromTotal || acc.isArchived) continue;
 
-            if (exclude) continue;
-
-            if (type == 'credit_card' || bal < 0) {
-              final debtAmount = bal.abs();
-              debt += debtAmount;
-              debtList.add(
-                WealthItem(
-                  id: id,
-                  name: name,
-                  type: type,
-                  balance: debtAmount,
-                  icon: Icons.credit_card_rounded,
-                  color: const Color(0xFFF87171),
-                  subtitle: 'بطاقة ائتمان / التزام',
-                ),
-              );
-            } else {
-              assets += bal;
-              if (type == 'main' ||
-                  type == 'bank' ||
-                  type == 'cash' ||
-                  type == 'ewallet' ||
-                  type == 'savings') {
-                spendable += bal;
-              }
-              IconData icon = Icons.account_balance_wallet_rounded;
-              Color color = const Color(0xFF38BDF8);
-              String subtitle = 'حساب مالي';
-
-              if (type == 'gold') {
-                icon = Icons.auto_awesome_rounded;
-                color = const Color(0xFFFBBF24);
-                final karat = item['metalKarat']?.toString() ?? '21';
-                final grams =
-                    (item['metalWeightGrams'] as num?)?.toDouble() ?? 0.0;
-                subtitle = 'ذهب عيار $karat · ${grams.toStringAsFixed(1)} جم';
-              } else if (type == 'silver') {
-                icon = Icons.blur_on_rounded;
-                color = const Color(0xFFE2E8F0);
-                final karat = item['metalKarat']?.toString() ?? '925';
-                final grams =
-                    (item['metalWeightGrams'] as num?)?.toDouble() ?? 0.0;
-                subtitle = 'فضة عيار $karat · ${grams.toStringAsFixed(1)} جم';
-              } else if (type == 'certificate') {
-                icon = Icons.verified_rounded;
-                color = const Color(0xFF34D399);
-                subtitle = 'شهادة ادخار بنكية';
-              } else if (type == 'investment') {
-                final propCat = item['propertyCategory'] as String?;
-                if (propCat == 'stocks_crypto') {
-                  final platform = item['investmentPlatform'] as String?;
-                  final invested = (item['totalInvestedAmount'] as num?)
-                      ?.toDouble();
-                  if (platform == 'crypto') {
-                    icon = CupertinoIcons.bitcoin;
-                  } else if (platform == 'us_stocks') {
-                    icon = CupertinoIcons.globe;
-                  } else {
-                    icon = CupertinoIcons.chart_bar_alt_fill;
-                  }
-                  if (invested != null && invested > 0) {
-                    final pnl = bal - invested;
-                    final pct = (pnl / invested) * 100;
-                    final sign = pnl >= 0 ? '+' : '';
-                    subtitle =
-                        '${platform == "crypto" ? "كريبتو" : (platform == "us_stocks" ? "أسهم عالمية" : "بورصة")} · $sign${pct.toStringAsFixed(1)}%';
-                  } else {
-                    subtitle = platform == 'crypto'
-                        ? 'عملات رقمية'
-                        : (platform == 'us_stocks'
-                              ? 'أسهم أمريكية وعالمية'
-                              : (platform == 'egx'
-                                    ? 'البورصة المصرية'
-                                    : 'محفظة استثمارية'));
-                  }
-                } else if (propCat == 'fund') {
-                  icon = CupertinoIcons.chart_pie_fill;
-                  final rate = item['annualYieldRate']?.toString() ?? '';
-                  subtitle = rate.isNotEmpty
-                      ? 'صندوق نقدي · $rate% سنوياً'
-                      : 'صندوق استثماري';
-                } else if (propCat == 'apartment') {
-                  icon = CupertinoIcons.building_2_fill;
-                  subtitle = 'عقار / شقة';
-                } else if (propCat == 'car') {
-                  icon = CupertinoIcons.car_detailed;
-                  subtitle = 'سيارة';
-                } else if (propCat == 'business') {
-                  icon = CupertinoIcons.briefcase_fill;
-                  subtitle = 'مشروع / شركة';
-                } else {
-                  icon = CupertinoIcons.cube_box_fill;
-                  subtitle = 'أصل استثماري';
-                }
-                color = const Color(0xFFA78BFA);
-              } else if (type == 'savings') {
-                icon = Icons.savings_rounded;
-                color = const Color(0xFF10B981);
-                subtitle = 'خزنة ادخار / جمعية';
-              }
-
-              assetsList.add(
-                WealthItem(
-                  id: id,
-                  name: name,
-                  type: type,
-                  balance: bal,
-                  icon: icon,
-                  color: color,
-                  subtitle: subtitle,
-                ),
-              );
-            }
+        final currency = acc.currency.trim().isEmpty
+            ? baseCurrency
+            : acc.currency.trim().toUpperCase();
+        final backendExcluded =
+            backendSummary?.unconvertedCurrencies.contains(currency) ?? false;
+        final rateToBase = backendExcluded
+            ? null
+            : await resolveRateToBase(currency);
+        if (rateToBase == null) {
+          if (!localUnconverted.contains(currency)) {
+            localUnconverted.add(currency);
           }
+          continue;
+        }
+
+        final rawBal = isFromCache ? (overrides[id] ?? acc.balance) : acc.balance;
+        final pendingCap = acc.pendingCapitalAdjustment;
+        final rawEffectiveBal = (type == 'investment' || type == 'certificate')
+            ? math.max(0.0, rawBal + pendingCap)
+            : rawBal;
+        final bal =
+            (rawEffectiveBal * rateToBase * 100).roundToDouble() / 100.0;
+        final isForeign = currency != baseCurrency;
+        final fmt = NumberFormat('#,##0.##', 'en_US');
+        final originalTag = isForeign
+            ? '${fmt.format(rawEffectiveBal.abs())} $currency'
+            : null;
+
+        if (type == 'credit_card' || bal < 0) {
+          final debtAmount = bal.abs();
+          debt += debtAmount;
+          debtList.add(
+            WealthItem(
+              id: id,
+              name: name,
+              type: type,
+              balance: debtAmount,
+              originalBalance: isForeign ? rawEffectiveBal.abs() : null,
+              originalCurrency: isForeign ? currency : null,
+              icon: Icons.credit_card_rounded,
+              color: const Color(0xFFF87171),
+              subtitle: originalTag != null
+                  ? 'بطاقة ائتمان / التزام · $originalTag'
+                  : 'بطاقة ائتمان / التزام',
+              subtitleEn: originalTag != null
+                  ? 'Credit / Liability · $originalTag'
+                  : 'Credit / Liability',
+            ),
+          );
+        } else {
+          assets += bal;
+          if (type == 'main' ||
+              type == 'bank' ||
+              type == 'cash' ||
+              type == 'ewallet' ||
+              type == 'savings') {
+            spendable += bal;
+          }
+          IconData icon = Icons.account_balance_wallet_rounded;
+          Color color = const Color(0xFF38BDF8);
+          String subtitle = 'حساب مالي';
+
+          if (type == 'gold') {
+            icon = Icons.auto_awesome_rounded;
+            color = const Color(0xFFFBBF24);
+            final karat = acc.metalKarat ?? '21';
+            final grams = acc.metalWeightGrams ?? 0.0;
+            subtitle = 'ذهب عيار $karat · ${grams.toStringAsFixed(1)} جم';
+          } else if (type == 'silver') {
+            icon = Icons.blur_on_rounded;
+            color = const Color(0xFFE2E8F0);
+            final karat = acc.metalKarat ?? '925';
+            final grams = acc.metalWeightGrams ?? 0.0;
+            subtitle = 'فضة عيار $karat · ${grams.toStringAsFixed(1)} جم';
+          } else if (type == 'certificate') {
+            icon = Icons.verified_rounded;
+            color = const Color(0xFF34D399);
+            subtitle = 'شهادة ادخار بنكية';
+          } else if (type == 'investment') {
+            final propCat = acc.propertyCategory;
+            if (propCat == 'stocks_crypto') {
+              final platform = acc.investmentPlatform;
+              final invested = acc.totalInvestedAmount;
+              if (platform == 'crypto') {
+                icon = CupertinoIcons.bitcoin;
+              } else if (platform == 'us_stocks') {
+                icon = CupertinoIcons.globe;
+              } else {
+                icon = CupertinoIcons.chart_bar_alt_fill;
+              }
+              if (invested != null && invested > 0) {
+                final pnl = rawEffectiveBal - invested;
+                final pct = (pnl / invested) * 100;
+                final sign = pnl >= 0 ? '+' : '';
+                subtitle =
+                    '${platform == "crypto" ? "كريبتو" : (platform == "us_stocks" ? "أسهم عالمية" : "بورصة")} · $sign${pct.toStringAsFixed(1)}%';
+              } else {
+                subtitle = platform == 'crypto'
+                    ? 'عملات رقمية'
+                    : (platform == 'us_stocks'
+                          ? 'أسهم أمريكية وعالمية'
+                          : (platform == 'egx'
+                                ? 'البورصة المصرية'
+                                : 'محفظة استثمارية'));
+              }
+            } else if (propCat == 'fund') {
+              icon = CupertinoIcons.chart_pie_fill;
+              final rate = acc.annualYieldRate?.toString() ?? '';
+              subtitle = rate.isNotEmpty
+                  ? 'صندوق نقدي · $rate% سنوياً'
+                  : 'صندوق استثماري';
+            } else if (propCat == 'apartment') {
+              icon = CupertinoIcons.building_2_fill;
+              subtitle = 'عقار / شقة';
+            } else if (propCat == 'car') {
+              icon = CupertinoIcons.car_detailed;
+              subtitle = 'سيارة';
+            } else if (propCat == 'business') {
+              icon = CupertinoIcons.briefcase_fill;
+              subtitle = 'مشروع / شركة';
+            } else {
+              icon = CupertinoIcons.cube_box_fill;
+              subtitle = 'أصل استثماري';
+            }
+            if (pendingCap.abs() >= 0.01 &&
+                (propCat == 'car' ||
+                    propCat == 'apartment' ||
+                    propCat == 'business' ||
+                    propCat == 'other' ||
+                    propCat == 'somethingelse')) {
+              final sign = pendingCap > 0 ? '+' : '-';
+              subtitle =
+                  '$subtitle · سوقي ${fmt.format(rawBal)} ($sign${fmt.format(pendingCap.abs())} غير مُقيّم)';
+            }
+            color = const Color(0xFFA78BFA);
+          } else if (type == 'savings') {
+            icon = Icons.savings_rounded;
+            color = const Color(0xFF10B981);
+            subtitle = 'خزنة ادخار / جمعية';
+          }
+
+          if (originalTag != null) {
+            subtitle = '$subtitle · $originalTag';
+          }
+
+          assetsList.add(
+            WealthItem(
+              id: id,
+              name: name,
+              type: type,
+              balance: bal,
+              originalBalance: isForeign ? rawEffectiveBal : null,
+              originalCurrency: isForeign ? currency : null,
+              icon: icon,
+              color: color,
+              subtitle: subtitle,
+            ),
+          );
         }
       }
 
-      if (assetsList.isEmpty && debtList.isEmpty) {
+      if (assetsList.isEmpty && debtList.isEmpty && localUnconverted.isEmpty) {
         // Try to load fresh balance from API for the selected wealth period,
         // falling back to the cached home data when the API is unreachable.
         double realBalance = 0.0;
@@ -630,9 +581,43 @@ class AnalyticsController extends ChangeNotifier {
         spendable = realBalance;
       }
 
-      _totalAssets = assets;
-      _totalDebt = debt;
-      _spendable = spendable;
+      final combinedUnconverted = <String>{
+        ...?backendSummary?.unconvertedCurrencies,
+        ...localUnconverted,
+      }.toList();
+
+      _wealthBaseCurrency = baseCurrency;
+      _isWealthFromCache = isFromCache;
+      final backendAssetsTotal = backendSummary != null
+          ? (backendSummary.totalLiquidBalance +
+                backendSummary.totalAssetsValue)
+          : 0.0;
+      final useBackendTotals =
+          !isFromCache &&
+          backendSummary != null &&
+          localUnconverted.every(
+            (c) => backendSummary!.unconvertedCurrencies.contains(c),
+          ) &&
+          (backendAssetsTotal - assets).abs() <= 0.05 &&
+          (backendSummary.totalDebtsAndCredit - debt).abs() <= 0.05;
+      if (useBackendTotals) {
+        _totalAssets =
+            backendSummary.totalLiquidBalance + backendSummary.totalAssetsValue;
+        _totalDebt = backendSummary.totalDebtsAndCredit;
+        _spendable = backendSummary.totalLiquidBalance;
+        _wealthConversionStatus =
+            backendSummary.isPartial || combinedUnconverted.isNotEmpty
+            ? 'partial'
+            : 'complete';
+      } else {
+        _totalAssets = assets;
+        _totalDebt = debt;
+        _spendable = spendable;
+        _wealthConversionStatus = combinedUnconverted.isEmpty
+            ? 'complete'
+            : 'partial';
+      }
+      _unconvertedCurrencies = combinedUnconverted;
       _assetsList = assetsList;
       _debtList = debtList;
       _deltaAmount = 0.0;
@@ -919,14 +904,28 @@ class AnalyticsController extends ChangeNotifier {
     required bool isAr,
     bool decimals = true,
     bool withSign = false,
+    String? currencyCode,
   }) {
-    final symbol = getCurrencySymbol(_currencyCode, isAr: isAr);
+    final symbol = getCurrencySymbol(currencyCode ?? _currencyCode, isAr: isAr);
     final formatter = decimals ? _decimalFormatter : _integerFormatter;
     final value = formatter.format(amount.abs());
     final negative = amount < 0;
     final sign = withSign ? (negative ? '−' : '+') : (negative ? '−' : '');
     return isAr ? '$sign$value $symbol' : '$sign$symbol $value';
   }
+
+  String formatWealthAmount(
+    double amount, {
+    required bool isAr,
+    bool decimals = true,
+    bool withSign = false,
+  }) => formatAmount(
+    amount,
+    isAr: isAr,
+    decimals: decimals,
+    withSign: withSign,
+    currencyCode: _wealthBaseCurrency,
+  );
 
   String formatPercent(double value, {bool withSign = true}) {
     final absolute = value.abs();

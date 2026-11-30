@@ -15,6 +15,13 @@ import WatchConnectivity
         print("🚀🚀🚀 APP DELEGATE STARTED 🚀🚀🚀")
     
         GeneratedPluginRegistrant.register(with: self)
+
+        if let registrar = registrar(forPlugin: "MahfaztiNativeTabBar") {
+            registrar.register(
+                NativeTabBarFactory(messenger: registrar.messenger()),
+                withId: "com.mahfazti/native_tab_bar"
+            )
+        }
         
         if WCSession.isSupported() {
             WCSession.default.delegate = self
@@ -136,4 +143,134 @@ import WatchConnectivity
     }
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) { WCSession.default.activate() }
+}
+
+private final class NativeTabBarFactory: NSObject, FlutterPlatformViewFactory {
+    private let messenger: FlutterBinaryMessenger
+
+    init(messenger: FlutterBinaryMessenger) {
+        self.messenger = messenger
+        super.init()
+    }
+
+    func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+        FlutterStandardMessageCodec.sharedInstance()
+    }
+
+    func create(
+        withFrame frame: CGRect,
+        viewIdentifier viewId: Int64,
+        arguments args: Any?
+    ) -> FlutterPlatformView {
+        NativeTabBarPlatformView(
+            frame: frame,
+            viewId: viewId,
+            arguments: args as? [String: Any] ?? [:],
+            messenger: messenger
+        )
+    }
+}
+
+private final class NativeTabBarPlatformView: NSObject, FlutterPlatformView, UITabBarDelegate {
+    private let tabBar: UITabBar
+    private let channel: FlutterMethodChannel
+
+    init(
+        frame: CGRect,
+        viewId: Int64,
+        arguments: [String: Any],
+        messenger: FlutterBinaryMessenger
+    ) {
+        tabBar = UITabBar(frame: frame)
+        channel = FlutterMethodChannel(
+            name: "com.mahfazti/native_tab_bar/\(viewId)",
+            binaryMessenger: messenger
+        )
+        super.init()
+
+        let isDark = arguments["isDark"] as? Bool ?? false
+        tabBar.overrideUserInterfaceStyle = isDark ? .dark : .light
+        tabBar.delegate = self
+
+        let appearance = UITabBarAppearance()
+        appearance.configureWithDefaultBackground()
+        appearance.shadowColor = .clear
+        appearance.shadowImage = UIImage()
+
+        let tintColor: UIColor
+        if let rawTint = arguments["tintColor"] as? NSNumber {
+            let argb = rawTint.uint32Value
+            tintColor = UIColor(
+                red: CGFloat((argb >> 16) & 0xFF) / 255,
+                green: CGFloat((argb >> 8) & 0xFF) / 255,
+                blue: CGFloat(argb & 0xFF) / 255,
+                alpha: CGFloat((argb >> 24) & 0xFF) / 255
+            )
+        } else {
+            tintColor = isDark ? .white : UIColor(red: 24/255, green: 24/255, blue: 27/255, alpha: 1)
+        }
+
+        tabBar.tintColor = tintColor
+        appearance.stackedLayoutAppearance.selected.iconColor = tintColor
+        appearance.stackedLayoutAppearance.selected.titleTextAttributes = [
+            .foregroundColor: tintColor
+        ]
+
+        let unselectedColor = isDark
+            ? UIColor(white: 1.0, alpha: 0.50)
+            : UIColor(white: 0.0, alpha: 0.45)
+        tabBar.unselectedItemTintColor = unselectedColor
+        appearance.stackedLayoutAppearance.normal.iconColor = unselectedColor
+        appearance.stackedLayoutAppearance.normal.titleTextAttributes = [
+            .foregroundColor: unselectedColor
+        ]
+
+        tabBar.standardAppearance = appearance
+        if #available(iOS 15.0, *) {
+            tabBar.scrollEdgeAppearance = appearance
+        }
+
+        let items = (arguments["items"] as? [[String: String]] ?? []).map { item in
+            let iconName = item["icon"] ?? "circle"
+            let selectedIconName = item["selectedIcon"] ?? "circle.fill"
+            let fallbackIcon = iconName == "wallet.bifold" ? "creditcard" : "chart.bar"
+            let fallbackSelectedIcon = iconName == "wallet.bifold" ? "creditcard.fill" : "chart.bar.fill"
+            let image = UIImage(systemName: iconName) ?? UIImage(systemName: fallbackIcon)
+            let selectedImage = UIImage(systemName: selectedIconName)
+                ?? UIImage(systemName: fallbackSelectedIcon)
+            return UITabBarItem(
+                title: item["title"],
+                image: image,
+                selectedImage: selectedImage
+            )
+        }
+        tabBar.items = items
+        let selectedIndex = arguments["selectedIndex"] as? Int ?? 0
+        if items.indices.contains(selectedIndex) {
+            tabBar.selectedItem = items[selectedIndex]
+        }
+
+        channel.setMethodCallHandler { [weak self] call, result in
+            guard call.method == "setSelectedIndex",
+                  let index = call.arguments as? Int,
+                  let items = self?.tabBar.items,
+                  items.indices.contains(index) else {
+                result(FlutterMethodNotImplemented)
+                return
+            }
+            self?.tabBar.selectedItem = items[index]
+            result(nil)
+        }
+    }
+
+    func view() -> UIView { tabBar }
+
+    func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+        guard let index = tabBar.items?.firstIndex(of: item) else { return }
+        channel.invokeMethod("onTabSelected", arguments: index)
+    }
+
+    deinit {
+        channel.setMethodCallHandler(nil)
+    }
 }

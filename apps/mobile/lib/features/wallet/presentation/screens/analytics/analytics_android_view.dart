@@ -164,7 +164,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
               const SizedBox(width: 8),
             ],
             Text(
-              isAr ? 'الثروة' : 'Wealth',
+              context.l10n.analytics,
               style: TextStyle(
                 fontSize: 32,
                 fontWeight: FontWeight.w900,
@@ -305,15 +305,22 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                   ? _controller.totalAssets
                   : _controller.netWorth));
 
-    final subtitleText = isScrubbing
-        ? (isAr ? 'نقطة بيانية محددة من السجل' : 'Historical chart point')
+    final baseSubtitleText = isScrubbing
+        ? (context.l10n.historicalChartPoint)
         : (_controller.wealthTab == WealthTab.netWorth
-              ? '${_controller.formatAmount(_controller.spendable, isAr: isAr, decimals: false)} ${isAr ? "متاح الآن" : "available now"}'
+              ? '${_controller.formatWealthAmount(_controller.spendable, isAr: isAr, decimals: false)} ${context.l10n.availableNow}'
               : (_controller.wealthTab == WealthTab.assets
-                    ? (isAr ? 'إجمالي الأصول المملوكة' : 'Total owned assets')
-                    : (isAr
-                          ? 'إجمالي الالتزامات والديون'
-                          : 'Total outstanding debt')));
+                    ? (context.l10n.totalOwnedAssets)
+                    : (context.l10n.totalOutstandingDebt)));
+    final statusSuffixes = <String>[
+      if (!isScrubbing && _controller.isWealthFromCache)
+        (isAr ? 'محفوظ محليًا' : 'Cached'),
+      if (!isScrubbing && _controller.hasUnconvertedCurrencies)
+        (isAr ? 'جزئي' : 'Partial'),
+    ];
+    final subtitleText = statusSuffixes.isNotEmpty
+        ? '$baseSubtitleText (${statusSuffixes.join(' · ')})'
+        : baseSubtitleText;
 
     final double deltaVal;
     final double deltaPct;
@@ -340,10 +347,10 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
         : (isPositive ? _green : _red);
     final deltaSign = isPositive && !isZeroDelta ? '+' : '';
     final deltaFormatted =
-        '$deltaSign${_controller.formatAmount(deltaVal, isAr: isAr, decimals: false)} (${deltaPct.abs().toStringAsFixed(1)}%)';
+        '$deltaSign${_controller.formatWealthAmount(deltaVal, isAr: isAr, decimals: false)} (${deltaPct.abs().toStringAsFixed(1)}%)';
     final periodOrDateLabel = isScrubbing
         ? _controller.formatPointDate(_scrubbedIndex!, isAr: isAr)
-        : (isAr ? 'هذا الشهر' : 'this month');
+        : (context.l10n.thisMonth2);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -353,7 +360,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
           fit: BoxFit.scaleDown,
           alignment: AlignmentDirectional.centerStart,
           child: Text(
-            _controller.formatAmount(
+            _controller.formatWealthAmount(
               currentAmount,
               isAr: isAr,
               decimals: false,
@@ -431,6 +438,79 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
           ),
           child: Text(subtitleText),
         ),
+        if (_controller.isWealthFromCache) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: _isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.black.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: _border, width: 0.8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: 14,
+                  color: _textSecondary,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    isAr
+                        ? 'عرض من الكاش المحلي — قد لا يعكس أحدث تحديثات الخادم'
+                        : 'Showing cached data — offline fallback',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (_controller.hasUnconvertedCurrencies) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF59E0B).withValues(alpha: _isDark ? 0.16 : 0.12),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                width: 0.8,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.warning_amber_rounded,
+                  size: 14,
+                  color: Color(0xFFF59E0B),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    isAr
+                        ? 'إجمالي جزئي — تعذّر تحويل: ${_controller.unconvertedCurrencies.join(', ')}'
+                        : 'Partial total — rate unavailable for: ${_controller.unconvertedCurrencies.join(', ')}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -452,14 +532,16 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
           height: 200.0,
           minY: 0.0,
           maxY: _controller.currentWealthBase,
-          onScrubContinuous: (fraction, value) {
-            if (_scrubbedValue != value) {
-              setState(() {
-                _scrubbedValue = value;
-                _scrubbedIndex = (fraction * (points.length - 1)).round();
-              });
-            }
-          },
+          onScrubContinuous: points.length > 1
+              ? (fraction, value) {
+                  if (_scrubbedValue != value) {
+                    setState(() {
+                      _scrubbedValue = value;
+                      _scrubbedIndex = (fraction * (points.length - 1)).round();
+                    });
+                  }
+                }
+              : null,
           onScrubEnd: () {
             if (_scrubbedIndex != null || _scrubbedValue != null) {
               setState(() {
@@ -489,7 +571,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
               duration: const Duration(milliseconds: 160),
               opacity: isScrubbing ? 0.35 : 1.0,
               child: Text(
-                isAr ? 'اليوم' : 'Today',
+                context.l10n.today,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -636,9 +718,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    isAr
-                        ? 'لا توجد أصول مضافة بعد'
-                        : 'Nothing you own is here yet',
+                    context.l10n.nothingYouOwnIsHereYet,
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
@@ -650,9 +730,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
             ),
             const SizedBox(height: 12),
             Text(
-              isAr
-                  ? 'شقة، سيارة، صندوق استثماري، ذهب أو شهادة بنكية. أضفها مرة واحدة لتُحسب ضمن صافي ثروتك، بجانب حساباتك البنكية.'
-                  : 'An apartment, a car, a fund, gold or a certificate. Add it once and it counts toward your net worth, with your bank accounts.',
+              context.l10n.anApartmentACarAFund,
               style: TextStyle(
                 fontSize: 13,
                 height: 1.45,
@@ -685,7 +763,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                   ),
                 ),
                 child: Text(
-                  isAr ? 'أضف ما تملكه' : 'Add something you own',
+                  context.l10n.addSomethingYouOwn,
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -724,7 +802,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
               children: [
                 Expanded(
                   child: Text(
-                    isAr ? 'الأصول المندرجة' : 'Included Assets',
+                    context.l10n.includedAssets,
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
@@ -753,7 +831,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                     _controller.refresh();
                   },
                   child: Text(
-                    isAr ? '+ إضافة' : '+ Add',
+                    context.l10n.add2,
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
@@ -811,7 +889,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      _controller.formatAmount(
+                      _controller.formatWealthAmount(
                         item.balance,
                         isAr: isAr,
                         decimals: false,
@@ -853,9 +931,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    isAr
-                        ? 'لا توجد ديون أو التزامات مسجلة'
-                        : 'No debt or liabilities recorded',
+                    context.l10n.noDebtOrLiabilitiesRecorded,
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
@@ -864,9 +940,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    isAr
-                        ? 'أنت حر من الالتزامات المالية والديون حالياً.'
-                        : 'You are currently debt-free.',
+                    context.l10n.youAreCurrentlyDebtFree,
                     style: TextStyle(fontSize: 12.5, color: _textSecondary),
                   ),
                 ],
@@ -903,7 +977,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                           ),
                         ),
                         Text(
-                          _controller.formatAmount(
+                          _controller.formatWealthAmount(
                             d.balance,
                             isAr: isAr,
                             decimals: false,
@@ -948,7 +1022,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      isAr ? 'المتاح للصرف' : 'SPENDABLE',
+                      context.l10n.spendable,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -961,7 +1035,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    _controller.formatAmount(
+                    _controller.formatWealthAmount(
                       _controller.spendable,
                       isAr: isAr,
                       decimals: false,
@@ -1043,7 +1117,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                             ),
                           ),
                           Text(
-                            _controller.formatAmount(
+                            _controller.formatWealthAmount(
                               item.balance,
                               isAr: isAr,
                               decimals: false,
@@ -1079,9 +1153,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                           Icon(Icons.add_rounded, size: 16, color: _accent),
                           const SizedBox(width: 6),
                           Text(
-                            isAr
-                                ? 'إضافة حساب أو محفظة'
-                                : 'Add account or wallet',
+                            context.l10n.addAccountOrWallet,
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,

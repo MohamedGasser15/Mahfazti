@@ -729,9 +729,7 @@ class _CategoriesManagementScreenState
         final isAr = Directionality.of(context) == TextDirection.rtl;
         MessageService.showSuccess(
           context: context,
-          message: isAr
-              ? 'تم تعديل المجموعة بنجاح'
-              : 'Group updated successfully',
+          message: context.l10n.groupUpdatedSuccessfully,
         );
       },
       onDelete: (sheetContext) async {
@@ -754,7 +752,7 @@ class _CategoriesManagementScreenState
         final isAr = Directionality.of(context) == TextDirection.rtl;
         MessageService.showSuccess(
           context: context,
-          message: isAr ? 'تم حذف المجموعة' : 'Group deleted',
+          message: context.l10n.groupDeleted,
         );
       },
     );
@@ -771,27 +769,25 @@ class _CategoriesManagementScreenState
     NeoAlertDialog.show(
       context: context,
       title: group.name,
-      message: isAr
-          ? 'اختر إجراءً لهذه المجموعة'
-          : 'Choose an action for this group',
+      message: context.l10n.chooseAnActionForThisGroup,
       isDark: isDarkMode,
       actions: [
         NeoDialogAction(
-          title: isAr ? 'تعديل المجموعة' : 'Edit Group',
+          title: context.l10n.editGroup,
           role: NeoDialogActionRole.standard,
           onPressed: () {
             _showEditGroupSheet(isDarkMode, group);
           },
         ),
         NeoDialogAction(
-          title: isAr ? 'حذف المجموعة' : 'Delete Group',
+          title: context.l10n.deleteGroup,
           role: NeoDialogActionRole.destructive,
           onPressed: () {
             _confirmDeleteGroup(group);
           },
         ),
         NeoDialogAction(
-          title: isAr ? 'إلغاء' : 'Cancel',
+          title: context.l10n.cancel,
           role: NeoDialogActionRole.cancel,
           onPressed: () {},
         ),
@@ -803,7 +799,7 @@ class _CategoriesManagementScreenState
     final isAr = Directionality.of(context) == TextDirection.rtl;
     NeoAlertDialog.show(
       context: context,
-      title: isAr ? 'حذف المجموعة' : 'Delete Group',
+      title: context.l10n.deleteGroup,
       message: isAr
           ? 'هل أنت متأكد من حذف "${group.name}"؟ الفئات التابعة لها لن تُحذف وستصبح غير مصنفة.'
           : 'Are you sure you want to delete "${group.name}"? Its categories will not be deleted and will become ungrouped.',
@@ -814,7 +810,7 @@ class _CategoriesManagementScreenState
           onPressed: () {},
         ),
         NeoDialogAction(
-          title: isAr ? 'حذف' : 'Delete',
+          title: context.l10n.delete,
           role: NeoDialogActionRole.destructive,
           onPressed: () async {
             try {
@@ -832,7 +828,7 @@ class _CategoriesManagementScreenState
             if (!mounted) return;
             MessageService.showSuccess(
               context: context,
-              message: isAr ? 'تم حذف المجموعة' : 'Group deleted',
+              message: context.l10n.groupDeleted,
             );
           },
         ),
@@ -980,9 +976,7 @@ class _CategoriesManagementScreenState
       final isAr = Directionality.of(context) == TextDirection.rtl;
       MessageService.showSuccess(
         context: context,
-        message: isAr
-            ? 'تم تعديل التصنيف بنجاح'
-            : 'Category updated successfully',
+        message: context.l10n.categoryUpdatedSuccessfully,
       );
     } catch (e) {
       if (!mounted) return;
@@ -1007,9 +1001,7 @@ class _CategoriesManagementScreenState
       final isAr = Directionality.of(context) == TextDirection.rtl;
       MessageService.showSuccess(
         context: context,
-        message: isAr
-            ? 'تم حذف التصنيف بنجاح'
-            : 'Category deleted successfully',
+        message: context.l10n.categoryDeletedSuccessfully,
       );
     } catch (e) {
       if (!mounted) return;
@@ -1025,7 +1017,7 @@ class _CategoriesManagementScreenState
 
     NeoAlertDialog.show(
       context: context,
-      title: isAr ? 'حذف التصنيف' : 'Delete Category',
+      title: context.l10n.deleteCategory2,
       message: count > 0
           ? (isAr
                 ? 'هل أنت متأكد من حذف "$catName"؟ هذا التصنيف مرتبط بـ $count ${count == 1 ? 'معاملة' : 'معاملات'} وستصبح هذه المعاملات بدون تصنيف.'
@@ -1040,7 +1032,7 @@ class _CategoriesManagementScreenState
           onPressed: () {},
         ),
         NeoDialogAction(
-          title: isAr ? 'حذف' : 'Delete',
+          title: context.l10n.delete,
           role: NeoDialogActionRole.destructive,
           onPressed: () async {
             try {
@@ -1052,9 +1044,7 @@ class _CategoriesManagementScreenState
               if (!mounted) return;
               MessageService.showSuccess(
                 context: context,
-                message: isAr
-                    ? 'تم حذف التصنيف بنجاح'
-                    : 'Category deleted successfully',
+                message: context.l10n.categoryDeletedSuccessfully,
               );
             } catch (e) {
               if (!mounted) return;
@@ -1974,22 +1964,22 @@ class _CategoriesManagementScreenState
     final filters = <_UsageFilterItem>[
       _UsageFilterItem(
         id: 'all',
-        title: isAr ? 'الكل' : 'All',
+        title: context.l10n.all,
         icon: Icons.grid_view_rounded,
       ),
       _UsageFilterItem(
         id: 'unused',
-        title: isAr ? 'غير مستخدمة' : 'Unused',
+        title: context.l10n.unused,
         icon: Icons.remove_circle_outline_rounded,
       ),
       _UsageFilterItem(
         id: 'noBudget',
-        title: isAr ? 'بدون ميزانية' : 'No budget',
+        title: context.l10n.noBudget,
         icon: Icons.savings_outlined,
       ),
       _UsageFilterItem(
         id: 'overBudget',
-        title: isAr ? 'تجاوزت الميزانية' : 'Over budget',
+        title: context.l10n.overBudget2,
         icon: Icons.trending_up_rounded,
       ),
     ];
@@ -2558,7 +2548,7 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
       selectedIcon: _selectedIcon,
       isDarkMode: widget.isDarkMode,
       isAr: isAr,
-      title: isAr ? 'أيقونة التصنيف' : 'Category Icon',
+      title: context.l10n.categoryIcon,
     );
     if (picked != null) {
       setState(() {
@@ -2579,7 +2569,7 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
 
     NeoAlertDialog.show(
       context: context,
-      title: isAr ? 'حذف التصنيف' : 'Delete Category',
+      title: context.l10n.deleteCategory2,
       message: widget.expenseCount > 0
           ? (isAr
                 ? 'هل أنت متأكد من حذف "$catName"؟ هذا التصنيف مرتبط بـ ${widget.expenseCount} معاملة وستصبح هذه المعاملات بدون تصنيف.'
@@ -2594,7 +2584,7 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
           onPressed: () {},
         ),
         NeoDialogAction(
-          title: isAr ? 'حذف' : 'Delete',
+          title: context.l10n.delete,
           role: NeoDialogActionRole.destructive,
           onPressed: () {
             widget.onDelete?.call();
@@ -2660,7 +2650,7 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
               children: [
                 Text(
                   widget.categoryToEdit != null
-                      ? (isAr ? 'تعديل التصنيف' : 'Edit Category')
+                      ? (context.l10n.editCategory)
                       : context.l10n.newCategory,
                   textAlign: TextAlign.center,
                   style: TextStyle(
@@ -2677,21 +2667,20 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
                     // Cancel Button
                     widget.isGlass
                         ? GlassButton.custom(
-                            height: 42,
+                            height: 44,
                             shape: const LiquidRoundedRectangle(
-                              borderRadius: 21,
+                              borderRadius: 22,
                             ),
                             useOwnLayer: true,
+                            quality: GlassQuality.premium,
                             settings: widget.isDarkMode
-                                ? const LiquidGlassSettings(
-                                    thickness: 12,
-                                    blur: 10,
-                                    glassColor: Color(0x22FFFFFF),
+                                ? LiquidGlassSettings.ios27Dark.copyWith(
+                                    glassColor: const Color(0x18FFFFFF),
+                                    frostOpacity: 0.65,
                                   )
-                                : const LiquidGlassSettings(
-                                    thickness: 12,
-                                    blur: 10,
-                                    glassColor: Color(0x66FFFFFF),
+                                : LiquidGlassSettings.ios27Light.copyWith(
+                                    glassColor: const Color(0x80F8F8F8),
+                                    frostOpacity: 0.65,
                                   ),
                             onTap: () {
                               HapticFeedback.selectionClick();
@@ -2735,20 +2724,19 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
                     // Save Checkmark Button
                     widget.isGlass
                         ? GlassButton.custom(
-                            width: 42,
-                            height: 42,
+                            width: 44,
+                            height: 44,
                             shape: const LiquidOval(),
                             useOwnLayer: true,
+                            quality: GlassQuality.premium,
                             settings: widget.isDarkMode
-                                ? const LiquidGlassSettings(
-                                    thickness: 12,
-                                    blur: 10,
-                                    glassColor: Color(0x30FFFFFF),
+                                ? LiquidGlassSettings.ios27Dark.copyWith(
+                                    glassColor: const Color(0xE6FFFFFF),
+                                    frostOpacity: 0.85,
                                   )
-                                : const LiquidGlassSettings(
-                                    thickness: 12,
-                                    blur: 10,
-                                    glassColor: Color(0x18000000),
+                                : LiquidGlassSettings.ios27Light.copyWith(
+                                    glassColor: const Color(0xEB111111),
+                                    frostOpacity: 0.90,
                                   ),
                             onTap: () {
                               HapticFeedback.selectionClick();
@@ -2760,8 +2748,10 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
                             },
                             child: Icon(
                               CupertinoIcons.checkmark,
-                              size: 20,
-                              color: themeColor,
+                              size: 22,
+                              color: widget.isDarkMode
+                                  ? const Color(0xFF111111)
+                                  : Colors.white,
                             ),
                           )
                         : IconButton(
@@ -2875,7 +2865,7 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
 
           // Category Name Label
           Text(
-            isAr ? 'اسم التصنيف' : 'Category Name',
+            context.l10n.categoryName2,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -2901,9 +2891,7 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
               fontWeight: FontWeight.w600,
             ),
             decoration: InputDecoration(
-              hintText: isAr
-                  ? 'مثال: مشتريات، مواصلات...'
-                  : 'e.g. Shopping, Transport...',
+              hintText: context.l10n.eGShoppingTransport,
               hintStyle: TextStyle(
                 color: widget.isDarkMode
                     ? const Color(0xFF71717A)
@@ -2950,7 +2938,7 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
           if (widget.availableGroups.isNotEmpty) ...[
             const SizedBox(height: 18),
             Text(
-              isAr ? 'المجموعة' : 'Group',
+              context.l10n.group,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -3048,7 +3036,7 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      isAr ? 'حذف التصنيف' : 'Delete Category',
+                      context.l10n.deleteCategory2,
                       style: TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w600,
@@ -3121,13 +3109,13 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
 
     final displayText = currentGroup != null
         ? currentGroup.name
-        : (isAr ? 'بدون مجموعة' : 'No group');
+        : (context.l10n.noGroup);
 
     if (Platform.isIOS) {
       final menuActions = <IosContextMenuItem>[
         IosContextMenuAction(
           id: 'none',
-          title: isAr ? 'بدون مجموعة' : 'No group',
+          title: context.l10n.noGroup,
           iconSystemName: null,
           icon: null,
           showTrailingCheckmark: _selectedGroupId == null,
@@ -3216,7 +3204,7 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
             DropdownMenuItem<String?>(
               value: null,
               child: Text(
-                isAr ? 'بدون مجموعة' : 'No group',
+                context.l10n.noGroup,
                 style: TextStyle(
                   color: themeColor,
                   fontSize: 14.5,
@@ -3384,7 +3372,7 @@ class _GroupModalContentState extends State<_GroupModalContent>
       selectedIcon: _selectedIcon,
       isDarkMode: widget.isDarkMode,
       isAr: isAr,
-      title: isAr ? 'أيقونة المجموعة' : 'Group Icon',
+      title: context.l10n.groupIcon,
     );
     if (picked != null) {
       setState(() {
@@ -3403,7 +3391,7 @@ class _GroupModalContentState extends State<_GroupModalContent>
 
     NeoAlertDialog.show(
       context: context,
-      title: isAr ? 'حذف المجموعة' : 'Delete Group',
+      title: context.l10n.deleteGroup,
       message: isAr
           ? 'هل أنت متأكد من حذف "$groupName"؟ الفئات التابعة لها لن تُحذف وستصبح غير مصنفة.'
           : 'Are you sure you want to delete "$groupName"? Its categories will not be deleted and will become ungrouped.',
@@ -3414,7 +3402,7 @@ class _GroupModalContentState extends State<_GroupModalContent>
           onPressed: () {},
         ),
         NeoDialogAction(
-          title: isAr ? 'حذف' : 'Delete',
+          title: context.l10n.delete,
           role: NeoDialogActionRole.destructive,
           onPressed: () {
             widget.onDelete?.call();
@@ -3481,8 +3469,8 @@ class _GroupModalContentState extends State<_GroupModalContent>
               children: [
                 Text(
                   widget.groupToEdit != null
-                      ? (isAr ? 'تعديل المجموعة' : 'Edit Group')
-                      : (isAr ? 'مجموعة جديدة' : 'New Group'),
+                      ? (context.l10n.editGroup)
+                      : (context.l10n.newGroup),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 17,
@@ -3498,21 +3486,20 @@ class _GroupModalContentState extends State<_GroupModalContent>
                     // Cancel Button
                     widget.isGlass
                         ? GlassButton.custom(
-                            height: 42,
+                            height: 44,
                             shape: const LiquidRoundedRectangle(
-                              borderRadius: 21,
+                              borderRadius: 22,
                             ),
                             useOwnLayer: true,
+                            quality: GlassQuality.premium,
                             settings: widget.isDarkMode
-                                ? const LiquidGlassSettings(
-                                    thickness: 12,
-                                    blur: 10,
-                                    glassColor: Color(0x22FFFFFF),
+                                ? LiquidGlassSettings.ios27Dark.copyWith(
+                                    glassColor: const Color(0x18FFFFFF),
+                                    frostOpacity: 0.65,
                                   )
-                                : const LiquidGlassSettings(
-                                    thickness: 12,
-                                    blur: 10,
-                                    glassColor: Color(0x66FFFFFF),
+                                : LiquidGlassSettings.ios27Light.copyWith(
+                                    glassColor: const Color(0x80F8F8F8),
+                                    frostOpacity: 0.65,
                                   ),
                             onTap: () {
                               HapticFeedback.selectionClick();
@@ -3556,20 +3543,19 @@ class _GroupModalContentState extends State<_GroupModalContent>
                     // Save Checkmark Button
                     widget.isGlass
                         ? GlassButton.custom(
-                            width: 42,
-                            height: 42,
+                            width: 44,
+                            height: 44,
                             shape: const LiquidOval(),
                             useOwnLayer: true,
+                            quality: GlassQuality.premium,
                             settings: widget.isDarkMode
-                                ? const LiquidGlassSettings(
-                                    thickness: 12,
-                                    blur: 10,
-                                    glassColor: Color(0x30FFFFFF),
+                                ? LiquidGlassSettings.ios27Dark.copyWith(
+                                    glassColor: const Color(0xE6FFFFFF),
+                                    frostOpacity: 0.85,
                                   )
-                                : const LiquidGlassSettings(
-                                    thickness: 12,
-                                    blur: 10,
-                                    glassColor: Color(0x18000000),
+                                : LiquidGlassSettings.ios27Light.copyWith(
+                                    glassColor: const Color(0xEB111111),
+                                    frostOpacity: 0.90,
                                   ),
                             onTap: () {
                               HapticFeedback.selectionClick();
@@ -3581,8 +3567,10 @@ class _GroupModalContentState extends State<_GroupModalContent>
                             },
                             child: Icon(
                               CupertinoIcons.checkmark,
-                              size: 20,
-                              color: themeColor,
+                              size: 22,
+                              color: widget.isDarkMode
+                                  ? const Color(0xFF111111)
+                                  : Colors.white,
                             ),
                           )
                         : IconButton(
@@ -3690,7 +3678,7 @@ class _GroupModalContentState extends State<_GroupModalContent>
 
           // Group Name Label
           Text(
-            isAr ? 'اسم المجموعة' : 'Group Name',
+            context.l10n.groupName,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -3716,9 +3704,7 @@ class _GroupModalContentState extends State<_GroupModalContent>
               fontWeight: FontWeight.w600,
             ),
             decoration: InputDecoration(
-              hintText: isAr
-                  ? 'مثال: الاحتياجات اليومية، التزامات شهرية...'
-                  : 'e.g. Daily Essentials, Fixed Bills...',
+              hintText: context.l10n.eGDailyEssentialsFixedBills,
               hintStyle: TextStyle(
                 color: widget.isDarkMode
                     ? const Color(0xFF71717A)
@@ -3765,7 +3751,7 @@ class _GroupModalContentState extends State<_GroupModalContent>
 
           // Color Palette Label (Under the Name input)
           Text(
-            isAr ? 'لون المجموعة' : 'Group Color',
+            context.l10n.groupColor,
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
@@ -3859,9 +3845,7 @@ class _GroupModalContentState extends State<_GroupModalContent>
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    isAr
-                        ? 'المجموعة تجمع عدة فئات معاً، وفي شاشة الميزانيات تظهر إجمالي كل شيء لتسهيل متابعة مصاريفك.'
-                        : 'A group holds categories together. On the budgets screen, it shows the total of everything to give you a clear overview.',
+                    context.l10n.aGroupHoldsCategoriesTogetherOn,
                     style: TextStyle(
                       fontSize: 12.5,
                       height: 1.4,
@@ -3910,7 +3894,7 @@ class _GroupModalContentState extends State<_GroupModalContent>
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      isAr ? 'حذف المجموعة' : 'Delete Group',
+                      context.l10n.deleteGroup,
                       style: TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w600,

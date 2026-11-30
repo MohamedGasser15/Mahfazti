@@ -40,6 +40,9 @@ class AccountItem {
   final DateTime? metalPurchaseDate;
   final double? metalCurrentPricePerGram;
   final bool autoUpdateMetalPrice;
+  final String? initialFinancialAccountId;
+  final double? manualSellingPricePerGram;
+  final bool useManualSellingPrice;
   final String?
   propertyCategory; // 'fund', 'apartment', 'car', 'business', 'other'
   final double? annualYieldRate; // e.g. 22.5% for money market funds
@@ -50,8 +53,27 @@ class AccountItem {
   final String? note;
   final double?
   totalInvestedAmount; // Cost basis for stocks/crypto to compute P&L
+  final double pendingCapitalAdjustment;
   final String?
   investmentPlatform; // e.g. 'egx', 'us_stocks', 'crypto', 'other'
+  final double? purchasePrice;
+  final bool hasExplicitPurchasePrice;
+  final DateTime? purchaseDate;
+  final DateTime? lastValuationDate;
+  final double? initialExchangeRate;
+  final String status; // 'active', 'sold', 'removed'
+  final DateTime? archivedAt;
+  final DateTime? soldDate;
+  final double? soldPrice;
+
+  bool get isMetal =>
+      type.toLowerCase() == 'gold' || type.toLowerCase() == 'silver';
+  bool get isAsset =>
+      propertyCategory != null || type.toLowerCase() == 'investment';
+  bool get isFinancialAccount => !isAll && !isMetal && !isAsset;
+  bool get isArchived => status.toLowerCase() != 'active';
+  bool get isSold => status.toLowerCase() == 'sold';
+  bool get isRemoved => status.toLowerCase() == 'removed';
 
   const AccountItem({
     required this.id,
@@ -83,6 +105,9 @@ class AccountItem {
     this.metalPurchaseDate,
     this.metalCurrentPricePerGram,
     this.autoUpdateMetalPrice = true,
+    this.initialFinancialAccountId,
+    this.manualSellingPricePerGram,
+    this.useManualSellingPrice = false,
     this.propertyCategory,
     this.annualYieldRate,
     this.autoEstimateValue = false,
@@ -91,7 +116,17 @@ class AccountItem {
     this.reminderFrequency,
     this.note,
     this.totalInvestedAmount,
+    this.pendingCapitalAdjustment = 0.0,
     this.investmentPlatform,
+    this.purchasePrice,
+    this.hasExplicitPurchasePrice = false,
+    this.purchaseDate,
+    this.lastValuationDate,
+    this.initialExchangeRate,
+    this.status = 'active',
+    this.archivedAt,
+    this.soldDate,
+    this.soldPrice,
   });
 
   AccountItem copyWith({
@@ -124,6 +159,9 @@ class AccountItem {
     DateTime? metalPurchaseDate,
     double? metalCurrentPricePerGram,
     bool? autoUpdateMetalPrice,
+    String? initialFinancialAccountId,
+    double? manualSellingPricePerGram,
+    bool? useManualSellingPrice,
     String? propertyCategory,
     double? annualYieldRate,
     bool? autoEstimateValue,
@@ -132,7 +170,28 @@ class AccountItem {
     String? reminderFrequency,
     String? note,
     double? totalInvestedAmount,
+    double? pendingCapitalAdjustment,
     String? investmentPlatform,
+    double? purchasePrice,
+    bool? hasExplicitPurchasePrice,
+    DateTime? purchaseDate,
+    DateTime? lastValuationDate,
+    double? initialExchangeRate,
+    String? status,
+    DateTime? archivedAt,
+    DateTime? soldDate,
+    double? soldPrice,
+    bool clearArchivedFields = false,
+    bool clearAccountNumber = false,
+    bool clearBankName = false,
+    bool clearProvider = false,
+    bool clearNotificationMethod = false,
+    bool clearCardNumbers = false,
+    bool clearCreditLimit = false,
+    bool clearBillingDay = false,
+    bool clearDueDay = false,
+    bool clearMinPaymentPercentage = false,
+    bool clearAvailableBalance = false,
   }) {
     return AccountItem(
       id: id ?? this.id,
@@ -144,17 +203,25 @@ class AccountItem {
       icon: icon ?? this.icon,
       isAll: isAll ?? this.isAll,
       isMain: isMain ?? this.isMain,
-      accountNumber: accountNumber ?? this.accountNumber,
+      accountNumber: clearAccountNumber
+          ? null
+          : accountNumber ?? this.accountNumber,
       currency: currency ?? this.currency,
-      bankName: bankName ?? this.bankName,
-      provider: provider ?? this.provider,
-      notificationMethod: notificationMethod ?? this.notificationMethod,
-      cardNumbers: cardNumbers ?? this.cardNumbers,
-      creditLimit: creditLimit ?? this.creditLimit,
-      billingDay: billingDay ?? this.billingDay,
-      dueDay: dueDay ?? this.dueDay,
-      minPaymentPercentage: minPaymentPercentage ?? this.minPaymentPercentage,
-      availableBalance: availableBalance ?? this.availableBalance,
+      bankName: clearBankName ? null : bankName ?? this.bankName,
+      provider: clearProvider ? null : provider ?? this.provider,
+      notificationMethod: clearNotificationMethod
+          ? null
+          : notificationMethod ?? this.notificationMethod,
+      cardNumbers: clearCardNumbers ? null : cardNumbers ?? this.cardNumbers,
+      creditLimit: clearCreditLimit ? null : creditLimit ?? this.creditLimit,
+      billingDay: clearBillingDay ? null : billingDay ?? this.billingDay,
+      dueDay: clearDueDay ? null : dueDay ?? this.dueDay,
+      minPaymentPercentage: clearMinPaymentPercentage
+          ? null
+          : minPaymentPercentage ?? this.minPaymentPercentage,
+      availableBalance: clearAvailableBalance
+          ? null
+          : availableBalance ?? this.availableBalance,
       excludeFromTotal: excludeFromTotal ?? this.excludeFromTotal,
       receiveAtmWithdrawals:
           receiveAtmWithdrawals ?? this.receiveAtmWithdrawals,
@@ -167,6 +234,12 @@ class AccountItem {
       metalCurrentPricePerGram:
           metalCurrentPricePerGram ?? this.metalCurrentPricePerGram,
       autoUpdateMetalPrice: autoUpdateMetalPrice ?? this.autoUpdateMetalPrice,
+      initialFinancialAccountId:
+          initialFinancialAccountId ?? this.initialFinancialAccountId,
+      manualSellingPricePerGram:
+          manualSellingPricePerGram ?? this.manualSellingPricePerGram,
+      useManualSellingPrice:
+          useManualSellingPrice ?? this.useManualSellingPrice,
       propertyCategory: propertyCategory ?? this.propertyCategory,
       annualYieldRate: annualYieldRate ?? this.annualYieldRate,
       autoEstimateValue: autoEstimateValue ?? this.autoEstimateValue,
@@ -175,7 +248,19 @@ class AccountItem {
       reminderFrequency: reminderFrequency ?? this.reminderFrequency,
       note: note ?? this.note,
       totalInvestedAmount: totalInvestedAmount ?? this.totalInvestedAmount,
+      pendingCapitalAdjustment:
+          pendingCapitalAdjustment ?? this.pendingCapitalAdjustment,
       investmentPlatform: investmentPlatform ?? this.investmentPlatform,
+      purchasePrice: purchasePrice ?? this.purchasePrice,
+      hasExplicitPurchasePrice:
+          hasExplicitPurchasePrice ?? this.hasExplicitPurchasePrice,
+      purchaseDate: purchaseDate ?? this.purchaseDate,
+      lastValuationDate: lastValuationDate ?? this.lastValuationDate,
+      initialExchangeRate: initialExchangeRate ?? this.initialExchangeRate,
+      status: status ?? this.status,
+      archivedAt: clearArchivedFields ? null : (archivedAt ?? this.archivedAt),
+      soldDate: clearArchivedFields ? null : (soldDate ?? this.soldDate),
+      soldPrice: clearArchivedFields ? null : (soldPrice ?? this.soldPrice),
     );
   }
 
@@ -193,6 +278,7 @@ class AccountItem {
     'currency': currency,
     if (bankName != null) 'bankName': bankName,
     if (provider != null) 'provider': provider,
+    if (provider != null) 'eWalletProvider': provider,
     if (notificationMethod != null) 'notificationMethod': notificationMethod,
     if (cardNumbers != null) 'cardNumbers': cardNumbers,
     if (creditLimit != null) 'creditLimit': creditLimit,
@@ -213,6 +299,11 @@ class AccountItem {
     if (metalCurrentPricePerGram != null)
       'metalCurrentPricePerGram': metalCurrentPricePerGram,
     if (!autoUpdateMetalPrice) 'autoUpdateMetalPrice': autoUpdateMetalPrice,
+    if (initialFinancialAccountId != null)
+      'initialFinancialAccountId': initialFinancialAccountId,
+    if (manualSellingPricePerGram != null)
+      'manualSellingPricePerGram': manualSellingPricePerGram,
+    if (useManualSellingPrice) 'useManualSellingPrice': useManualSellingPrice,
     if (propertyCategory != null) 'propertyCategory': propertyCategory,
     if (annualYieldRate != null) 'annualYieldRate': annualYieldRate,
     if (autoEstimateValue) 'autoEstimateValue': autoEstimateValue,
@@ -221,13 +312,26 @@ class AccountItem {
     if (reminderFrequency != null) 'reminderFrequency': reminderFrequency,
     if (note != null) 'note': note,
     if (totalInvestedAmount != null) 'totalInvestedAmount': totalInvestedAmount,
+    if (pendingCapitalAdjustment != 0.0)
+      'pendingCapitalAdjustment': pendingCapitalAdjustment,
     if (investmentPlatform != null) 'investmentPlatform': investmentPlatform,
+    if (purchasePrice != null) 'purchasePrice': purchasePrice,
+    if (hasExplicitPurchasePrice) 'hasExplicitPurchasePrice': true,
+    if (purchaseDate != null) 'purchaseDate': purchaseDate!.toIso8601String(),
+    if (lastValuationDate != null)
+      'lastValuationDate': lastValuationDate!.toIso8601String(),
+    'status': status,
+    if (archivedAt != null) 'archivedAt': archivedAt!.toIso8601String(),
+    if (soldDate != null) 'soldDate': soldDate!.toIso8601String(),
+    if (soldPrice != null) 'soldPrice': soldPrice,
   };
 
   factory AccountItem.fromJson(Map<String, dynamic> json) {
     final codePoint =
         (json['icon'] as num?)?.toInt() ??
+        (json['Icon'] as num?)?.toInt() ??
         (json['iconCode'] as num?)?.toInt() ??
+        (json['IconCode'] as num?)?.toInt() ??
         Icons.account_balance_rounded.codePoint;
     IconData resolvedIcon = Icons.account_balance_rounded;
     for (final icon in kAvailableAccountIcons) {
@@ -238,12 +342,13 @@ class AccountItem {
     }
 
     List<String>? cards;
-    if (json['cardNumbers'] is List) {
-      cards = (json['cardNumbers'] as List).map((e) => e.toString()).toList();
-    } else if (json['cardNumbersJson'] is String &&
-        (json['cardNumbersJson'] as String).isNotEmpty) {
+    final rawCards = json['cardNumbers'] ?? json['CardNumbers'];
+    final rawCardsJson = json['cardNumbersJson'] ?? json['CardNumbersJson'];
+    if (rawCards is List) {
+      cards = rawCards.map((e) => e.toString()).toList();
+    } else if (rawCardsJson is String && rawCardsJson.isNotEmpty) {
       try {
-        final decoded = (json['cardNumbersJson'] as String)
+        final decoded = rawCardsJson
             .replaceAll('[', '')
             .replaceAll(']', '')
             .replaceAll('"', '');
@@ -256,20 +361,36 @@ class AccountItem {
     }
 
     return AccountItem(
-      id: json['id']?.toString() ?? '',
-      name: json['name'] as String? ?? '',
-      type: json['type'] as String? ?? 'bank',
-      balance: (json['balance'] as num?)?.toDouble() ?? 0.0,
-      income: (json['income'] as num?)?.toDouble() ?? 0.0,
-      expense: (json['expense'] as num?)?.toDouble() ?? 0.0,
+      id: (json['id'] ?? json['Id'])?.toString() ?? '',
+      name: (json['name'] ?? json['Name']) as String? ?? '',
+      type: (json['type'] ?? json['Type']) as String? ?? 'bank',
+      balance:
+          ((json['balance'] ?? json['Balance']) as num?)?.toDouble() ?? 0.0,
+      income: ((json['income'] ?? json['Income']) as num?)?.toDouble() ?? 0.0,
+      expense:
+          ((json['expense'] ?? json['Expense']) as num?)?.toDouble() ?? 0.0,
       icon: resolvedIcon,
-      isAll: json['isAll'] as bool? ?? false,
-      isMain: json['isMain'] as bool? ?? false,
-      accountNumber: json['accountNumber'] as String?,
-      currency: json['currency'] as String? ?? 'EGP',
+      isAll: (json['isAll'] ?? json['IsAll']) as bool? ?? false,
+      isMain: (json['isMain'] ?? json['IsMain']) as bool? ?? false,
+      accountNumber:
+          (json['accountNumber'] ?? json['AccountNumber']) as String?,
+      currency: (json['currency'] ?? json['Currency']) as String? ?? 'EGP',
       bankName:
-          json['bankName'] as String? ?? json['institutionNameAr'] as String?,
-      provider: json['provider'] as String?,
+          (json['bankName'] ??
+                  json['BankName'] ??
+                  json['institutionNameAr'] ??
+                  json['InstitutionNameAr'] ??
+                  json['institutionNameEn'] ??
+                  json['InstitutionNameEn'])
+              as String?,
+      provider:
+          (json['eWalletProvider'] ??
+                  json['EWalletProvider'] ??
+                  json['provider'] ??
+                  json['Provider'] ??
+                  json['institutionId'] ??
+                  json['InstitutionId'])
+              as String?,
       notificationMethod: json['notificationMethod'] as String?,
       cardNumbers: cards,
       creditLimit: (json['creditLimit'] as num?)?.toDouble(),
@@ -290,15 +411,72 @@ class AccountItem {
       metalCurrentPricePerGram: (json['metalCurrentPricePerGram'] as num?)
           ?.toDouble(),
       autoUpdateMetalPrice: json['autoUpdateMetalPrice'] as bool? ?? true,
-      propertyCategory: json['propertyCategory'] as String?,
-      annualYieldRate: (json['annualYieldRate'] as num?)?.toDouble(),
-      autoEstimateValue: json['autoEstimateValue'] as bool? ?? false,
-      estimateRateYearly: (json['estimateRateYearly'] as num?)?.toDouble(),
-      estimateDirection: json['estimateDirection'] as String?,
-      reminderFrequency: json['reminderFrequency'] as String?,
-      note: json['note'] as String?,
-      totalInvestedAmount: (json['totalInvestedAmount'] as num?)?.toDouble(),
-      investmentPlatform: json['investmentPlatform'] as String?,
+      initialFinancialAccountId:
+          (json['initialFinancialAccountId'] ??
+                  json['InitialFinancialAccountId'])
+              ?.toString(),
+      manualSellingPricePerGram: (json['manualSellingPricePerGram'] as num?)
+          ?.toDouble(),
+      useManualSellingPrice: json['useManualSellingPrice'] as bool? ?? false,
+      propertyCategory:
+          (json['propertyCategory'] ?? json['PropertyCategory']) as String?,
+      annualYieldRate:
+          ((json['annualYieldRate'] ?? json['AnnualYieldRate']) as num?)
+              ?.toDouble(),
+      autoEstimateValue:
+          (json['autoEstimateValue'] ?? json['AutoEstimateValue']) as bool? ??
+          false,
+      estimateRateYearly:
+          ((json['estimateRateYearly'] ?? json['EstimateRateYearly']) as num?)
+              ?.toDouble(),
+      estimateDirection:
+          (json['estimateDirection'] ?? json['EstimateDirection']) as String?,
+      reminderFrequency:
+          (json['reminderFrequency'] ?? json['ReminderFrequency']) as String?,
+      note: (json['note'] ?? json['Note']) as String?,
+      totalInvestedAmount:
+          ((json['totalInvestedAmount'] ?? json['TotalInvestedAmount']) as num?)
+              ?.toDouble(),
+      pendingCapitalAdjustment:
+          ((json['pendingCapitalAdjustment'] ??
+                      json['PendingCapitalAdjustment'])
+                  as num?)
+              ?.toDouble() ??
+          0.0,
+      investmentPlatform:
+          (json['investmentPlatform'] ?? json['InvestmentPlatform']) as String?,
+      purchasePrice: ((json['purchasePrice'] ?? json['PurchasePrice']) as num?)
+          ?.toDouble(),
+      hasExplicitPurchasePrice:
+          (json['hasExplicitPurchasePrice'] ?? json['HasExplicitPurchasePrice'])
+              as bool? ??
+          false,
+      purchaseDate: json['purchaseDate'] != null || json['PurchaseDate'] != null
+          ? DateTime.tryParse(
+              (json['purchaseDate'] ?? json['PurchaseDate']).toString(),
+            )
+          : null,
+      lastValuationDate:
+          json['lastValuationDate'] != null || json['LastValuationDate'] != null
+          ? DateTime.tryParse(
+              (json['lastValuationDate'] ?? json['LastValuationDate'])
+                  .toString(),
+            )
+          : null,
+      status:
+          ((json['status'] ?? json['Status']) as String?)?.toLowerCase() ??
+          'active',
+      archivedAt: json['archivedAt'] != null || json['ArchivedAt'] != null
+          ? DateTime.tryParse(
+              (json['archivedAt'] ?? json['ArchivedAt']).toString(),
+            )?.toLocal()
+          : null,
+      soldDate: json['soldDate'] != null || json['SoldDate'] != null
+          ? DateTime.tryParse(
+              (json['soldDate'] ?? json['SoldDate']).toString(),
+            )?.toLocal()
+          : null,
+      soldPrice: ((json['soldPrice'] ?? json['SoldPrice']) as num?)?.toDouble(),
     );
   }
 }
@@ -387,3 +565,32 @@ const List<IconData> kAvailableAccountIcons = [
   Icons.stars_rounded,
   Icons.auto_awesome_rounded,
 ];
+
+/// Canonical IDs for the Get Started onboarding cards in display order.
+abstract final class GetStartedCardId {
+  static const String recordTransaction = 'record_transaction';
+  static const String setBudget = 'set_budget';
+  static const String exploreInsights = 'explore_insights';
+}
+
+/// Resolves the ordered list of Get Started card IDs visible for the user's
+/// current state and local dismissals.
+List<String> resolveVisibleGetStartedCardIds({
+  required bool hasAnyTransaction,
+  required bool hasMonthlyBudget,
+  required bool hasExploredInsights,
+  required Set<String> dismissedCardIds,
+}) {
+  return [
+    if (!dismissedCardIds.contains(GetStartedCardId.recordTransaction) &&
+        !hasAnyTransaction)
+      GetStartedCardId.recordTransaction,
+    if (!dismissedCardIds.contains(GetStartedCardId.setBudget) &&
+        !hasMonthlyBudget)
+      GetStartedCardId.setBudget,
+    if (!dismissedCardIds.contains(GetStartedCardId.exploreInsights) &&
+        hasAnyTransaction &&
+        !hasExploredInsights)
+      GetStartedCardId.exploreInsights,
+  ];
+}

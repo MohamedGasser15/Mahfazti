@@ -115,7 +115,7 @@ class MessageService {
     bool asAlert = false,
     Color? tint,
   }) {
-    if (asAlert) {
+    if (asAlert || Platform.isIOS) {
       showErrorAlert(context: context, message: message, tint: tint);
       return;
     }
@@ -455,6 +455,8 @@ class _ToastWidgetState extends State<_ToastWidget>
   late final Animation<Offset> _slide;
   late final Animation<double> _fade;
   Timer? _timer;
+  bool _isDismissing = false;
+  double _dragOffsetY = 0.0;
 
   @override
   void initState() {
@@ -478,6 +480,8 @@ class _ToastWidgetState extends State<_ToastWidget>
   }
 
   Future<void> _handleDismiss() async {
+    if (_isDismissing) return;
+    _isDismissing = true;
     _timer?.cancel();
     if (mounted) await _controller.reverse();
     widget.onDismiss();
@@ -492,10 +496,17 @@ class _ToastWidgetState extends State<_ToastWidget>
 
   @override
   Widget build(BuildContext context) {
-    const toastRadius = BorderRadius.all(Radius.circular(18));
+    const toastRadius = BorderRadius.all(Radius.circular(20));
     final background = widget.isDark
-        ? const Color(0xFF242428).withValues(alpha: 0.94)
-        : const Color(0xFFF8F8FA).withValues(alpha: 0.96);
+        ? const Color(0xFF1C1C22).withValues(alpha: 0.94)
+        : Colors.white.withValues(alpha: 0.96);
+    final closeBg = widget.isDark
+        ? const Color(0xFF2A2A32)
+        : const Color(0xFFF4F4F5);
+    final closeFg = widget.isDark
+        ? const Color(0xFFA1A1AA)
+        : const Color(0xFF52525B);
+
     return Positioned(
       top: MediaQuery.of(context).viewPadding.top + 8,
       left: 16,
@@ -506,29 +517,51 @@ class _ToastWidgetState extends State<_ToastWidget>
           position: _slide,
           child: GestureDetector(
             onTap: _handleDismiss,
-            child: ClipRRect(
+            onVerticalDragUpdate: (details) {
+              if (_isDismissing) return;
+              setState(() {
+                _dragOffsetY = (_dragOffsetY + details.delta.dy).clamp(-90.0, 12.0);
+              });
+            },
+            onVerticalDragEnd: (details) {
+              if (_isDismissing) return;
+              final velocity = details.velocity.pixelsPerSecond.dy;
+              if (_dragOffsetY <= -20 || velocity < -200) {
+                _handleDismiss();
+              } else {
+                setState(() => _dragOffsetY = 0.0);
+              }
+            },
+            onVerticalDragCancel: () {
+              if (!_isDismissing && mounted) {
+                setState(() => _dragOffsetY = 0.0);
+              }
+            },
+            child: Transform.translate(
+              offset: Offset(0, _dragOffsetY),
+              child: ClipRRect(
               borderRadius: toastRadius,
               child: BackdropFilter(
                 filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 15,
-                    vertical: 13,
+                    horizontal: 14,
+                    vertical: 12,
                   ),
                   decoration: BoxDecoration(
                     color: background,
                     borderRadius: toastRadius,
                     border: Border.all(
                       color: widget.isDark
-                          ? Colors.white.withValues(alpha: 0.10)
-                          : Colors.black.withValues(alpha: 0.06),
+                          ? const Color(0xFF2E2E36)
+                          : const Color(0xFFE5E7EB),
                     ),
                     boxShadow: [
                       BoxShadow(
                         color: Colors.black.withValues(
-                          alpha: widget.isDark ? 0.25 : 0.10,
+                          alpha: widget.isDark ? 0.28 : 0.08,
                         ),
-                        blurRadius: 22,
+                        blurRadius: 20,
                         offset: const Offset(0, 8),
                       ),
                     ],
@@ -539,8 +572,22 @@ class _ToastWidgetState extends State<_ToastWidget>
                         : TextDirection.ltr,
                     child: Row(
                       children: [
-                        Icon(widget.icon, color: widget.accentColor, size: 22),
-                        const SizedBox(width: 11),
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: widget.accentColor.withValues(
+                              alpha: widget.isDark ? 0.18 : 0.14,
+                            ),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            widget.icon,
+                            color: widget.accentColor,
+                            size: 19,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Text(
                             widget.message,
@@ -549,10 +596,28 @@ class _ToastWidgetState extends State<_ToastWidget>
                             style: TextStyle(
                               color: widget.isDark
                                   ? Colors.white
-                                  : const Color(0xFF1C1C1E),
+                                  : const Color(0xFF111111),
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
                               decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _handleDismiss,
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: closeBg,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: closeFg,
                             ),
                           ),
                         ),
@@ -561,6 +626,7 @@ class _ToastWidgetState extends State<_ToastWidget>
                   ),
                 ),
               ),
+            ),
             ),
           ),
         ),

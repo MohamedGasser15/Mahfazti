@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 
@@ -145,7 +146,7 @@ class _AskTabState extends State<AskTab>
         20.0 + math.max<double>(keyboardInset, tabBarClearance);
 
     final greeting = _firstName == null
-        ? (isAr ? 'أهلاً 👋' : 'Hey there 👋')
+        ? (context.l10n.heyThere)
         : (isAr ? 'أهلاً $_firstName.' : 'Hey $_firstName.');
 
     return Scaffold(
@@ -190,9 +191,7 @@ class _AskTabState extends State<AskTab>
                                 ),
                                 const SizedBox(height: 14),
                                 Text(
-                                  isAr
-                                      ? 'أنا Mahfazti — مساعدك في الفلوس. أقدر أفحص مصاريفك، أقارن الشهور، وأساعدك تخطّط اللي جاي.'
-                                      : "I'm Mahfazti — your money copilot. I can dig into your spending, compare months and help you plan ahead.",
+                                  context.l10n.iMMahfaztiYourMoneyCopilot,
                                   style: TextStyle(
                                     fontSize: 16.5,
                                     height: 1.45,
@@ -308,7 +307,7 @@ class _AskTabState extends State<AskTab>
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  '${items[i].messages.length} ${isAr ? "رسائل" : "messages"}',
+                  '${items[i].messages.length} ${context.l10n.messages}',
                   style: TextStyle(fontSize: 12, color: textMuted),
                 ),
               ],
@@ -327,7 +326,7 @@ class _AskTabState extends State<AskTab>
             children: [
               Expanded(
                 child: Text(
-                  isAr ? 'الحديثة' : 'RECENT',
+                  context.l10n.recent,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -342,7 +341,7 @@ class _AskTabState extends State<AskTab>
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Text(
-                    isAr ? 'الكل' : 'See all',
+                    context.l10n.seeAll3,
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -375,7 +374,7 @@ class _AskTabState extends State<AskTab>
           _AskLogo(size: 30, isDark: isDark),
           const SizedBox(width: 10),
           Text(
-            isAr ? 'محفظتي' : 'Mahfazti',
+            context.l10n.appTitle,
             style: TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w800,
@@ -483,7 +482,7 @@ class _AskTabState extends State<AskTab>
                   disabledBorder: InputBorder.none,
                   isCollapsed: true,
                   contentPadding: const EdgeInsets.symmetric(vertical: 14),
-                  hintText: isAr ? 'اكتب أي حاجة...' : 'Ask me anything...',
+                  hintText: context.l10n.askMeAnything,
                   hintStyle: TextStyle(fontSize: 15, color: textMuted),
                 ),
               ),

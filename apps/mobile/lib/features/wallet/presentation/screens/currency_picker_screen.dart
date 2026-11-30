@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
@@ -98,7 +99,7 @@ class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
         leading: const AppGlassBackButton(),
         centerTitle: true,
         title: Text(
-          isAr ? 'اختيار العملة' : 'Select Currency',
+          context.l10n.selectCurrency3,
           style: TextStyle(
             fontSize: 17.5,
             fontWeight: FontWeight.w700,
@@ -238,9 +239,7 @@ class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
               minWidth: 36,
               minHeight: 40,
             ),
-            hintText: isAr
-                ? 'بحث بالاسم، الكود، أو الرمز (مثال: EGP, دولار)...'
-                : 'Search by name, code, or symbol (e.g. EGP, USD)...',
+            hintText: context.l10n.searchByNameCodeOrSymbol,
             hintStyle: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w400,
@@ -430,9 +429,7 @@ class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              isAr
-                  ? 'لم يتم العثور على عملة مطابقة'
-                  : 'No matching currencies found',
+              context.l10n.noMatchingCurrenciesFound,
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
@@ -441,9 +438,7 @@ class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              isAr
-                  ? 'جرب البحث بكود مختلف (مثال: EGP, USD, SAR)'
-                  : 'Try searching with another code or name',
+              context.l10n.trySearchingWithAnotherCodeOr,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w400,
@@ -468,7 +463,7 @@ class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
-                  isAr ? 'مسح البحث' : 'Clear Search',
+                  context.l10n.clearSearch2,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,

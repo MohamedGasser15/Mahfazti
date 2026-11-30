@@ -24,7 +24,9 @@ import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
 import 'package:my_wallet/core/widgets/app_shimmer.dart';
 import 'package:my_wallet/core/widgets/app_states.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
+import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/asset_account_details_modal.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/inferred_wallet_label.dart';
 
 /// Full-screen Transactions View for Mahfazti.
@@ -925,14 +927,14 @@ class _TransactionsPageState extends State<TransactionsPage> {
     return [
       IosContextMenuAction(
         id: 'date_today',
-        title: isAr ? 'اليوم' : 'Today',
+        title: context.l10n.today,
         iconSystemName: 'sun.max',
         icon: CupertinoIcons.sun_max,
         showTrailingCheckmark: _isTodayActive,
       ),
       IosContextMenuAction(
         id: 'date_this_week',
-        title: isAr ? 'هذا الأسبوع' : 'This Week',
+        title: context.l10n.thisWeek,
         iconSystemName: 'calendar.badge.clock',
         icon: CupertinoIcons.calendar_badge_plus,
         showTrailingCheckmark: _isThisWeekActive,
@@ -988,28 +990,28 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final accountActions = <IosContextMenuItem>[
       IosContextMenuAction(
         id: 'acc_all',
-        title: isAr ? 'جميع الحسابات' : 'All Accounts',
+        title: context.l10n.allAccounts2,
         iconSystemName: 'creditcard',
         icon: CupertinoIcons.creditcard,
         showTrailingCheckmark: _selectedAccountId == 'all',
       ),
       IosContextMenuAction(
         id: 'acc_bank',
-        title: isAr ? 'بنك مصر (Banque Misr)' : 'Banque Misr',
+        title: context.l10n.banqueMisr2,
         iconSystemName: 'building.columns',
         icon: CupertinoIcons.building_2_fill,
         showTrailingCheckmark: _selectedAccountId == 'bank',
       ),
       IosContextMenuAction(
         id: 'acc_cash',
-        title: isAr ? 'محفظة كاش (Cash)' : 'Cash Wallet',
+        title: context.l10n.cashWallet2,
         iconSystemName: 'banknote',
         icon: CupertinoIcons.money_dollar,
         showTrailingCheckmark: _selectedAccountId == 'cash',
       ),
       IosContextMenuAction(
         id: 'acc_ewallet',
-        title: isAr ? 'فودافون كاش (Vodafone Cash)' : 'Vodafone Cash',
+        title: context.l10n.vodafoneCash2,
         iconSystemName: 'iphone',
         icon: CupertinoIcons.device_phone_portrait,
         showTrailingCheckmark: _selectedAccountId == 'ewallet',
@@ -1018,7 +1020,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
     final displayName = _selectedAccountName.isNotEmpty
         ? _selectedAccountName
-        : (isAr ? 'جميع الحسابات' : 'All Accounts');
+        : (context.l10n.allAccounts2);
 
     return IosSingleTapContextMenu(
       actions: accountActions,
@@ -1075,13 +1077,13 @@ class _TransactionsPageState extends State<TransactionsPage> {
     setState(() {
       _selectedAccountId = id;
       if (id == 'acc_all') {
-        _selectedAccountName = isAr ? 'جميع الحسابات' : 'All Accounts';
+        _selectedAccountName = context.l10n.allAccounts2;
       } else if (id == 'acc_bank') {
-        _selectedAccountName = isAr ? 'بنك مصر' : 'Banque Misr';
+        _selectedAccountName = context.l10n.banqueMisr;
       } else if (id == 'acc_cash') {
-        _selectedAccountName = isAr ? 'محفظة كاش' : 'Cash Wallet';
+        _selectedAccountName = context.l10n.cashWallet3;
       } else if (id == 'acc_ewallet') {
-        _selectedAccountName = isAr ? 'فودافون كاش' : 'Vodafone Cash';
+        _selectedAccountName = context.l10n.vodafoneCash;
       }
       _applyFilters();
     });
@@ -1096,19 +1098,19 @@ class _TransactionsPageState extends State<TransactionsPage> {
     String dateText;
     if (hasActiveDateFilter && _fromDate != null && _toDate != null) {
       if (_isTodayActive) {
-        dateText = isAr ? 'اليوم' : 'Today';
+        dateText = context.l10n.today;
       } else if (_isThisWeekActive) {
-        dateText = isAr ? 'هذا الأسبوع' : 'This Week';
+        dateText = context.l10n.thisWeek;
       } else if (_isThisMonthActive) {
-        dateText = isAr ? 'هذا الشهر' : 'This Month';
+        dateText = context.l10n.thisMonth;
       } else if (_isLastMonthActive) {
-        dateText = isAr ? 'الشهر الماضي' : 'Last Month';
+        dateText = context.l10n.lastMonth2;
       } else {
         dateText =
-            '${DateFormat('d MMM', isAr ? 'ar' : 'en_US').format(_fromDate!)} - ${DateFormat('d MMM', isAr ? 'ar' : 'en_US').format(_toDate!)}';
+            '${DateFormat('d MMM', context.l10n.enUs).format(_fromDate!)} - ${DateFormat('d MMM', context.l10n.enUs).format(_toDate!)}';
       }
     } else {
-      dateText = DateFormat('MMMM yyyy', isAr ? 'ar' : 'en_US').format(now);
+      dateText = DateFormat('MMMM yyyy', context.l10n.enUs).format(now);
     }
 
     final dateActions = _getDateActions(isAr, hasActiveDateFilter);
@@ -1288,7 +1290,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
           if (index == 0) {
             final isSelected = _selectedCategory == null;
             return _buildCategoryChip(
-              title: isAr ? 'الكل' : 'All',
+              title: context.l10n.all,
               icon: Icons.grid_view_rounded,
               isSelected: isSelected,
               isDarkMode: isDarkMode,
@@ -1481,7 +1483,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      isAr ? 'المصروفات' : 'Spent',
+                      context.l10n.spent2,
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
@@ -1546,7 +1548,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      isAr ? 'المستلم' : 'Received',
+                      context.l10n.received,
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
@@ -1724,14 +1726,14 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final dateActions = <IosContextMenuItem>[
       IosContextMenuAction(
         id: 'date_today',
-        title: isAr ? 'اليوم' : 'Today',
+        title: context.l10n.today,
         iconSystemName: 'sun.max',
         icon: CupertinoIcons.sun_max,
         showTrailingCheckmark: _isTodayActive,
       ),
       IosContextMenuAction(
         id: 'date_this_week',
-        title: isAr ? 'هذا الأسبوع' : 'This Week',
+        title: context.l10n.thisWeek,
         iconSystemName: 'calendar.badge.clock',
         icon: CupertinoIcons.calendar_badge_plus,
         showTrailingCheckmark: _isThisWeekActive,
@@ -1797,21 +1799,21 @@ class _TransactionsPageState extends State<TransactionsPage> {
       // Sort Options
       IosContextMenuAction(
         id: 'sort_newest',
-        title: isAr ? 'الأحدث أولاً' : 'Newest First',
+        title: context.l10n.newestFirst,
         iconSystemName: 'arrow.down',
         icon: CupertinoIcons.arrow_down,
         showTrailingCheckmark: _sortBy == 'newest',
       ),
       IosContextMenuAction(
         id: 'sort_oldest',
-        title: isAr ? 'الأقدم أولاً' : 'Oldest First',
+        title: context.l10n.oldestFirst,
         iconSystemName: 'arrow.up',
         icon: CupertinoIcons.arrow_up,
         showTrailingCheckmark: _sortBy == 'oldest',
       ),
       IosContextMenuAction(
         id: 'sort_highest',
-        title: isAr ? 'الأعلى قيمة' : 'Highest Amount',
+        title: context.l10n.highestAmount,
         iconSystemName: 'chart.line.uptrend.xyaxis',
         icon: CupertinoIcons.graph_square,
         showTrailingCheckmark: _sortBy == 'highest',
@@ -1821,7 +1823,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
       // Refresh
       IosContextMenuAction(
         id: 'refresh',
-        title: isAr ? 'تحديث' : 'Refresh',
+        title: context.l10n.refresh,
         iconSystemName: 'arrow.clockwise',
         icon: CupertinoIcons.arrow_clockwise,
       ),
@@ -1931,7 +1933,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
               PopupMenuButton<String>(
                 padding: const EdgeInsets.only(left: 14, right: 10),
                 constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                tooltip: isAr ? 'تصفية بالتاريخ' : 'Filter by date',
+                tooltip: context.l10n.filterByDate,
                 icon: Stack(
                   children: [
                     Icon(
@@ -1964,11 +1966,11 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 itemBuilder: (context) => [
                   PopupMenuItem(
                     value: 'date_today',
-                    child: Text(isAr ? 'اليوم' : 'Today'),
+                    child: Text(context.l10n.today),
                   ),
                   PopupMenuItem(
                     value: 'date_this_week',
-                    child: Text(isAr ? 'هذا الأسبوع' : 'This Week'),
+                    child: Text(context.l10n.thisWeek),
                   ),
                   PopupMenuItem(
                     value: 'date_this_month',
@@ -2025,20 +2027,20 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   const PopupMenuDivider(),
                   PopupMenuItem(
                     value: 'sort_newest',
-                    child: Text(isAr ? 'الأحدث أولاً' : 'Newest First'),
+                    child: Text(context.l10n.newestFirst),
                   ),
                   PopupMenuItem(
                     value: 'sort_oldest',
-                    child: Text(isAr ? 'الأقدم أولاً' : 'Oldest First'),
+                    child: Text(context.l10n.oldestFirst),
                   ),
                   PopupMenuItem(
                     value: 'sort_highest',
-                    child: Text(isAr ? 'الأعلى قيمة' : 'Highest Amount'),
+                    child: Text(context.l10n.highestAmount),
                   ),
                   const PopupMenuDivider(),
                   PopupMenuItem(
                     value: 'refresh',
-                    child: Text(isAr ? 'تحديث' : 'Refresh'),
+                    child: Text(context.l10n.refresh),
                   ),
                 ],
               ),
@@ -2223,21 +2225,21 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final diffDays = today.difference(txMidnight).inDays;
 
     if (diffDays < 0) {
-      return isAr ? 'قريباً' : 'Upcoming';
+      return context.l10n.upcoming;
     } else if (diffDays == 0) {
-      return isAr ? 'اليوم' : 'Today';
+      return context.l10n.today;
     } else if (diffDays == 1) {
-      return isAr ? 'أمس' : 'Yesterday';
+      return context.l10n.yesterday;
     } else if (diffDays > 1 && diffDays < 7) {
-      return isAr ? 'هذا الأسبوع' : 'This Week';
+      return context.l10n.thisWeek;
     } else if (diffDays >= 7 && diffDays < 14) {
-      return isAr ? 'الأسبوع الماضي' : 'Last Week';
+      return context.l10n.lastWeek;
     } else if (txDate.year == now.year && txDate.month == now.month) {
-      return isAr ? 'هذا الشهر' : 'Earlier This Month';
+      return context.l10n.earlierThisMonth;
     } else if (txDate.year == now.year) {
-      return DateFormat('MMMM', isAr ? 'ar' : 'en_US').format(txDate);
+      return DateFormat('MMMM', context.l10n.enUs).format(txDate);
     } else {
-      return DateFormat('MMMM yyyy', isAr ? 'ar' : 'en_US').format(txDate);
+      return DateFormat('MMMM yyyy', context.l10n.enUs).format(txDate);
     }
   }
 
@@ -2545,6 +2547,26 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
   // ================== Transaction Card ==================
 
+  Future<void> _openLinkedAssetDetails(String assetId) async {
+    try {
+      final allAccounts = await AccountRepository().getAccounts(
+        includeArchived: true,
+      );
+      final target = allAccounts.where((a) => a.id == assetId).firstOrNull;
+      if (target == null || !mounted) return;
+      final financialAccounts = allAccounts
+          .where((a) => a.isFinancialAccount && !a.isArchived)
+          .toList();
+      await AssetAccountDetailsModal.show(
+        context,
+        account: target,
+        availableFinancialAccounts: financialAccounts,
+        onAccountUpdated: _refreshData,
+        onAccountDeleted: _refreshData,
+      );
+    } catch (_) {}
+  }
+
   Widget _buildTransactionCard(
     WalletTransaction transaction,
     bool isDarkMode, {
@@ -2558,6 +2580,26 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final categoryName = isAr
         ? (transaction.categoryNameAr ?? transaction.categoryNameEn ?? '')
         : (transaction.categoryNameEn ?? transaction.categoryNameAr ?? '');
+    final assetIdMatch = RegExp(
+      r'asset_id:(\d+)',
+    ).firstMatch(transaction.tags ?? '');
+    final linkedAssetId = assetIdMatch?.group(1);
+    final isAssetSaleTx = linkedAssetId != null &&
+        ((transaction.tags?.contains('asset_sale') ?? false) ||
+            (transaction.tags?.contains('asset_liquidation') ?? false));
+
+    Future<void> handlePrimaryTap() async {
+      HapticFeedback.selectionClick();
+      if (isAssetSaleTx) {
+        await _openLinkedAssetDetails(linkedAssetId);
+        return;
+      }
+      final edit = widget.onEditTransaction;
+      if (edit == null) return;
+      await edit(transaction);
+      if (!mounted) return;
+      await _refreshData();
+    }
 
     return Padding(
       // Grouped rows sit flush inside the shared card.
@@ -2620,34 +2662,38 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   borderRadius: grouped
                       ? BorderRadius.zero
                       : BorderRadius.circular(18),
-                  onTap: () async {
-                    HapticFeedback.selectionClick();
-                    final edit = widget.onEditTransaction;
-                    if (edit == null) return;
-                    await edit(transaction);
-                    if (!mounted) return;
-                    await _refreshData();
-                  },
+                  onTap: handlePrimaryTap,
                   actions: [
+                    if (isAssetSaleTx)
+                      IosContextMenuAction(
+                        id: 'view_asset',
+                        title: context.l10n.viewAssetDetailsLabel,
+                        iconSystemName: 'building.columns',
+                      ),
                     IosContextMenuAction(
                       id: 'edit',
-                      title: isAr ? 'تعديل المعاملة' : 'Edit Transaction',
+                      title: context.l10n.editTransaction,
                       iconSystemName: 'pencil',
                     ),
                     IosContextMenuAction(
                       id: 'copy',
-                      title: isAr ? 'نسخ المبلغ' : 'Copy Amount',
+                      title: context.l10n.copyAmount,
                       iconSystemName: 'doc.on.doc',
                     ),
                     IosContextMenuAction(
                       id: 'delete',
-                      title: isAr ? 'حذف المعاملة' : 'Delete Transaction',
+                      title: context.l10n.deleteTransaction,
                       iconSystemName: 'trash',
                       destructive: true,
                     ),
                   ],
                   onSelected: (actionId) async {
                     switch (actionId) {
+                      case 'view_asset':
+                        if (linkedAssetId != null) {
+                          await _openLinkedAssetDetails(linkedAssetId);
+                        }
+                        break;
                       case 'edit':
                         final edit = widget.onEditTransaction;
                         if (edit == null) return;
@@ -2777,14 +2823,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     borderRadius: grouped
                         ? BorderRadius.zero
                         : BorderRadius.circular(18),
-                    onTap: () async {
-                      HapticFeedback.selectionClick();
-                      final edit = widget.onEditTransaction;
-                      if (edit == null) return;
-                      await edit(transaction);
-                      if (!mounted) return;
-                      await _refreshData();
-                    },
+                    onTap: handlePrimaryTap,
                     onLongPress: () {
                       _showDeleteDialog(transaction);
                     },
@@ -2949,11 +2988,16 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
   void _showDeleteDialog(WalletTransaction transaction) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final isAssetSaleTx = (transaction.tags?.contains('asset_sale') ?? false) ||
+        (transaction.tags?.contains('asset_liquidation') ?? false);
+    final confirmMsg = isAssetSaleTx
+        ? context.l10n.confirmUndoAssetSaleTransaction(transaction.title)
+        : context.l10n.confirmDeleteTransaction(transaction.title);
     if (Platform.isIOS) {
       NeoAlertDialog.show(
         context: context,
         title: context.l10n.deleteTransaction,
-        message: context.l10n.confirmDeleteTransaction(transaction.title),
+        message: confirmMsg,
         actions: [
           NeoDialogAction(
             title: context.l10n.cancel,
@@ -2961,7 +3005,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
             onPressed: () {},
           ),
           NeoDialogAction(
-            title: isAr ? 'حذف' : 'Delete',
+            title: context.l10n.delete,
             role: NeoDialogActionRole.destructive,
             onPressed: () async {
               HapticFeedback.mediumImpact();
@@ -2999,7 +3043,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
           style: TextStyle(color: isDarkMode ? Colors.white : Colors.black),
         ),
         content: Text(
-          context.l10n.confirmDeleteTransaction(transaction.title),
+          confirmMsg,
           style: TextStyle(
             color: isDarkMode ? Colors.grey[300] : Colors.grey[700],
           ),
@@ -3050,7 +3094,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final today = DateTime(now.year, now.month, now.day);
     final transactionDate = DateTime(date.year, date.month, date.day);
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    final locale = isAr ? 'ar' : 'en_US';
+    final locale = context.l10n.enUs;
 
     final isToday = transactionDate == today;
     final isYesterday =

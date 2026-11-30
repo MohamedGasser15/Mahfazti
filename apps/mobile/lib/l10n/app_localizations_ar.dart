@@ -1439,11 +1439,31 @@ class AppLocalizationsAr extends AppLocalizations {
   String get addAccount => 'إضافة محفظة';
 
   @override
-  String get setMonthlyBudgetPromptTitle => 'حدد ميزانية لمصاريفك';
+  String get setMonthlyBudgetPromptTitle => 'حدد ميزانية شهرية';
 
   @override
   String get setMonthlyBudgetPromptSubtitle =>
-      'ضع سقفاً ذكياً للإنفاق على المطاعم والتسوق والفواتير لتصلك تنبيهات مبكرة قبل تجاوز الميزانية المحددة';
+      'ضع حداً شهرياً للمصاريف وتابع المتبقي بسهولة.';
+
+  @override
+  String get getStartedRecordTxTitle => 'سجّل أول معاملة';
+
+  @override
+  String get getStartedRecordTxSubtitle =>
+      'أضف أول مصروف أو دخل لبدء متابعة رصيدك.';
+
+  @override
+  String get getStartedRecordTxAction => 'إضافة معاملة';
+
+  @override
+  String get getStartedExploreInsightsTitle => 'استكشف تحليلاتك';
+
+  @override
+  String get getStartedExploreInsightsSubtitle =>
+      'اعرف أين تذهب أموالك عبر ملخص واضح لمصاريفك.';
+
+  @override
+  String get getStartedExploreInsightsAction => 'عرض التحليلات';
 
   @override
   String get createBudget => 'تحديد ميزانية';
@@ -1511,8 +1531,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get dueTomorrow => 'غداً';
 
   @override
-  String dueInDays(Object days) {
-    return 'بعد $days يوم';
+  String dueInDays(int days) {
+    return 'تجديد خلال $days يوم';
   }
 
   @override
@@ -2006,4 +2026,2573 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get cancelSubscriptionConfirm =>
       'هل أنت متأكد من رغبتك في إلغاء الاشتراك الحالي؟';
+
+  @override
+  String get selectFinancialAccount => 'اختر الحساب المالي';
+
+  @override
+  String get editMetalCard => 'تعديل الكارت';
+
+  @override
+  String get zeroBalance => 'رصيد صفري';
+
+  @override
+  String get priceUnavailable => 'السعر غير متاح';
+
+  @override
+  String get costBasis => 'تقييم بالتكلفة';
+
+  @override
+  String get livePrice => 'سعر حي';
+
+  @override
+  String get cachedPrice => 'سعر محفوظ';
+
+  @override
+  String get currentValue => 'القيمة الحالية';
+
+  @override
+  String get sincePurchase => 'منذ الشراء';
+
+  @override
+  String get valueOverTime => 'القيمة عبر الوقت';
+
+  @override
+  String get couldNotLoadValueHistory => 'تعذر تحميل سجل القيمة';
+
+  @override
+  String get notEnoughHistoryYet => 'لا توجد بيانات تاريخية كافية بعد';
+
+  @override
+  String get yourHolding => 'مقتنياتك';
+
+  @override
+  String get marketPrice => 'سعر السوق';
+
+  @override
+  String get noHoldingsRecordedYet => 'لم تسجل أي كميات بعد';
+
+  @override
+  String get grams => 'جم';
+
+  @override
+  String get g => 'جم';
+
+  @override
+  String get priceLive => 'سعر حي';
+
+  @override
+  String get unavailable => 'السعر غير متاح';
+
+  @override
+  String get cached => 'سعر محفوظ';
+
+  @override
+  String get sincePurchase2 => 'منذ الشراء';
+
+  @override
+  String get costBasisValuation => 'تقييم بالتكلفة';
+
+  @override
+  String get unavailable2 => 'غير متاح';
+
+  @override
+  String get marketPriceG => 'سعر السوق / جم';
+
+  @override
+  String get youPaidG => 'سعر الشراء / جم';
+
+  @override
+  String get noPurchases => 'لا توجد مشتريات';
+
+  @override
+  String get lastPurchase => 'آخر شراء';
+
+  @override
+  String get yourGold => 'مقتنياتك من الذهب';
+
+  @override
+  String get yourSilver => 'مقتنياتك من الفضة';
+
+  @override
+  String get noMetalQuantitiesRecordedYet => 'لم تسجل أي كميات حتى الآن';
+
+  @override
+  String get recentActivity => 'النشاط الأخير';
+
+  @override
+  String get activity => 'النشاط الأخير';
+
+  @override
+  String get showLess => 'عرض أقل';
+
+  @override
+  String get seeAll2 => 'عرض الكل ›';
+
+  @override
+  String get noActivityRecordedYet => 'لا توجد حركات مسجلة';
+
+  @override
+  String get buy => 'شراء';
+
+  @override
+  String get sellGift => 'بيع / إخراج';
+
+  @override
+  String get buyNewQuantity => 'شراء كمية جديدة';
+
+  @override
+  String get karat => 'العيار';
+
+  @override
+  String get weightInGrams => 'الوزن بالجرام';
+
+  @override
+  String get eG105 => 'مثال: 10.5';
+
+  @override
+  String get purchasePricePerGram => 'سعر الجرام الفعلي المدفوع';
+
+  @override
+  String get enterThePricePaidOnThat => 'اكتب سعر الجرام وقت الشراء';
+
+  @override
+  String get eG3800 => 'مثال: 3800';
+
+  @override
+  String get totalAmount => 'إجمالي المبلغ المدفوع:';
+
+  @override
+  String get fundingSource => 'مصدر المال';
+
+  @override
+  String get notFromAnAccountIndependent => 'خارج الحسابات (شراء مستقل)';
+
+  @override
+  String get selectedAccount => 'حساب محدد';
+
+  @override
+  String get date2 => 'تاريخ العملية:';
+
+  @override
+  String get notesOptional => 'ملاحظات (اختياري)';
+
+  @override
+  String get enterAValidWeight => 'يرجى إدخال وزن صحيح';
+
+  @override
+  String get confirmPurchase => 'تأكيد الشراء';
+
+  @override
+  String get noAvailableMetalToSell => 'لا توجد كميات متاحة للبيع';
+
+  @override
+  String get sellDisposeMetal => 'بيع أو إخراج كمية';
+
+  @override
+  String get selectKarat => 'العيار المراد بيعه/إخراجه';
+
+  @override
+  String get weightToSellDispose => 'الوزن المراد بيعه/إخراجه';
+
+  @override
+  String get available => 'المتاح:';
+
+  @override
+  String get saleWithProceeds => 'بيع بمقابل مالي';
+
+  @override
+  String get givenAwayFree => 'إخراج مجاني / هدية';
+
+  @override
+  String get actualAmountReceived => 'المبلغ الفعلي المستلم';
+
+  @override
+  String get eG40000 => 'مثال: 40000';
+
+  @override
+  String get destinationFinancialAccount => 'الحساب المالي المستلم للحصيلة';
+
+  @override
+  String get notIntoAnAccountIndependent =>
+      'خارج الحسابات (لم تدخل لحساب مسجل)';
+
+  @override
+  String get enterReceivedAmount => 'يرجى إدخال مبلغ الحصيلة المستلمة';
+
+  @override
+  String get confirmOperation => 'تأكيد العملية';
+
+  @override
+  String get deleteOperation => 'حذف هذه العملية؟';
+
+  @override
+  String get thisTransactionWillBeDeletedAnd =>
+      'سيتم حذف سجل هذه العملية وتحديث الأرصدة المرتبطة بها تلقائياً.';
+
+  @override
+  String get deleteOperation2 => 'حذف العملية';
+
+  @override
+  String get deleteOperation3 => 'حذف العملية؟';
+
+  @override
+  String get britishPound => 'جنيه إسترليني';
+
+  @override
+  String get pleaseEnterCardName => 'يرجى إدخال اسم الكارت';
+
+  @override
+  String get pleaseEnterValidSellingPrice => 'يرجى إدخال سعر بيع صحيح';
+
+  @override
+  String get changesSavedSuccessfully => 'تم حفظ التعديلات بنجاح';
+
+  @override
+  String get name2 => 'الاسم *';
+
+  @override
+  String get cardName => 'اسم الكارت';
+
+  @override
+  String get currency2 => 'العملة *';
+
+  @override
+  String get weightGrams => 'الوزن (جرام)';
+
+  @override
+  String get boughtMoreOrSoldSomeAdd =>
+      'اشتريت أو بعت؟ أضف عملية من شاشة الكارت — كل عملية تحتفظ بسعرها وتاريخها.';
+
+  @override
+  String get karatPurity => 'العيار (النقاء) *';
+
+  @override
+  String get v21k21IsTheMostCommon =>
+      'عيار 21 (21 عيار) هو الأكثر شيوعاً وتداولاً في مصر.';
+
+  @override
+  String get v925SilverIsTheMostCommon =>
+      'فضة عيار 925 هي الأكثر شيوعاً وتداولاً.';
+
+  @override
+  String get todaySPricePerGram => 'سعر الجرام اليوم *';
+
+  @override
+  String get updatePriceAutomatically => 'تحديث السعر تلقائياً';
+
+  @override
+  String get usesTheLiveMarketPriceAnd =>
+      'يستخدم سعر السوق المباشر ويتحدث بانتظام. أوقف التفعيل لتحديد سعرك الخاص.';
+
+  @override
+  String get estimatedValue => 'القيمة التقديرية';
+
+  @override
+  String get hideFromTotals => 'إخفاء من الإجمالي';
+
+  @override
+  String get excludeThisFromNetWorth => 'استبعاد هذا الكارت من صافي الثروة.';
+
+  @override
+  String get selectCurrency2 => 'اختيار العملة';
+
+  @override
+  String get searchCurrencies => 'ابحث عن عملة';
+
+  @override
+  String get areYouSureYouWantTo =>
+      'هل أنت متأكد من حذف هذا الكارت؟ ستُحذف جميع عملياته التابعة له.';
+
+  @override
+  String get confirmDelete => 'تأكيد الحذف';
+
+  @override
+  String get car => 'سيارة';
+
+  @override
+  String get realEstate => 'شقة / عقار';
+
+  @override
+  String get business => 'مشروع Business';
+
+  @override
+  String get moneyMarketFund => 'صندوق نقدي (MMF)';
+
+  @override
+  String get personalAsset => 'مقتنيات أخرى';
+
+  @override
+  String get hiddenFromWealth => 'مستبعد من الثروة';
+
+  @override
+  String get assetSettings => 'إعدادات الأصل';
+
+  @override
+  String get manualNoValuationYet => 'يدوي (لم يُسجل تقييم بعد)';
+
+  @override
+  String get totalDeposited => 'إجمالي المودع (رأس المال)';
+
+  @override
+  String get investedCapital => 'رأس المال المستثمر';
+
+  @override
+  String get purchasePrice => 'سعر الشراء الأساسي';
+
+  @override
+  String get currentMarketValue => 'القيمة السوقية الحالية';
+
+  @override
+  String get manualValuation => 'تقييم يدوي';
+
+  @override
+  String get valueDifference => 'فرق القيمة';
+
+  @override
+  String get lastValuation => 'آخر تحديث للقيمة:';
+
+  @override
+  String get operatingPerformance => 'إيرادات ومصروفات التشغيل';
+
+  @override
+  String get revenuesExpensesFromRunningTheAsset =>
+      'إيرادات ومصروفات ناتجة عن تشغيل الأصل، ترتبط بالحسابات المالية ولا تُغيّر قيمته السوقية.';
+
+  @override
+  String get revenues => 'الإيرادات';
+
+  @override
+  String get expenses => 'المصروفات';
+
+  @override
+  String get netOperating => 'صافي التشغيل';
+
+  @override
+  String get capitalMovements => 'حركة رأس المال والتمويل';
+
+  @override
+  String get fundsTransferredBetweenFinancialWalletsAnd =>
+      'الأموال المحولة بين الحسابات المالية والأصل (رأس مال مستثمر أو مسترد)، ومستقلة تمامًا عن إيرادات ومصروفات التشغيل.';
+
+  @override
+  String get initialCapital => 'رأس المال المبدئي';
+
+  @override
+  String get additionsTopUp => 'إضافات / إيداعات';
+
+  @override
+  String get withdrawals => 'سحوبات / استرداد';
+
+  @override
+  String get netInvestedCapital => 'صافي رأس المال المستثمر:';
+
+  @override
+  String get fundPerformance => 'تفاصيل صندوق الاستثمار النقدي';
+
+  @override
+  String get estYield => 'عائد تقديري';
+
+  @override
+  String get theAnnouncedRateIsAnEstimate =>
+      'العائد المعلن تقدير استرشادي فقط. يتم تحديث الرصيد الفعلي عبر «حدّث القيمة» أو كشوف الصندوق، ولا تتم إضافة عائد يومي وهمي.';
+
+  @override
+  String get topUp => 'إيداع';
+
+  @override
+  String get update2 => 'حدّث القيمة';
+
+  @override
+  String get income2 => 'سجّل إيراد';
+
+  @override
+  String get expense2 => 'سجّل مصروف';
+
+  @override
+  String get addCapital => 'أضف رأس مال';
+
+  @override
+  String get transferMoneyFromAWalletInto =>
+      'نقل مبلغ من حساب مالي لرأس مال المشروع';
+
+  @override
+  String get withdrawCapitalToWallet => 'اسحب للمحفظة';
+
+  @override
+  String get withdrawCapitalBackToAFinancial =>
+      'استرداد أو سحب جزء من رأس المال لحساب مالي';
+
+  @override
+  String get sellBusinessAsset => 'بِع الأصل / المشروع';
+
+  @override
+  String get sellAsset => 'بيع الأصل';
+
+  @override
+  String get recordSaleAmountAndTransferTo =>
+      'تسجيل مبلغ البيع وتحويله لحساب مالي';
+
+  @override
+  String get editAsset => 'تعديل الأصل';
+
+  @override
+  String get deleteAsset => 'حذف الأصل';
+
+  @override
+  String get historyTransactions => 'سجل العمليات والتقييمات';
+
+  @override
+  String get records => 'معاملة';
+
+  @override
+  String get noTransactionsRecordedYet => 'لا توجد معاملات مسجلة بعد';
+
+  @override
+  String get valuation => 'تحديث قيمة';
+
+  @override
+  String get income3 => 'إيراد تشغيل';
+
+  @override
+  String get expense3 => 'مصروف تشغيل';
+
+  @override
+  String get topUp2 => 'إيداع Top up';
+
+  @override
+  String get withdraw2 => 'سحب Withdraw';
+
+  @override
+  String get addCapital2 => 'إضافة رأس مال';
+
+  @override
+  String get withdrawCapital => 'سحب رأس مال';
+
+  @override
+  String get assetPurchase => 'شراء الأصل';
+
+  @override
+  String get assetSale => 'بيع الأصل';
+
+  @override
+  String get delete2 => 'حذف المعاملة';
+
+  @override
+  String get updateAssetValuation => 'حدّث قيمة الأصل';
+
+  @override
+  String get recordYourEstimatedCurrentValuationOf =>
+      'سجّل تقديرك لقيمة الأصل الآن. القيمة لا تتغير بسبب الإيرادات أو المصروفات العادية.';
+
+  @override
+  String get saveValuation => 'حفظ التقييم';
+
+  @override
+  String get assetValuationUpdate => 'تحديث قيمة الأصل';
+
+  @override
+  String get valuationUpdatedSuccessfully => 'تم تحديث القيمة بنجاح';
+
+  @override
+  String get rentalIncome => 'إيجار شهري';
+
+  @override
+  String get operatingIncome => 'إيراد تشغيل';
+
+  @override
+  String get revenue => 'إيراد مبيعات / زبائن';
+
+  @override
+  String get recordOperatingIncome => 'تسجيل إيراد تشغيل';
+
+  @override
+  String get operatingIncomeGoesIntoYourFinancial =>
+      'إيراد تشغيلي مستلم يدخل حسابك المالي، ولا يزيد القيمة السوقية للأصل تلقائيًا.';
+
+  @override
+  String get receivingFinancialWallet => 'الحساب المالي المستلم للمبلغ';
+
+  @override
+  String get recordIncome => 'تسجيل الإيراد';
+
+  @override
+  String get incomeRecordedSuccessfully => 'تم تسجيل الإيراد بنجاح';
+
+  @override
+  String get propertyMaintenance => 'صيانة ورسوم العقار';
+
+  @override
+  String get carMaintenanceGas => 'بنزين وصيانة السيارة';
+
+  @override
+  String get operatingExpense => 'مصروفات تشغيل';
+
+  @override
+  String get recordOperatingExpense => 'تسجيل مصروف تشغيل';
+
+  @override
+  String get expenseIsPaidFromAFinancial =>
+      'مصروف يخصم من حسابك المالي، ولا يغيّر قيمة الأصل السوقية تلقائيًا.';
+
+  @override
+  String get payingFinancialWallet => 'الحساب المالي الدافع للمصروف';
+
+  @override
+  String get recordExpense => 'تسجيل المصروف';
+
+  @override
+  String get expenseRecordedSuccessfully => 'تم تسجيل المصروف بنجاح';
+
+  @override
+  String get topUpFund => 'إيداع في الصندوق (Top up)';
+
+  @override
+  String get transferMoneyFromAWalletInto2 =>
+      'تحويل مبلغ من حساب مالي إلى الصندوق، وليس مصروفًا استهلاكيًا.';
+
+  @override
+  String get sourceFinancialWallet => 'الحساب المخصوم منه المبلغ';
+
+  @override
+  String get confirmTopUp => 'تأكيد الإيداع';
+
+  @override
+  String get topUp3 => 'إيداع في الصندوق (Top up)';
+
+  @override
+  String get topUpSuccessful => 'تم الإيداع بنجاح';
+
+  @override
+  String get withdrawFromFund => 'سحب من الصندوق (Withdraw)';
+
+  @override
+  String get transferMoneyFromTheFundBack =>
+      'إعادة مبلغ من الصندوق إلى حسابك المالي، كتحويل أصول وليس إيرادًا عاديًا.';
+
+  @override
+  String get destinationFinancialWallet => 'الحساب المستلم للمبلغ المسحوب';
+
+  @override
+  String get confirmWithdrawal => 'تأكيد السحب';
+
+  @override
+  String get withdrawal => 'سحب من الصندوق (Withdraw)';
+
+  @override
+  String get withdrawalSuccessful => 'تم السحب بنجاح';
+
+  @override
+  String get addBusinessCapital => 'إضافة رأس مال للمشروع';
+
+  @override
+  String get capitalInjectionFromAFinancialAccount =>
+      'نقل مبلغ من حساب مالي إلى المشروع؛ استثمار رأسمالي وليس مصروفًا استهلاكيًا.';
+
+  @override
+  String get sourceFinancialAccount => 'الحساب المالي المخصوم منه';
+
+  @override
+  String get confirmCapitalAdd => 'تأكيد إضافة رأس المال';
+
+  @override
+  String get capitalInjection => 'إضافة رأس مال';
+
+  @override
+  String get capitalAddedSuccessfully => 'تمت إضافة رأس المال بنجاح';
+
+  @override
+  String get withdrawCapitalToWallet2 => 'سحب من رأس مال المشروع للمحفظة';
+
+  @override
+  String get capitalDistributionFromBusinessBackInto =>
+      'استرداد مبلغ من رأس مال المشروع إلى حساب مالي، وليس إيرادًا من الزبائن.';
+
+  @override
+  String get receivingFinancialAccount => 'الحساب المستلم للمبلغ المسحوب';
+
+  @override
+  String get confirmCapitalWithdrawal => 'تأكيد السحب';
+
+  @override
+  String get capitalDistribution => 'سحب من رأس المال';
+
+  @override
+  String get capitalWithdrawnSuccessfully => 'تم سحب رأس المال بنجاح';
+
+  @override
+  String get recordSaleAmountAndReceivingFinancial =>
+      'سجّل مبلغ البيع الفعلي والحساب المالي الذي استلم الفلوس، مع حفظ تاريخ الأصل.';
+
+  @override
+  String get receivingFinancialWallet2 => 'الحساب المالي المستلم لقيمة البيع';
+
+  @override
+  String get confirmSale => 'تأكيد البيع';
+
+  @override
+  String get assetSoldSuccessfully => 'تم تسجيل بيع الأصل بنجاح';
+
+  @override
+  String get transferValueToDefaultWalletThen =>
+      'انقل قيمته إلى المحفظة الافتراضية ثم احذف';
+
+  @override
+  String get writeOffDeleteOnly => 'اختفى، احذفه فقط';
+
+  @override
+  String get assetDeletedSuccessfully => 'تم حذف الأصل بنجاح';
+
+  @override
+  String get areYouSureYouWantTo2 =>
+      'هل أنت متأكد من حذف هذه المعاملة؟ سيتم عكس أثرها المالي إن وُجد.';
+
+  @override
+  String get transactionDeleted => 'تم حذف المعاملة';
+
+  @override
+  String get assetName => 'اسم الأصل';
+
+  @override
+  String get noteOptional => 'ملاحظة (اختياري)';
+
+  @override
+  String get hideFromNetWorth => 'استبعاد من صافي الثروة';
+
+  @override
+  String get excludesFromWealthTotalsWhileKeeping =>
+      'يستبعد الأصل من Wealth مع بقائه ظاهرًا';
+
+  @override
+  String get settingsSaved => 'تم حفظ الإعدادات';
+
+  @override
+  String get saveChanges => 'حفظ التعديلات';
+
+  @override
+  String get title2 => 'عنوان المعاملة';
+
+  @override
+  String get noFinancialAccount => 'بدون ربط بحساب مالي';
+
+  @override
+  String get noteOptional2 => 'ملاحظة (اختياري)...';
+
+  @override
+  String get editGold => 'تعديل الذهب';
+
+  @override
+  String get editSilver => 'تعديل الفضة';
+
+  @override
+  String get deleteGold => 'حذف الذهب';
+
+  @override
+  String get deleteSilver => 'حذف الفضة';
+
+  @override
+  String get deleteGoldQuestion => 'حذف الذهب؟';
+
+  @override
+  String get deleteSilverQuestion => 'حذف الفضة؟';
+
+  @override
+  String metalWeightKaratSummary(String weight, String karat) {
+    return '$weight جم · عيار $karat';
+  }
+
+  @override
+  String metalPaidTotal(String amount, String currency) {
+    return 'الشراء $amount $currency';
+  }
+
+  @override
+  String metalKaratGold(String karat) {
+    return 'عيار $karat ذهب';
+  }
+
+  @override
+  String metalKaratSilver(String karat) {
+    return 'عيار $karat فضة';
+  }
+
+  @override
+  String metalKaratWeightSummary(String karat, String weight) {
+    return 'عيار $karat · $weight جم';
+  }
+
+  @override
+  String metalBoughtWeightKarat(String weight, String karat) {
+    return 'شراء $weight جم · عيار $karat';
+  }
+
+  @override
+  String metalGiftedWeightKarat(String weight, String karat) {
+    return 'إخراج هدية $weight جم · عيار $karat';
+  }
+
+  @override
+  String metalSoldWeightKarat(String weight, String karat) {
+    return 'بيع $weight جم · عيار $karat';
+  }
+
+  @override
+  String metalMarketPriceQuote(String price, String currency) {
+    return 'سعر السوق: $price $currency';
+  }
+
+  @override
+  String metalMaxWeight(String weight) {
+    return 'أقصى وزن $weight';
+  }
+
+  @override
+  String metalValidWeightRange(String maxWeight) {
+    return 'يرجى إدخال وزن صحيح بين 0 و $maxWeight جم';
+  }
+
+  @override
+  String assetWithdrawalExceedsBalance(
+    String amount,
+    String available,
+    String currency,
+  ) {
+    return 'المبلغ المطلوب سحبه ($amount) يتجاوز القيمة المتاحة للأصل ($available $currency)';
+  }
+
+  @override
+  String assetCurrentValuePrompt(String balance, String currency) {
+    return 'قيمة الأصل الحالية ($balance $currency). ماذا تريد أن تفعل بقيمته؟';
+  }
+
+  @override
+  String assetCurrencyMismatchNote(String currency) {
+    return 'تنبيه: عملة المحفظة تختلف عن عملة الأصل ($currency). سيتم تحويل المبلغ بسعر الصرف المعتمد وتسجيل الحركة بدقة.';
+  }
+
+  @override
+  String get enUs => 'ar';
+
+  @override
+  String get adjustBalance => 'تعديل الرصيد';
+
+  @override
+  String get currentBalance => 'الرصيد الحالي';
+
+  @override
+  String get newBalance => 'الرصيد الجديد';
+
+  @override
+  String get updateBalance => 'تحديث الرصيد';
+
+  @override
+  String get bankAccount2 => 'حساب بنكي';
+
+  @override
+  String get creditAccount => 'حساب ائتماني';
+
+  @override
+  String get eWallet => 'محفظة إلكترونية';
+
+  @override
+  String get cash2 => 'نقدي';
+
+  @override
+  String get none => 'لا يوجد';
+
+  @override
+  String get selectEWallet => 'اختر المحفظة الإلكترونية';
+
+  @override
+  String get selectYourMobileWalletToConfigure =>
+      'حدد نوع محفظتك الذكية لإعدادها بسهولة';
+
+  @override
+  String get accountIcon => 'أيقونة الحساب';
+
+  @override
+  String get smsPhrases => 'عبارات SMS';
+
+  @override
+  String get phraseToIdentifySms => 'عبارة للتعرف على الرسائل';
+
+  @override
+  String get theDefaultAccountCannotBeDeleted => 'لا يمكن حذف الحساب الافتراضي';
+
+  @override
+  String get deleteAccount => 'حذف الحساب؟';
+
+  @override
+  String get accountDeleted => 'تم حذف الحساب';
+
+  @override
+  String get accountName => 'اسم الحساب';
+
+  @override
+  String get iconColor => 'الأيقونة واللون';
+
+  @override
+  String get bankOrApp => 'البنك أو التطبيق';
+
+  @override
+  String get provider => 'الشركة';
+
+  @override
+  String get cardNumbers => 'أرقام البطاقات';
+
+  @override
+  String get countedInTotals => 'تُحسب ضمن الإجمالي';
+
+  @override
+  String get addInstapayFeeAutomatically => 'إضافة رسوم إنستاباي تلقائياً';
+
+  @override
+  String get turnOffIfYourBankS =>
+      'أوقف التفعيل إذا كانت رسائل البنك تتضمن الرسوم بالفعل.';
+
+  @override
+  String get atmWithdrawalsLandHere => 'استقبال سحوبات ATM هنا';
+
+  @override
+  String get cashYouWithdrawIsAddedTo =>
+      'تتم إضافة المبالغ المسحوبة نقداً إلى هذا الحساب. لنقلها، فعّل هذا الخيار من الحساب الآخر.';
+
+  @override
+  String get defaultAccount => 'الحساب الافتراضي';
+
+  @override
+  String get details => 'التفاصيل';
+
+  @override
+  String get smsNumbers => 'أرقام الرسائل';
+
+  @override
+  String get forSmsTracking => 'لتتبع الرسائل القصيرة SMS';
+
+  @override
+  String get addAnyNumberYourBankShows =>
+      'أضف أي رقم يظهره بنكك في رسائله النصية، تماماً كما يظهر. عندما تصل رسالة تحتوي على هذا الرقم، ستُسجل المعاملة في هذا الحساب تلقائياً.';
+
+  @override
+  String get anyNumberFromYourBankS => 'أي رقم من رسائل بنكك';
+
+  @override
+  String get typeItExactlyAsYourBank =>
+      'اكتبه تماماً كما يكتبه بنكك، بأي طول. أضف كل رقم تراه، من كل حساب وبطاقة.';
+
+  @override
+  String get cannotTransferToSameAccount => 'لا يمكن التحويل لنفس الحساب';
+
+  @override
+  String get transferCompleted => 'تم التحويل بنجاح 🚀';
+
+  @override
+  String get cash3 => 'كاش';
+
+  @override
+  String get selectCategory2 => 'اختر تصنيف';
+
+  @override
+  String get editTransaction => 'تعديل المعاملة';
+
+  @override
+  String get expense4 => 'صرف';
+
+  @override
+  String get fromAccount => 'من حساب';
+
+  @override
+  String get toAccount => 'إلى حساب';
+
+  @override
+  String get category2 => 'التصنيف';
+
+  @override
+  String get noteDescription => 'الوصف أو الملاحظة';
+
+  @override
+  String get pickDate => 'اختر التاريخ';
+
+  @override
+  String get selectCategory3 => 'اختر التصنيف';
+
+  @override
+  String get searchCategories2 => 'ابحث عن تصنيف...';
+
+  @override
+  String get noMatchingCategoriesFound => 'لا توجد نتائج مطابقة';
+
+  @override
+  String get noCategoriesAvailable2 => 'لا توجد تصنيفات متاحة';
+
+  @override
+  String get mostUsed => 'الأكثر استخداماً';
+
+  @override
+  String get others => 'أخرى';
+
+  @override
+  String get addCategory2 => 'إضافة تصنيف';
+
+  @override
+  String get fromAccount2 => 'من حساب';
+
+  @override
+  String get toAccount2 => 'إلى حساب';
+
+  @override
+  String get selectAccount => 'اختر الحساب';
+
+  @override
+  String get noAccountsAvailable => 'لا توجد حسابات متاحة';
+
+  @override
+  String get removeWidget => 'إزالة الودجت؟';
+
+  @override
+  String get remove => 'إزالة';
+
+  @override
+  String get currentCarValue => 'قيمة السيارة الحالية';
+
+  @override
+  String get currentPropertyValue => 'قيمة العقار الحالية';
+
+  @override
+  String get currentBusinessValue => 'قيمة المشروع الحالية';
+
+  @override
+  String get currentFundValue => 'قيمة الصندوق الحالية';
+
+  @override
+  String get currentAssetValue => 'قيمة الأصل الحالية';
+
+  @override
+  String get monthlySpent => 'مصروف الشهر';
+
+  @override
+  String get lastValuation2 => 'آخر تقييم:';
+
+  @override
+  String get purchasePrice2 => 'سعر الشراء:';
+
+  @override
+  String get manualValuationTapForDetails => 'تقييم يدوي · اضغط للتفاصيل';
+
+  @override
+  String get topUp4 => 'إيداع';
+
+  @override
+  String get withdraw3 => 'سحب';
+
+  @override
+  String get viewDetails => 'عرض التفاصيل';
+
+  @override
+  String get topUp5 => 'Top up (إيداع)';
+
+  @override
+  String get withdraw4 => 'Withdraw (سحب)';
+
+  @override
+  String get updateValuation => 'حدّث القيمة';
+
+  @override
+  String get recordIncome2 => 'سجّل إيراد';
+
+  @override
+  String get recordExpense2 => 'سجّل مصروف';
+
+  @override
+  String get editAccount => 'تعديل الحساب';
+
+  @override
+  String get viewAssetDetails => 'عرض تفاصيل الأصل';
+
+  @override
+  String get topUpFund2 => 'Top up (إيداع)';
+
+  @override
+  String get withdrawFromFund2 => 'Withdraw (سحب)';
+
+  @override
+  String get withdrawCapital2 => 'اسحب للمحفظة';
+
+  @override
+  String get spendingThisMonth => 'مصروف الشهر';
+
+  @override
+  String get budgetLeft => 'المتبقي من الميزانية';
+
+  @override
+  String get moneyFlow => 'حركة الأموال';
+
+  @override
+  String get incomeBreakdown => 'توزيع الدخل';
+
+  @override
+  String get accounts2 => 'الحسابات';
+
+  @override
+  String get customizeInsights => 'تخصيص الرؤى المالية';
+
+  @override
+  String get chooseWhatAppearsOnYourHome => 'اختر ما يظهر على الشاشة الرئيسية';
+
+  @override
+  String get noCategoryYet => 'لا توجد فئة بعد';
+
+  @override
+  String get noRecentActivity => 'لا يوجد نشاط حديث';
+
+  @override
+  String get setABudget => 'حدد ميزانية';
+
+  @override
+  String get tapToGetStarted => 'اضغط للبدء';
+
+  @override
+  String get incomeMinusExpenses => 'الدخل ناقص المصروف';
+
+  @override
+  String get savingsRate2 => 'نسبة الادخار';
+
+  @override
+  String get insights2 => 'الرؤى المالية';
+
+  @override
+  String get analytics2 => 'التحليلات ›';
+
+  @override
+  String get subscriptions2 => 'الاشتراكات ›';
+
+  @override
+  String get spending => 'المصروفات';
+
+  @override
+  String get moneyInOut => 'حركة الأموال';
+
+  @override
+  String get plans => 'الخطط';
+
+  @override
+  String get wealth => 'الثروة';
+
+  @override
+  String get addWidget => 'إضافة كارت';
+
+  @override
+  String get chooseWhatAppearsOnYourHome2 => 'اختار اللي تحب يظهر في الرئيسية';
+
+  @override
+  String get allWidgetsAreOnYourHome => 'كل الكروت موجودة في الرئيسية';
+
+  @override
+  String get spending2 => 'المصروفات';
+
+  @override
+  String get moneyInOut2 => 'الدخل والمصروفات';
+
+  @override
+  String get plans2 => 'الخطط';
+
+  @override
+  String get topSpendingDailyAverage => 'أعلى صرف، متوسط الصرف اليومي';
+
+  @override
+  String get moneyFlowSavingsRate => 'حركة الأموال، نسبة الادخار';
+
+  @override
+  String get subscriptionsBudget => 'الاشتراكات، الميزانية';
+
+  @override
+  String get accountsInvestments => 'الحسابات، الاستثمارات';
+
+  @override
+  String get arrangeSections => 'ترتيب الأقسام';
+
+  @override
+  String get dragToChangeTheirOrderOn => 'اسحب لتغيير ترتيبها في الرئيسية.';
+
+  @override
+  String get noCategoryData => 'لا توجد بيانات';
+
+  @override
+  String get general => 'عام';
+
+  @override
+  String get topSpending => 'أعلى صرف';
+
+  @override
+  String get nothingDue => 'لا يوجد مستحق';
+
+  @override
+  String get dueToday2 => 'مستحق اليوم!';
+
+  @override
+  String get dueTomorrow2 => 'مستحق غداً';
+
+  @override
+  String get noSubscriptionsYet => 'لا توجد اشتراكات بعد';
+
+  @override
+  String get setBudget2 => 'تحديد ميزانية';
+
+  @override
+  String get overLimit2 => 'تجاوزت الحد المسموح';
+
+  @override
+  String get tapToSetMonthlyBudget2 => 'اضغط لتحديد ميزانية شهرية';
+
+  @override
+  String get moneyFlow2 => 'حركة الأموال';
+
+  @override
+  String get leftOver => 'فائض متبقي';
+
+  @override
+  String get deficit2 => 'عجز في التدفق';
+
+  @override
+  String get accountBalance => 'رصيد الحساب';
+
+  @override
+  String get v1Account => 'حساب واحد';
+
+  @override
+  String get dailyAverage2 => 'متوسط الصرف اليومي';
+
+  @override
+  String get dailyAverage3 => 'متوسط الصرف';
+
+  @override
+  String get investments => 'الاستثمارات';
+
+  @override
+  String get addOne => 'أضف استثمار';
+
+  @override
+  String get trackYourInvestmentsHere => 'تابع قيمة استثماراتك هنا';
+
+  @override
+  String get analytics3 => 'التحليلات';
+
+  @override
+  String get addYourRecurringIncome => 'إضافة دخل متكرر';
+
+  @override
+  String balanceUpdatedForAccount(String name) {
+    return 'تم تحديث رصيد \"$name\" بنجاح';
+  }
+
+  @override
+  String accountWillBeDeleted(String name) {
+    return 'سيتم حذف حساب $name.';
+  }
+
+  @override
+  String get addNumberFromBankTexts => 'أضف رقماً من رسائل بنكك';
+
+  @override
+  String get addAnotherNumber => 'أضف رقماً آخر';
+
+  @override
+  String itemWillBeRemovedFromHome(String label) {
+    return 'سيتم إزالة \"$label\" من الشاشة الرئيسية.';
+  }
+
+  @override
+  String percentUsed(int percent) {
+    return '$percent% مستخدمة';
+  }
+
+  @override
+  String accountsCountLabel(int count) {
+    return '$count حسابات';
+  }
+
+  @override
+  String keptOfTotalIncome(String amount) {
+    return 'تم توفير من $amount';
+  }
+
+  @override
+  String acrossAccountsCount(int count) {
+    return 'عبر $count حسابات';
+  }
+
+  @override
+  String averageOverDays(int days) {
+    return 'متوسط الصرف خلال $days يوم';
+  }
+
+  @override
+  String investmentsCountLabel(int count) {
+    return '$count استثمار';
+  }
+
+  @override
+  String get stocksCrypto => 'أسهم وعملات رقمية';
+
+  @override
+  String get investmentPortfolio => 'محفظة استثمارية';
+
+  @override
+  String get moneyMarketFund2 => 'صندوق استثماري';
+
+  @override
+  String get apartment => 'شقة';
+
+  @override
+  String get business2 => 'مشروع';
+
+  @override
+  String get personalAsset2 => 'مقتنيات';
+
+  @override
+  String get whatAreYouAdding => 'ما الذي تريد إضافته؟';
+
+  @override
+  String get assetCategory => 'تصنيف الأصل';
+
+  @override
+  String get annualYield => 'العائد السنوي';
+
+  @override
+  String get assetValueChange => 'تغير قيمة الأصل';
+
+  @override
+  String get investmentMarket => 'سوق الاستثمار';
+
+  @override
+  String get trackingMethod => 'طريقة تتبع المعاملات';
+
+  @override
+  String get cardSmsNumbers => 'أرقام كارت الرسائل';
+
+  @override
+  String get chooseAnAccountTypeToCustomize =>
+      'اختر نوع الحساب لتخصيص طريقة التتبع بدقة';
+
+  @override
+  String get chooseInvestmentOrAssetTypeTo =>
+      'حدد نوع الاستثمار أو الأصل لمتابعة قيمته وعوائده';
+
+  @override
+  String get estimatedAnnualYieldGuidelineOnly =>
+      'العائد السنوي الاسترشادي (تقدير فقط)';
+
+  @override
+  String get automaticEstimateOrManualUpdate => 'تقدير تلقائي أو تحديث يدوي';
+
+  @override
+  String get chooseMarketOrPlatformManagingYour =>
+      'اختر السوق أو المنصة التي تدير فيها استثمارك';
+
+  @override
+  String get howDoesYourBankNotifyYou => 'البنك ده بيبلغك إزاي لما تشتري؟';
+
+  @override
+  String get theNumberThatAppearsInBank =>
+      'الرقم اللي بيظهر في رسائل بنكك للربط التلقائي';
+
+  @override
+  String get enterAccountDetailsToSaveImmediately =>
+      'أدخل بيانات الحساب لتأكيد الإضافة فوراً';
+
+  @override
+  String get pleaseEnterAccountOrWalletName =>
+      'يرجى إدخال اسم الحساب أو المحفظة';
+
+  @override
+  String get moneyYouCanSpend => 'أموال يمكنك إنفاقها';
+
+  @override
+  String get thingsYouOwn => 'أصول واستثمارات تملكها';
+
+  @override
+  String get moneyMarketFund3 => 'صندوق استثمار نقدي';
+
+  @override
+  String get moneyMarketFundWithEstimatedAnnual =>
+      'صندوق أسواق نقد بعائد سنوي تقديري مع إمكانية الإيداع والاسترداد وتحديث القيمة';
+
+  @override
+  String get apartmentOrLand => 'شقة أو أرض';
+
+  @override
+  String get residentialCommercialApartmentOrLand =>
+      'شقة سكنية، عقار تجاري، قطعة أرض، أو فيلا';
+
+  @override
+  String get personalVehicleAutomobileOrRide =>
+      'سيارة شخصية، دراجة، أو مركبة نقل';
+
+  @override
+  String get business3 => 'مشروع أو شركة';
+
+  @override
+  String get aStartupCompanyRetailShopOr =>
+      'شركة، متجر إلكتروني، كافيه، أو نشاط تجاري';
+
+  @override
+  String get stocksAndCrypto => 'أسهم وعملات رقمية';
+
+  @override
+  String get stockMarketPortfoliosAndDigitalAssets =>
+      'محافظ البورصة، ثندر، وصناديق التداول';
+
+  @override
+  String get somethingElseYouOwn => 'شيء آخر تملكه';
+
+  @override
+  String get valuablesCollectiblesArtOrOtherAssets =>
+      'ساعات، مقتنيات ثمينة، أجهزة، أو أصول أخرى';
+
+  @override
+  String get egyptianStocksEgx => 'البورصة المصرية (EGX)';
+
+  @override
+  String get thndrEfgHermesMubasherOstoul =>
+      'ثندر (Thndr)، هيرميس، مباشر، أسطول';
+
+  @override
+  String get usGlobalStocks => 'الأسهم الأمريكية والعالمية';
+
+  @override
+  String get interactiveBrokersBarakaTrading212 =>
+      'Interactive Brokers, Baraka, Trading212';
+
+  @override
+  String get cryptocurrency => 'العملات الرقمية (Crypto)';
+
+  @override
+  String get binanceBybitColdWalletMetamask =>
+      'Binance, Bybit, Cold Wallet, Metamask';
+
+  @override
+  String get otherPortfolio => 'محفظة استثمارية أخرى';
+
+  @override
+  String get managedFundsDiverseInvestmentPortfolio =>
+      'صناديق استثمارية، محافظ مدارة، أصول متنوعة';
+
+  @override
+  String get whatDoesItPayAYear => 'كم نسبة العائد السنوي؟';
+
+  @override
+  String get theYearlyRateAnnouncedByThe =>
+      'النسبة السنوية التي يعلنها الصندوق (تقدير استرشادي فقط، ولا يُضاف عائد يومي تلقائي؛ يتم تحديث القيمة يدويًا بناءً على كشوف الصندوق).';
+
+  @override
+  String get aYear => '% سنوياً';
+
+  @override
+  String get doesItsValueChangeOnIts => 'هل تتغير قيمته تلقائياً؟';
+
+  @override
+  String get thePrimaryAndReliableModeFor =>
+      'الوضع الأساسي والموثوق لتغير قيمة الأصل هو التحديث اليدوي عند الحاجة. التقدير السنوي التلقائي مجرد نسبة استرشادية ولا يُعتد بها كسعر سوق حقيقي.';
+
+  @override
+  String get noILlUpdateItMyself => 'لا، سأقوم بتحديثه بنفسي';
+
+  @override
+  String get mahfaztiRemindsYouToUpdateIt => 'محفظتي تذكرك بتحديث القيمة';
+
+  @override
+  String get yesAbout => 'نعم، بنسبة تقريبية';
+
+  @override
+  String get v3Months => 'كل 3 شهور';
+
+  @override
+  String get v6Months => 'كل 6 شهور';
+
+  @override
+  String get never => 'أبداً';
+
+  @override
+  String get up => 'زيادة / صعود';
+
+  @override
+  String get down => 'نقصان / هبوط';
+
+  @override
+  String get every3Months => 'كل 3 شهور';
+
+  @override
+  String get every6Months => 'كل 6 شهور';
+
+  @override
+  String get egxStocks => 'البورصة المصرية (EGX)';
+
+  @override
+  String get usStocks => 'الأسهم الأمريكية';
+
+  @override
+  String get crypto => 'العملات الرقمية (Crypto)';
+
+  @override
+  String get portfolio => 'محفظة استثمارية';
+
+  @override
+  String get chooseHowYourBankAlertsYou =>
+      'اختر وسيلة الإشعار التي يستخدمها بنكك لربط المصاريف تلقائياً وبدقة';
+
+  @override
+  String get smsMessages => 'رسائل SMS';
+
+  @override
+  String get popular => 'الأكثر شيوعاً';
+
+  @override
+  String get textMessagesReceivedFromYourBank =>
+      'رسائل الخصم والمشتريات النصية اللي بتوصلك من البنك على الموبايل';
+
+  @override
+  String get appPushNotification => 'إشعار التطبيق (Notification)';
+
+  @override
+  String get pushNotificationsFromYourMobileBanking =>
+      'إشعارات تطبيق البنك أو المحفظة الذكية على الشاشة مباشرة';
+
+  @override
+  String get numberFromBankSms => 'الرقم اللي بيظهر في رسائل بنكك';
+
+  @override
+  String get enterTheLast4DigitsOf =>
+      'أدخل آخر 4 أرقام من الكارت أو المعرف اللي بيظهر في نص رسائل البنك لربط المعاملات تلقائياً (يمكنك إضافة أكثر من كارت).';
+
+  @override
+  String get last4DigitsEG8920 => 'آخر 4 أرقام (مثال: 8920)';
+
+  @override
+  String get notSureSeeBankSmsExamples =>
+      'مش متأكد شكله إزاي؟ شوف أمثلة من رسائل البنوك';
+
+  @override
+  String get nbe => 'البنك الأهلي المصري';
+
+  @override
+  String get skipForNow => 'تخطي دلوقتي';
+
+  @override
+  String get number => 'الرقم:';
+
+  @override
+  String get accountOrWalletName => 'اسم الحساب أو المحفظة';
+
+  @override
+  String get creditLimit => 'الحد الائتماني (Credit Limit)';
+
+  @override
+  String get eG50000 => 'مثال: 50,000';
+
+  @override
+  String get totalCreditLimitAssignedToThis =>
+      'إجمالي الحد الائتماني المتاح للبطاقة والمحدد من قِبل البنك.';
+
+  @override
+  String get billingDay => 'يوم الفاتورة';
+
+  @override
+  String get eG25 => 'مثال: 25';
+
+  @override
+  String get monthlyDateWhenYourStatementCloses =>
+      'اليوم من كل شهر اللي بيصدر فيه كشف الحساب وتتحسب فيه معاملاتك.';
+
+  @override
+  String get dueDay => 'يوم استحقاق السداد';
+
+  @override
+  String get eG15 => 'مثال: 15';
+
+  @override
+  String get monthlyDeadlineToPayBalanceAnd =>
+      'آخر ميعاد لدفع مستحقات البطاقة لتجنب الفوائد وغرامات التأخير.';
+
+  @override
+  String get minPayment => 'نسبة الحد الأدنى للسداد';
+
+  @override
+  String get optional => '(اختياري)';
+
+  @override
+  String get eG5 => 'مثال: 5';
+
+  @override
+  String get minimumPercentageRequiredByTheBank =>
+      'أقل نسبة بيطلبها البنك شهرياً من إجمالي المديونية (غالباً 5%).';
+
+  @override
+  String get currentAvailableBalance => 'الرصيد المتاح دلوقتي';
+
+  @override
+  String get actualRemainingBalanceAvailableToSpend =>
+      'المبلغ الفعلي المتبقي للصرف حالياً بعد خصم المشتريات والمديونية.';
+
+  @override
+  String get totalAmountInvested => 'إجمالي المبلغ المستثمر';
+
+  @override
+  String get totalPrincipalInvestedOrDepositedUsed =>
+      'المبلغ الفعلي الذي قمت بإيداعه أو شرائه، لحساب صافي الأرباح والخسائر ونسبتها.';
+
+  @override
+  String get howOftenDoYouWantTo => 'كم مرة تريد تحديث قيمة المحفظة؟';
+
+  @override
+  String get noteOptional3 => 'ملاحظة (اختياري)';
+
+  @override
+  String get eGContractIdPropertyLocation =>
+      'مثال: رقم العقد، موقع العقار، تفاصيل إضافية...';
+
+  @override
+  String get autoSelectedIcon => 'تم اقتراح الأيقونة تلقائياً';
+
+  @override
+  String get tapToChangeIcon => 'اضغط لتغيير الأيقونة';
+
+  @override
+  String get bankOrApp2 => 'البنك أو التطبيق';
+
+  @override
+  String get selectBankOrIssuer => 'اختر البنك أو المؤسسة';
+
+  @override
+  String get tapToChange => 'اضغط لتغيير البنك';
+
+  @override
+  String get eGCibNbeBanqueMisr => 'مثل: الأهلي، مصر، CIB، QNB';
+
+  @override
+  String get eG50 => 'مثال: 50';
+
+  @override
+  String get g2 => 'جرام';
+
+  @override
+  String get enterTotalWeightInGramsTo =>
+      'أدخل الوزن الإجمالي بالجرامات لحساب القيمة التقديرية بدقة.';
+
+  @override
+  String get totalPurchasePrice => 'إجمالي سعر الشراء';
+
+  @override
+  String get enterWhatYouPaidOnThat => 'اكتب إجمالي ما دفعته وقت الشراء';
+
+  @override
+  String get totalForEnteredWeight => 'سعر الوزن بالكامل';
+
+  @override
+  String get totalPaidForTheEnteredWeight =>
+      'إجمالي ما دفعته للوزن المكتوب. بيتحسب منه سعر الجرام تلقائيًا.';
+
+  @override
+  String get accountSettings => 'إعدادات الحساب';
+
+  @override
+  String get paidFrom => 'الدفع من';
+
+  @override
+  String get notFromAnAccountDefault => 'ليس من حساب (افتراضي)';
+
+  @override
+  String get purchaseCostWillBeDeductedFrom =>
+      'سيتم خصم إجمالي تكلفة الشراء من رصيد الحساب';
+
+  @override
+  String get quantityAddedWithoutChangingAnyCash =>
+      'تُضاف الكمية دون التأثير على أي رصيد مالي';
+
+  @override
+  String get defaultIsExternalPurchaseNotTouching =>
+      'الافتراضي هو أن الشراء خارجي لا يمس رصيد أي حساب مالي، أو يمكنك ربطه بحساب ليتم خصم المبلغ كشراء أصل.';
+
+  @override
+  String get chooseTheAccountYouPaidFrom =>
+      'اختار الحساب اللي دفعت منه. مش هتتحسب كمصروف.';
+
+  @override
+  String get notFromAnAccount => 'ليس من حساب';
+
+  @override
+  String get aGiftOrGoldYouAlready => 'هدية أو ذهب كان عندك بالفعل';
+
+  @override
+  String get karatPurity2 => 'العيار';
+
+  @override
+  String get k => 'عيار';
+
+  @override
+  String get pure => 'نقي';
+
+  @override
+  String get sterling => 'استرليني';
+
+  @override
+  String get coins => 'عملات';
+
+  @override
+  String get common => 'شائع';
+
+  @override
+  String get purchaseDate => 'تاريخ الشراء';
+
+  @override
+  String get purchaseDate2 => 'تاريخ الشراء';
+
+  @override
+  String get tapToSelectPurchaseDate => 'اضغط لاختيار تاريخ الشراء';
+
+  @override
+  String get yourPurchaseDateWillBeMarked =>
+      'تاريخ شرائك هيتعلم تلقائياً على الرسم البياني لمتابعة حركة السعر من وقتها.';
+
+  @override
+  String get autoUpdateMarketPrice => 'تحديث السعر تلقائياً';
+
+  @override
+  String get keepTheValueInSyncWith => 'تتغير قيمة الذهب مع سعر السوق';
+
+  @override
+  String get currentValue2 => 'القيمة الحالية';
+
+  @override
+  String get updatingPrice => 'جاري تحديث السعر';
+
+  @override
+  String get liveMarketPrice => 'سعر السوق الآن';
+
+  @override
+  String get lastSavedPrice => 'آخر سعر محفوظ';
+
+  @override
+  String get atPurchaseCost => 'بتكلفة الشراء';
+
+  @override
+  String get calculatedFromActualPurchasePriceMarket =>
+      'محسوب بسعر الشراء الفعلي — لم يُجلب التقييم السوقي بعد';
+
+  @override
+  String get marketValuationUnavailableEnterPurchasePrice =>
+      'التقييم السوقي غير متاح حالياً — يمكنك إدخال سعر الشراء الفعلي أعلاه';
+
+  @override
+  String get enterWeightInGramsToCalculate =>
+      'أدخل الوزن بالجرام لحساب القيمة التقديرية';
+
+  @override
+  String get totalPurchaseCost => 'إجمالي تكلفة الشراء';
+
+  @override
+  String get additionalOptions => 'خيارات إضافية';
+
+  @override
+  String get excludeFromNetWorth => 'استبعاد من صافي الثروة';
+
+  @override
+  String get excludeFromTotalBalance => 'استبعاد من إجمالي الرصيد';
+
+  @override
+  String get balanceWonTCountTowardYour =>
+      'إخفاء من الإجمالي، ومش هيتحسب ضمن صافي الثروة في الصفحة الرئيسية';
+
+  @override
+  String get balanceTransactionsWonTCountToward =>
+      'رصيده ومعاملاته مش هيتحسبوا في صافي الثروة بالصفحة الرئيسية';
+
+  @override
+  String get autoAddInstapayTransferFee => 'إضافة عمولة إنستاباي تلقائياً';
+
+  @override
+  String get instapayDeductsA01Fee =>
+      'إنستاباي بيخصم عمولة 0.1% بحد أقصى 20 جنيه.\n• لو بنكك بيضيف العمولة دي في مبلغ الرسالة تلقائياً: اقفل ده.\n• لو بنكك بيعرض المبلغ الأصلي بس: سيبه مفعّل عشان نضيف العمولة تلقائياً ويطابق اللي اتخصم فعلياً.';
+
+  @override
+  String get depositAtmWithdrawalsHere => 'سحوبات الـ ATM بتنزل هنا';
+
+  @override
+  String get cashWithdrawalsFromBankWillAuto =>
+      'رسائل سحب الكاش من البنك هتتحول تلقائياً للحساب ده لتفادي ازدواج المصاريف';
+
+  @override
+  String get thisWeek => 'هذا الأسبوع';
+
+  @override
+  String get allAccounts2 => 'جميع الحسابات';
+
+  @override
+  String get banqueMisr2 => 'بنك مصر (Banque Misr)';
+
+  @override
+  String get cashWallet2 => 'محفظة كاش (Cash)';
+
+  @override
+  String get vodafoneCash2 => 'فودافون كاش (Vodafone Cash)';
+
+  @override
+  String get cashWallet3 => 'محفظة كاش';
+
+  @override
+  String get lastMonth2 => 'الشهر الماضي';
+
+  @override
+  String get spent2 => 'المصروفات';
+
+  @override
+  String get received => 'المستلم';
+
+  @override
+  String get newestFirst => 'الأحدث أولاً';
+
+  @override
+  String get oldestFirst => 'الأقدم أولاً';
+
+  @override
+  String get highestAmount => 'الأعلى قيمة';
+
+  @override
+  String get refresh => 'تحديث';
+
+  @override
+  String get filterByDate => 'تصفية بالتاريخ';
+
+  @override
+  String get upcoming => 'قريباً';
+
+  @override
+  String get lastWeek => 'الأسبوع الماضي';
+
+  @override
+  String get earlierThisMonth => 'هذا الشهر';
+
+  @override
+  String get copyAmount => 'نسخ المبلغ';
+
+  @override
+  String get searchResults => 'نتائج البحث';
+
+  @override
+  String get mostPopular2 => 'الأكثر استخداماً';
+
+  @override
+  String get egyptianBanks => 'البنوك المصرية';
+
+  @override
+  String get fintechDigitalWallets => 'تطبيقات ومحافظ رقمية';
+
+  @override
+  String get banksAroundTheWorld => 'بنوك حول العالم';
+
+  @override
+  String get localEgyptianBanks => 'البنوك المحلية';
+
+  @override
+  String get selectBankOrApp => 'اختيار البنك أو التطبيق';
+
+  @override
+  String get popular2 => 'الأكثر طلباً';
+
+  @override
+  String get localBanks => 'بنوك مصر';
+
+  @override
+  String get fintech => 'محافظ وتطبيقات';
+
+  @override
+  String get worldBanks => 'بنوك العالم';
+
+  @override
+  String get searchByBankOrAppName => 'ابحث باسم البنك أو التطبيق...';
+
+  @override
+  String get trySearchingWithBankOrApp =>
+      'جرب البحث باسم البنك أو التطبيق بالعربي أو بالإنجليزي';
+
+  @override
+  String get selectCurrency3 => 'اختيار العملة';
+
+  @override
+  String get searchByNameCodeOrSymbol =>
+      'بحث بالاسم، الكود، أو الرمز (مثال: EGP, دولار)...';
+
+  @override
+  String get noMatchingCurrenciesFound => 'لم يتم العثور على عملة مطابقة';
+
+  @override
+  String get trySearchingWithAnotherCodeOr =>
+      'جرب البحث بكود مختلف (مثال: EGP, USD, SAR)';
+
+  @override
+  String get clearSearch2 => 'مسح البحث';
+
+  @override
+  String portfolioPnlLabel(String label) {
+    return '$label · تتبع أرباح وخسائر';
+  }
+
+  @override
+  String mmfYieldPerYear(String rate) {
+    return 'صندوق استثماري · عائد $rate% سنوياً';
+  }
+
+  @override
+  String autoEstimatePerYear(String rate) {
+    return 'تحديث تلقائي: $rate% سنوياً';
+  }
+
+  @override
+  String manualUpdateReminder(String period) {
+    return 'تحديث يدوي · تذكير: $period';
+  }
+
+  @override
+  String certificateNamed(String name) {
+    return 'شهادة $name';
+  }
+
+  @override
+  String karatLabel(String karat) {
+    return 'عيار $karat';
+  }
+
+  @override
+  String silverKaratLabel(String karat) {
+    return 'فضة عيار $karat';
+  }
+
+  @override
+  String noResultsForQuery(String query) {
+    return 'لا توجد نتائج لـ \"$query\"';
+  }
+
+  @override
+  String get allAccounts3 => 'كل الحسابات';
+
+  @override
+  String get mainAccount => 'الحساب الرئيسي';
+
+  @override
+  String get egp => 'ج.م';
+
+  @override
+  String get moneyFlow3 => 'تدفق الأموال';
+
+  @override
+  String get income4 => 'الدخل';
+
+  @override
+  String get netCashflow => 'صافي التدفق';
+
+  @override
+  String get positive => 'إيجابي';
+
+  @override
+  String get negative => 'سلبي';
+
+  @override
+  String get savingsRate3 => 'معدل الادخار';
+
+  @override
+  String get ofWhatYouEarned => 'مما كسبته';
+
+  @override
+  String get whereItGoes => 'أين تذهب أموالك';
+
+  @override
+  String get noExpensesRecordedForThisPeriod =>
+      'لا توجد مصروفات مسجلة لهذه الفترة';
+
+  @override
+  String get groups => 'المجموعات';
+
+  @override
+  String get ungrouped => 'غير مصنفة';
+
+  @override
+  String get noMonthlyBudgetSet => 'لم تحدد ميزانية شهرية بعد';
+
+  @override
+  String get setAMonthlySpendingLimitTo =>
+      'حدد سقفاً شهرياً للإنفاق لتتبع مصاريفك وتحقيق أهدافك';
+
+  @override
+  String get setMonthlyBudget2 => 'تحديد ميزانية شهرية';
+
+  @override
+  String get selectMonth2 => 'تحديد الشهر';
+
+  @override
+  String get enterYourTargetMonthlySpendingLimit =>
+      'أدخل سقف الإنفاق المستهدف لهذا الشهر:';
+
+  @override
+  String get amountEG25000 => 'المبلغ (مثال: 25000)';
+
+  @override
+  String get remove2 => 'حذف الميزانية';
+
+  @override
+  String get budgetRemoved => 'تم حذف الميزانية';
+
+  @override
+  String get monthlyBudgetUpdatedSuccessfully =>
+      'تم حفظ الميزانية الشهرية بنجاح';
+
+  @override
+  String get enterYourTargetMonthlySpendingLimit2 =>
+      'أدخل المبلغ الإجمالي المستهدف للإنفاق هذا الشهر:';
+
+  @override
+  String get remove3 => 'إلغاء الميزانية';
+
+  @override
+  String get netWorth => 'صافي الثروة';
+
+  @override
+  String get assets => 'الأصول';
+
+  @override
+  String get debt => 'الديون';
+
+  @override
+  String get historicalChartPoint => 'نقطة بيانية محددة من السجل';
+
+  @override
+  String get totalNetWorth => 'إجمالي صافي الثروة';
+
+  @override
+  String get totalOwnedAssets => 'إجمالي الأصول المملوكة';
+
+  @override
+  String get totalOutstandingDebt => 'إجمالي الالتزامات والديون';
+
+  @override
+  String get thisMonth2 => 'هذا الشهر';
+
+  @override
+  String get debtFree => 'خالي من الديون';
+
+  @override
+  String get safe => 'أمان ممتاز';
+
+  @override
+  String get fair => 'مقبول';
+
+  @override
+  String get low => 'يحتاج دعم';
+
+  @override
+  String get financialRunway => 'مؤشر الأمان المالي';
+
+  @override
+  String get assetAllocation => 'توزيع الأصول';
+
+  @override
+  String get cashBank => 'سيولة وبنوك';
+
+  @override
+  String get goldMetals => 'ذهب ومعادن';
+
+  @override
+  String get cdsYield => 'شهادات وودائع';
+
+  @override
+  String get properties => 'أصول واستثمار';
+
+  @override
+  String get estimatedPassiveIncome => 'الدخل السلبي المتوقع';
+
+  @override
+  String get growYourAssetYield => 'تنمية أصولك الاستثمارية';
+
+  @override
+  String get estimatedMonthlyCashPayoutFromBank =>
+      'عوائد شهرية تقديرية من شهاداتك وودائعك البنكية';
+
+  @override
+  String get addCdsFundsOrGoldTo =>
+      'أضف شهادة بنكية أو صندوق استثماري لحساب عوائدك التلقائية';
+
+  @override
+  String get mo => 'ش';
+
+  @override
+  String get inflationHedgeGold => 'ملاذ التحوط من التضخم (ذهب): ';
+
+  @override
+  String get debtToAssetHealth => 'مؤشر عبء المديونية (DTI)';
+
+  @override
+  String get zeroOutstandingLiabilities100DebtFree =>
+      'أنت حر مالياً 100% وبدون أي التزامات مسجلة';
+
+  @override
+  String get nothingYouOwnIsHereYet => 'لا توجد أصول مضافة بعد';
+
+  @override
+  String get anApartmentACarAFund =>
+      'شقة، سيارة، صندوق استثماري، ذهب أو شهادة بنكية. أضفها مرة واحدة لتُحسب ضمن صافي ثروتك، بجانب حساباتك البنكية.';
+
+  @override
+  String get addSomethingYouOwn => 'أضف ما تملكه';
+
+  @override
+  String get includedAssets => 'الأصول المندرجة';
+
+  @override
+  String get add2 => '+ إضافة';
+
+  @override
+  String get noDebtOrLiabilitiesRecorded => 'لا توجد ديون أو التزامات مسجلة';
+
+  @override
+  String get youAreCurrentlyDebtFree =>
+      'أنت حر من الالتزامات المالية والديون حالياً.';
+
+  @override
+  String get addCreditCardOrLiability => 'تسجيل كارت مشتريات أو التزام';
+
+  @override
+  String get debtLiabilities => 'الديون والالتزامات';
+
+  @override
+  String get availableNow => 'متاح الآن';
+
+  @override
+  String get spendable => 'المتاح للصرف';
+
+  @override
+  String get addAccountOrWallet => 'إضافة حساب أو محفظة';
+
+  @override
+  String get spendingBreakdown => 'توزيع المصروفات';
+
+  @override
+  String get allAccounts4 => 'جميع الحسابات';
+
+  @override
+  String get totalSpent => 'إجمالي المصروف';
+
+  @override
+  String get newGroup => 'مجموعة جديدة';
+
+  @override
+  String get createAGroupToOrganizeMultiple =>
+      'إنشاء مجموعة لتنظيم ومتابعة فئات متعددة معاً';
+
+  @override
+  String get groupCreatedSuccessfully => 'تم إنشاء المجموعة بنجاح';
+
+  @override
+  String get groupUpdatedSuccessfully => 'تم تعديل المجموعة بنجاح';
+
+  @override
+  String get deleteGroup => 'حذف المجموعة';
+
+  @override
+  String get groupDeleted => 'تم حذف المجموعة';
+
+  @override
+  String get editGroup => 'تعديل المجموعة';
+
+  @override
+  String get groupsCategories => 'المجموعات والتصنيفات';
+
+  @override
+  String get categories2 => 'فئات';
+
+  @override
+  String get noCategoriesInThisGroupYet => 'لا توجد فئات في هذه المجموعة بعد';
+
+  @override
+  String get ungrouped2 => 'فئات غير مصنفة';
+
+  @override
+  String get chooseAnActionForThisGroup => 'اختر إجراءً لهذه المجموعة';
+
+  @override
+  String get categoryUpdatedSuccessfully => 'تم تعديل التصنيف بنجاح';
+
+  @override
+  String get categoryDeletedSuccessfully => 'تم حذف التصنيف بنجاح';
+
+  @override
+  String get deleteCategory2 => 'حذف التصنيف';
+
+  @override
+  String get unused => 'غير مستخدمة';
+
+  @override
+  String get noBudget => 'بدون ميزانية';
+
+  @override
+  String get overBudget2 => 'تجاوزت الميزانية';
+
+  @override
+  String get categoryIcon => 'أيقونة التصنيف';
+
+  @override
+  String get editCategory => 'تعديل التصنيف';
+
+  @override
+  String get categoryName2 => 'اسم التصنيف';
+
+  @override
+  String get eGShoppingTransport => 'مثال: مشتريات، مواصلات...';
+
+  @override
+  String get group => 'المجموعة';
+
+  @override
+  String get noGroup => 'بدون مجموعة';
+
+  @override
+  String get groupIcon => 'أيقونة المجموعة';
+
+  @override
+  String get groupName => 'اسم المجموعة';
+
+  @override
+  String get eGDailyEssentialsFixedBills =>
+      'مثال: الاحتياجات اليومية، التزامات شهرية...';
+
+  @override
+  String get groupColor => 'لون المجموعة';
+
+  @override
+  String get aGroupHoldsCategoriesTogetherOn =>
+      'المجموعة تجمع عدة فئات معاً، وفي شاشة الميزانيات تظهر إجمالي كل شيء لتسهيل متابعة مصاريفك.';
+
+  @override
+  String get finance => 'مالية وبنوك';
+
+  @override
+  String get food => 'طعام ومشروبات';
+
+  @override
+  String get transport => 'مواصلات وسفر';
+
+  @override
+  String get homeBills => 'سكن وفواتير';
+
+  @override
+  String get shopping => 'تسوق ومظهر';
+
+  @override
+  String get healthGym => 'صحة ولياقة';
+
+  @override
+  String get entertainment => 'ترفيه واشتراكات';
+
+  @override
+  String get educationWork => 'تعليم وعمل';
+
+  @override
+  String get familyLife => 'أسرة وحياة';
+
+  @override
+  String get other => 'أخرى ومتنوعة';
+
+  @override
+  String get accountIcon2 => 'أيقونة الحساب';
+
+  @override
+  String get searchIcons => 'بحث في الأيقونات...';
+
+  @override
+  String get showAll => 'عرض الكل';
+
+  @override
+  String get noMatchingIcons => 'لا توجد أيقونة مطابقة';
+
+  @override
+  String get showAllIcons => 'عرض كل الأيقونات';
+
+  @override
+  String get heyThere => 'أهلاً 👋';
+
+  @override
+  String get iMMahfaztiYourMoneyCopilot =>
+      'أنا Mahfazti — مساعدك في الفلوس. أقدر أفحص مصاريفك، أقارن الشهور، وأساعدك تخطّط اللي جاي.';
+
+  @override
+  String get messages => 'رسائل';
+
+  @override
+  String get recent => 'الحديثة';
+
+  @override
+  String get seeAll3 => 'الكل';
+
+  @override
+  String get askMeAnything => 'اكتب أي حاجة...';
+
+  @override
+  String get askMeAnythingAboutYourMoney =>
+      'اسألني أي حاجة عن فلوسك — أنا عارف مصاريفك وحساباتك وميزانيتك.';
+
+  @override
+  String get tryNext => 'جرّب تسأل كمان:';
+
+  @override
+  String get helpful => 'مفيد؟';
+
+  @override
+  String get sayAnything => 'اكتب أي حاجة...';
+
+  @override
+  String get history => 'السجل';
+
+  @override
+  String get noSavedConversationsYet => 'لسه مفيش محادثات محفوظة.';
+
+  @override
+  String get anyConversationYouStartWithThe =>
+      'أي محادثة تبدأها مع المساعد هتتسجل هنا عشان ترجع لها في أي وقت.';
+
+  @override
+  String get today2 => 'اليوم';
+
+  @override
+  String get earlier => 'أقدم';
+
+  @override
+  String get holdAConversationToDeleteIt => 'اضغط مطولًا على محادثة لحذفها.';
+
+  @override
+  String get nameYourAssistant => 'اسمّي مساعدك';
+
+  @override
+  String get callItWhateverYouWantIt => 'سمّيه أي حاجة، وهو هيتجاوب عليها.';
+
+  @override
+  String get leaveItEmptyToGoBack => 'سيبه فاضي عشان ترجع لـ Mahfazti AI.';
+
+  @override
+  String get ask => 'اسأل';
+
+  @override
+  String get selectWallet => 'اختر محفظة';
+
+  @override
+  String get pleaseSelectFinancialWalletFirst =>
+      'يرجى اختيار محفظة مالية أولاً';
+
+  @override
+  String get pleaseEnterValidConvertedAmount =>
+      'يرجى إدخال المبلغ المحوّل الصحيح';
+
+  @override
+  String get assetLabel => 'الأصل';
+
+  @override
+  String get selectedWallet => 'المحفظة المختارة';
+
+  @override
+  String get financialWalletRequired => 'يجب اختيار محفظة مالية';
+
+  @override
+  String youWillReceiveInCurrency(String currency) {
+    return 'ستستلم ($currency)';
+  }
+
+  @override
+  String equivalentInCurrency(String currency) {
+    return 'ما يعادله ($currency)';
+  }
+
+  @override
+  String get useMarketRate => 'استخدم سعر السوق';
+
+  @override
+  String get fetchingRate => 'جاري جلب سعر الصرف...';
+
+  @override
+  String get fetchingExchangeRate => 'جاري جلب سعر الصرف...';
+
+  @override
+  String get enterAmountPrompt => 'أدخل المبلغ';
+
+  @override
+  String get rateCustom => 'معدل';
+
+  @override
+  String get rateMarket => 'السوق';
+
+  @override
+  String get rateUnavailableEnterAmount =>
+      'سعر الصرف غير متاح — أدخل المبلغ بنفسك';
+
+  @override
+  String get recordValue => 'تسجيل القيمة';
+
+  @override
+  String get worthNowInMahfazti => 'القيمة الحالية في محفظتي';
+
+  @override
+  String get whatIsItWorthNow => 'كم تساوي قيمته الآن؟';
+
+  @override
+  String get mahfaztiRecordsDifferenceGainLoss =>
+      'تسجل محفظتي الفرق كربح أو خسارة ليبقى العائد دقيقاً.';
+
+  @override
+  String get enterNewValueToCalculateGainLoss =>
+      'أدخل القيمة الجديدة لحساب الربح أو الخسارة';
+
+  @override
+  String get noChangeFromCurrentValue => 'لا يوجد تغيير عن القيمة الحالية';
+
+  @override
+  String recordedAsGainOf(String amount, String currency) {
+    return 'سيتم تسجيلها كربح بقيمة $amount $currency';
+  }
+
+  @override
+  String recordedAsLossOf(String amount, String currency) {
+    return 'سيتم تسجيلها كخسارة بقيمة $amount $currency';
+  }
+
+  @override
+  String shortGainValue(String amount, String currency) {
+    return 'ربح +$amount $currency';
+  }
+
+  @override
+  String shortLossValue(String amount, String currency) {
+    return 'خسارة -$amount $currency';
+  }
+
+  @override
+  String get enterNewValueShort => 'أدخل السعر الجديد';
+
+  @override
+  String get sameAsCurrentShort => 'نفس القيمة الحالية';
+
+  @override
+  String get differenceRecordedShort => 'يُسجَّل الفرق كربح أو خسارة تلقائيًا';
+
+  @override
+  String get enterValueToday => 'أدخل القيمة السوقية اليوم.';
+
+  @override
+  String get changeFromCurrentValue => 'التغير عن القيمة الحالية';
+
+  @override
+  String asOfDate(String date) {
+    return 'بتاريخ $date';
+  }
+
+  @override
+  String get updatesAssetNotCashBalance =>
+      'يُحدّث قيمة هذا الأصل فقط دون التأثير على رصيدك النقدي';
+
+  @override
+  String get valueGain => 'ربح قيمة';
+
+  @override
+  String get valueLoss => 'خسارة قيمة';
+
+  @override
+  String get unchangedValuation => 'بدون تغيير في القيمة';
+
+  @override
+  String get recordedValue => 'قيمة مسجلة';
+
+  @override
+  String get suggestionFuel => 'بنزين';
+
+  @override
+  String get suggestionMaintenance => 'صيانة';
+
+  @override
+  String get suggestionCarWash => 'غسيل سيارة';
+
+  @override
+  String get suggestionInsurance => 'تأمين';
+
+  @override
+  String get suggestionParking => 'ركنة ورسوم';
+
+  @override
+  String get suggestionRideShare => 'توصيل ورحلات';
+
+  @override
+  String get suggestionMonthlyRent => 'إيجار شهري';
+
+  @override
+  String get suggestionUtilities => 'مرافق وكهرباء';
+
+  @override
+  String get suggestionSupplies => 'مستلزمات';
+
+  @override
+  String get suggestionSales => 'مبيعات';
+
+  @override
+  String get arrangeAccounts => 'ترتيب الحسابات';
+
+  @override
+  String get insufficientBalanceTitle => 'الرصيد غير كافٍ';
+
+  @override
+  String insufficientBalanceMessage(
+    String account,
+    String balance,
+    String amount,
+  ) {
+    return 'رصيد حساب $account الحالي هو $balance وهو أقل من $amount. هل تريد تعديل رصيده؟';
+  }
+
+  @override
+  String get setBalance => 'تعديل الرصيد';
+
+  @override
+  String get enterCurrentWalletBalance =>
+      'أدخل الرصيد الفعلي الموجود في هذا الحساب.';
+
+  @override
+  String get howMuchDidYouSellItFor => 'بكام بعته؟';
+
+  @override
+  String get enterFinalSalePriceToTransfer =>
+      'أدخل سعر البيع النهائي لتحويل المبلغ إلى محفظتك.';
+
+  @override
+  String get netProfitLoss => 'صافي الربح / الخسارة';
+
+  @override
+  String get depositProceedsTo => 'إيداع المبلغ في';
+
+  @override
+  String get transfersSaleProceedsToWallet =>
+      'يحوّل مبلغ البيع إلى المحفظة المختارة';
+
+  @override
+  String get confirmSellTitle => 'تأكيد بيع الأصل';
+
+  @override
+  String confirmSellMessage(
+    String asset,
+    String salePrice,
+    String proceeds,
+    String wallet,
+  ) {
+    return 'هل تريد بيع $asset بمبلغ $salePrice وإيداع $proceeds في $wallet؟';
+  }
+
+  @override
+  String get sellAction => 'بيع';
+
+  @override
+  String get amountEnteringWallet => 'المبلغ الداخل للمحفظة';
+
+  @override
+  String get costBasisUnavailableNotice =>
+      'لم يتم تسجيل سعر الشراء أو أساس التكلفة — لا يمكن حساب ربح/خسارة البيع بدقة.';
+
+  @override
+  String get pleaseSelectReceivingWallet =>
+      'يرجى اختيار المحفظة المستلمة للمبلغ.';
+
+  @override
+  String transferNamedValueToDefaultWallet(String value, String wallet) {
+    return 'انقل $value إلى $wallet ثم احذف';
+  }
+
+  @override
+  String get goneDeleteOnly => 'اختفى، احذفه فقط';
+
+  @override
+  String get cannotTransferZeroValue =>
+      'قيمة الأصل الحالية صفر. اختر «اختفى، احذفه فقط» لإزالته.';
+
+  @override
+  String get noEligibleDefaultWallet =>
+      'لا توجد محفظة افتراضية مؤهلة. عيّن محفظة رئيسية أولاً أو استخدم مسار «بيع الأصل».';
+
+  @override
+  String get activeAccountsTab => 'الحالية';
+
+  @override
+  String get archivedAccountsTab => 'المؤرشفة';
+
+  @override
+  String get statusSold => 'مباع';
+
+  @override
+  String get statusRemoved => 'مُزال';
+
+  @override
+  String soldOnDate(String date) {
+    return 'تم البيع في $date';
+  }
+
+  @override
+  String removedOnDate(String date) {
+    return 'تمت الإزالة في $date';
+  }
+
+  @override
+  String get realizedProfitLoss => 'ربح / خسارة البيع المحققة';
+
+  @override
+  String get proceedsReceived => 'المبلغ المحوّل للمحفظة';
+
+  @override
+  String get salePriceLabel => 'سعر البيع';
+
+  @override
+  String get noArchivedAccounts => 'لا توجد حسابات مؤرشفة';
+
+  @override
+  String get archivedReadOnlyNotice => 'أصل مؤرشف — عرض السجل للقراءة فقط';
+
+  @override
+  String get viewAssetDetailsLabel => 'عرض تفاصيل الأصل';
+
+  @override
+  String exchangeRateUnavailableForConversion(String from, String to) {
+    return 'تعذر جلب سعر الصرف من $from إلى $to. استخدم «بيع الأصل» لإدخال السعر أو المبلغ يدويًا.';
+  }
+
+  @override
+  String confirmUndoAssetSaleTransaction(String title) {
+    return 'حذف «$title» سيُلغي عملية بيع الأصل، ويخصم المبلغ المحوّل الفعلي من المحفظة، ويعيد الأصل إلى حالته النشطة.';
+  }
+
+  @override
+  String deleteAlertFxPreview(
+    String assetValue,
+    String rate,
+    String proceeds,
+    String wallet,
+  ) {
+    return 'قيمة الأصل: $assetValue\nسعر الصرف: $rate\nالمبلغ الداخل إلى $wallet: $proceeds';
+  }
+
+  @override
+  String get howMuchDidYouPayLabel => 'دفعت فيه كام؟';
+
+  @override
+  String get requiredForWalletPayment => 'مطلوب للدفع من المحفظة';
+
+  @override
+  String get leaveBlankIfUnknownPurchaseCost =>
+      'اتركه فارغًا إذا لم تكن تعرف تكلفة الشراء — لن يتم استنتاجها من القيمة الحالية.';
+
+  @override
+  String willDeductAmountFromWallet(String amount, String wallet) {
+    return 'سيتم خصم $amount من $wallet';
+  }
+
+  @override
+  String get pleaseEnterPaidPurchaseAmount =>
+      'يرجى إدخال المبلغ الفعلي المدفوع من المحفظة المختارة.';
 }

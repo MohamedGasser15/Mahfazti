@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 
@@ -138,7 +139,7 @@ class _AssistantNameSheetState extends State<_AssistantNameSheet> {
           Center(child: AskLogo(size: 56, isDark: isDark)),
           const SizedBox(height: 16),
           Text(
-            isAr ? 'اسمّي مساعدك' : 'Name your assistant',
+            context.l10n.nameYourAssistant,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 19,
@@ -149,9 +150,7 @@ class _AssistantNameSheetState extends State<_AssistantNameSheet> {
           ),
           const SizedBox(height: 8),
           Text(
-            isAr
-                ? 'سمّيه أي حاجة، وهو هيتجاوب عليها.'
-                : 'Call it whatever you want, it will answer to it.',
+            context.l10n.callItWhateverYouWantIt,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13.5, height: 1.4, color: textMuted),
           ),
@@ -236,9 +235,7 @@ class _AssistantNameSheetState extends State<_AssistantNameSheet> {
                 ),
           const SizedBox(height: 10),
           Text(
-            isAr
-                ? 'سيبه فاضي عشان ترجع لـ Mahfazti AI.'
-                : 'Leave it empty to go back to Mahfazti AI.',
+            context.l10n.leaveItEmptyToGoBack,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: textMuted),
           ),
@@ -255,7 +252,7 @@ class _AssistantNameSheetState extends State<_AssistantNameSheet> {
                 ),
               ),
               child: Text(
-                isAr ? 'حفظ' : 'Save',
+                context.l10n.save,
                 style: const TextStyle(
                   fontSize: 15.5,
                   fontWeight: FontWeight.w700,

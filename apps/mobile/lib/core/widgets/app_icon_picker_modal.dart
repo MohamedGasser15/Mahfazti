@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 
@@ -19,30 +20,30 @@ enum AppIconCategory {
 }
 
 extension AppIconCategoryExtension on AppIconCategory {
-  String name(bool isAr) {
+  String name(BuildContext context) {
     switch (this) {
       case AppIconCategory.all:
-        return isAr ? 'الكل' : 'All';
+        return context.l10n.all;
       case AppIconCategory.finance:
-        return isAr ? 'مالية وبنوك' : 'Finance';
+        return context.l10n.finance;
       case AppIconCategory.food:
-        return isAr ? 'طعام ومشروبات' : 'Food';
+        return context.l10n.food;
       case AppIconCategory.transport:
-        return isAr ? 'مواصلات وسفر' : 'Transport';
+        return context.l10n.transport;
       case AppIconCategory.home:
-        return isAr ? 'سكن وفواتير' : 'Home & Bills';
+        return context.l10n.homeBills;
       case AppIconCategory.shopping:
-        return isAr ? 'تسوق ومظهر' : 'Shopping';
+        return context.l10n.shopping;
       case AppIconCategory.health:
-        return isAr ? 'صحة ولياقة' : 'Health & Gym';
+        return context.l10n.healthGym;
       case AppIconCategory.entertainment:
-        return isAr ? 'ترفيه واشتراكات' : 'Entertainment';
+        return context.l10n.entertainment;
       case AppIconCategory.education:
-        return isAr ? 'تعليم وعمل' : 'Education & Work';
+        return context.l10n.educationWork;
       case AppIconCategory.family:
-        return isAr ? 'أسرة وحياة' : 'Family & Life';
+        return context.l10n.familyLife;
       case AppIconCategory.other:
-        return isAr ? 'أخرى ومتنوعة' : 'Other';
+        return context.l10n.other;
     }
   }
 
@@ -2860,6 +2861,8 @@ Future<IconData?> showAppIconPicker(
   required bool isDarkMode,
   required bool isAr,
   String? title,
+  double fullSize = 0.85,
+  double halfSize = 0.72,
 }) async {
   final focusNode = FocusNode();
 
@@ -2868,8 +2871,8 @@ Future<IconData?> showAppIconPicker(
     return await GlassModalSheet.present<IconData?>(
       context: context,
       controller: sheetController,
-      halfSize: 0.72,
-      fullSize: 0.90,
+      halfSize: halfSize,
+      fullSize: fullSize,
       onStateChanged: (state) {
         if (state == GlassSheetState.half) {
           focusNode.unfocus();
@@ -2915,6 +2918,8 @@ Future<IconData?> showCupertinoIconPicker(
   required bool isDarkMode,
   required bool isAr,
   String? title,
+  double fullSize = 0.85,
+  double halfSize = 0.72,
 }) => showAppIconPicker(
   context,
   widgetRenderBox: widgetRenderBox,
@@ -2922,6 +2927,8 @@ Future<IconData?> showCupertinoIconPicker(
   isDarkMode: isDarkMode,
   isAr: isAr,
   title: title,
+  fullSize: fullSize,
+  halfSize: halfSize,
 );
 
 class AppIconModalContent extends StatefulWidget {
@@ -3058,7 +3065,7 @@ class _AppIconModalContentState extends State<AppIconModalContent>
                     children: [
                       Text(
                         widget.title ??
-                            (isAr ? 'أيقونة الحساب' : 'Account Icon'),
+                            (context.l10n.accountIcon2),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 17,
@@ -3076,21 +3083,20 @@ class _AppIconModalContentState extends State<AppIconModalContent>
                           // Cancel Button
                           widget.isGlass
                               ? GlassButton.custom(
-                                  height: 38,
+                                  height: 40,
                                   shape: const LiquidRoundedRectangle(
-                                    borderRadius: 19,
+                                    borderRadius: 20,
                                   ),
                                   useOwnLayer: true,
+                                  quality: GlassQuality.premium,
                                   settings: widget.isDarkMode
-                                      ? const LiquidGlassSettings(
-                                          thickness: 12,
-                                          blur: 10,
-                                          glassColor: Color(0x22FFFFFF),
+                                      ? LiquidGlassSettings.ios27Dark.copyWith(
+                                          glassColor: const Color(0x18FFFFFF),
+                                          frostOpacity: 0.65,
                                         )
-                                      : const LiquidGlassSettings(
-                                          thickness: 12,
-                                          blur: 10,
-                                          glassColor: Color(0x66FFFFFF),
+                                      : LiquidGlassSettings.ios27Light.copyWith(
+                                          glassColor: const Color(0x80F8F8F8),
+                                          frostOpacity: 0.65,
                                         ),
                                   onTap: () {
                                     HapticFeedback.selectionClick();
@@ -3102,7 +3108,7 @@ class _AppIconModalContentState extends State<AppIconModalContent>
                                     ),
                                     child: Center(
                                       child: Text(
-                                        isAr ? 'إلغاء' : 'Cancel',
+                                        context.l10n.cancel,
                                         style: TextStyle(
                                           fontSize: 14,
                                           fontWeight: FontWeight.w600,
@@ -3120,7 +3126,7 @@ class _AppIconModalContentState extends State<AppIconModalContent>
                                     Navigator.of(context).pop();
                                   },
                                   child: Text(
-                                    isAr ? 'إلغاء' : 'Cancel',
+                                    context.l10n.cancel,
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
@@ -3208,9 +3214,7 @@ class _AppIconModalContentState extends State<AppIconModalContent>
                         minWidth: 32,
                         minHeight: 36,
                       ),
-                      hintText: isAr
-                          ? 'بحث في الأيقونات...'
-                          : 'Search icons...',
+                      hintText: context.l10n.searchIcons,
                       hintStyle: TextStyle(
                         fontSize: 13,
                         color: widget.isDarkMode
@@ -3346,7 +3350,7 @@ class _AppIconModalContentState extends State<AppIconModalContent>
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      cat.name(isAr),
+                      cat.name(context),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: isSelected
@@ -3555,7 +3559,7 @@ class _AppIconModalContentState extends State<AppIconModalContent>
           ),
           const SizedBox(width: 8),
           Text(
-            cat.name(isAr),
+            cat.name(context),
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w700,
@@ -3598,7 +3602,7 @@ class _AppIconModalContentState extends State<AppIconModalContent>
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  isAr ? 'عرض الكل' : 'Show All',
+                  context.l10n.showAll,
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -3695,7 +3699,7 @@ class _AppIconModalContentState extends State<AppIconModalContent>
             ),
             const SizedBox(height: 8),
             Text(
-              isAr ? 'لا توجد أيقونة مطابقة' : 'No matching icons',
+              context.l10n.noMatchingIcons,
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,
@@ -3722,7 +3726,7 @@ class _AppIconModalContentState extends State<AppIconModalContent>
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  isAr ? 'عرض كل الأيقونات' : 'Show all icons',
+                  context.l10n.showAllIcons,
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,

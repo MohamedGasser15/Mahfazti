@@ -97,16 +97,42 @@ class PushNotificationService {
       // User tapped notification from background
       FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
         debugPrint('Notification opened app: ${message.data}');
+        handleNotificationTap(message.data);
       });
 
       // Check if opened from terminated state
       final initialMessage = await _messaging.getInitialMessage();
       if (initialMessage != null) {
         debugPrint('App launched via notification: ${initialMessage.data}');
+        handleNotificationTap(initialMessage.data);
       }
     } catch (e) {
       debugPrint('Error initializing PushNotificationService: $e');
     }
+  }
+
+  static final StreamController<Map<String, dynamic>> _notificationTapController =
+      StreamController<Map<String, dynamic>>.broadcast();
+  static Map<String, dynamic>? _pendingNotificationData;
+
+  /// Broadcast stream of notification tap payloads (e.g. `asset_valuation_reminder`).
+  static Stream<Map<String, dynamic>> get onNotificationTap =>
+      _notificationTapController.stream;
+
+  /// Returns and clears any pending notification tap payload captured before UI mounted.
+  static Map<String, dynamic>? consumePendingNotificationData() {
+    final pending = _pendingNotificationData;
+    _pendingNotificationData = null;
+    return pending;
+  }
+
+  /// Dispatches a notification tap payload to active listeners and stores it as
+  /// pending if it's an actionable deep-link (so cold-start launches can consume it).
+  @visibleForTesting
+  static void handleNotificationTap(Map<String, dynamic> data) {
+    if (data.isEmpty) return;
+    _pendingNotificationData = Map<String, dynamic>.from(data);
+    _notificationTapController.add(Map<String, dynamic>.from(data));
   }
 
   /// Saves the FCM token locally and syncs it with the backend if user is authenticated.

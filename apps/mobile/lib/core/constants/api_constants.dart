@@ -18,6 +18,22 @@ class ApiEndpoints {
   static const String accounts = 'api/accounts';
   static const String accountById = 'api/accounts/';
   static const String wealthSummary = 'api/accounts/wealth-summary';
+  static String exchangeRate(String from, String to) =>
+      'api/accounts/exchange-rate?from=${Uri.encodeComponent(from)}&to=${Uri.encodeComponent(to)}';
+  static const String metalQuotes = 'api/accounts/metals/quotes';
+  static String metalDetails(String id) => 'api/accounts/$id/metals';
+  static String metalHistory(String id, String range) => 'api/accounts/$id/metals/history?range=$range';
+  static String metalHistoricalPrice(String type, String karat, String currency, DateTime date) =>
+      'api/accounts/metals/historical-price?metalType=$type&karat=$karat&currency=$currency&date=${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+  static String metalTransactions(String id) => 'api/accounts/$id/metals/transactions';
+  static String metalTransactionDelete(String id, int txId) => 'api/accounts/$id/metals/transactions/$txId';
+  static String metalSettings(String id) => 'api/accounts/$id/metals/settings';
+
+  // Assets
+  static String assetDetails(String id) => 'api/accounts/$id/assets';
+  static String assetTransactions(String id) => 'api/accounts/$id/assets/transactions';
+  static String assetTransactionDelete(String id, int txId) => 'api/accounts/$id/assets/transactions/$txId';
+  static String assetDeleteWithOption(String id) => 'api/accounts/$id/assets/delete-with-option';
 
   // Wallet & Transactions
   static const String walletHome = 'api/wallet/home';

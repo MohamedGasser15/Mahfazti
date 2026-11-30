@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
@@ -69,7 +70,7 @@ class _AskHistoryScreenState extends State<AskHistoryScreen> {
         leading: const AppGlassBackButton(),
         centerTitle: true,
         title: Text(
-          isAr ? 'السجل' : 'History',
+          context.l10n.history,
           style: TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w700,
@@ -117,9 +118,7 @@ class _AskHistoryScreenState extends State<AskHistoryScreen> {
                           ),
                           const SizedBox(height: 18),
                           Text(
-                            isAr
-                                ? 'لسه مفيش محادثات محفوظة.'
-                                : 'No saved conversations yet.',
+                            context.l10n.noSavedConversationsYet,
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 16.5,
@@ -130,9 +129,7 @@ class _AskHistoryScreenState extends State<AskHistoryScreen> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            isAr
-                                ? 'أي محادثة تبدأها مع المساعد هتتسجل هنا عشان ترجع لها في أي وقت.'
-                                : 'Any conversation you start with the assistant will appear here so you can revisit it anytime.',
+                            context.l10n.anyConversationYouStartWithThe,
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 13.5,
@@ -151,7 +148,7 @@ class _AskHistoryScreenState extends State<AskHistoryScreen> {
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
                     children: [
                       if (today.isNotEmpty) ...[
-                        _sectionLabel(isAr ? 'اليوم' : 'TODAY', textMuted),
+                        _sectionLabel(context.l10n.today2, textMuted),
                         _buildGroupedSection(
                           items: today,
                           isAr: isAr,
@@ -166,7 +163,7 @@ class _AskHistoryScreenState extends State<AskHistoryScreen> {
                         const SizedBox(height: 24),
                       ],
                       if (earlier.isNotEmpty) ...[
-                        _sectionLabel(isAr ? 'أقدم' : 'EARLIER', textMuted),
+                        _sectionLabel(context.l10n.earlier, textMuted),
                         _buildGroupedSection(
                           items: earlier,
                           isAr: isAr,
@@ -181,9 +178,7 @@ class _AskHistoryScreenState extends State<AskHistoryScreen> {
                       ],
                       const SizedBox(height: 28),
                       Text(
-                        isAr
-                            ? 'اضغط مطولًا على محادثة لحذفها.'
-                            : 'Hold a conversation to delete it.',
+                        context.l10n.holdAConversationToDeleteIt,
                         style: TextStyle(fontSize: 13, color: textMuted),
                       ),
                     ],
@@ -283,7 +278,7 @@ class _AskHistoryScreenState extends State<AskHistoryScreen> {
         item.createdAt.day == now.day;
     final preview = item.messages.isEmpty ? '' : item.messages.last.text;
     final meta = sameDay
-        ? '${item.messages.length} ${isAr ? "رسائل" : "messages"}'
+        ? '${item.messages.length} ${context.l10n.messages}'
         : DateFormat('MMM d').format(item.createdAt);
 
     return GestureDetector(

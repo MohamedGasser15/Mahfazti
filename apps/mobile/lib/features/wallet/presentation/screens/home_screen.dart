@@ -1,7 +1,6 @@
 import 'dart:io';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:neo_cupertino/neo_cupertino.dart';
+import 'package:my_wallet/core/widgets/native_ios_tab_bar.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:my_wallet/core/utils/navigation_service.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics_screen.dart';
@@ -19,9 +18,11 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
   final PageController _pageController = PageController();
+  final ValueNotifier<int> _openMonthlyBudgetTrigger = ValueNotifier<int>(0);
 
   @override
   void dispose() {
+    _openMonthlyBudgetTrigger.dispose();
     _pageController.dispose();
     super.dispose();
   }
@@ -35,6 +36,14 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openMonthlyBudgetSetup() {
+    _navigateToTab(2);
+    Future.delayed(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      _openMonthlyBudgetTrigger.value++;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
@@ -44,41 +53,29 @@ class _HomeScreenState extends State<HomeScreen> {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
 
     final baseTabItems = [
-      LiquidGlassBarItem(
-        icon: CupertinoIcons.creditcard,
-        selectedIcon: CupertinoIcons.creditcard_fill,
-        // iOS 26 Wallet app glyph.
-        sfSymbol: 'wallet.bifold',
-        selectedSfSymbol: 'wallet.bifold.fill',
-        label: l10n.wallet,
+      NativeTabBarItem(
+        icon: 'wallet.bifold',
+        selectedIcon: 'wallet.bifold.fill',
+        title: l10n.wallet,
       ),
-      LiquidGlassBarItem(
-        icon: CupertinoIcons.graph_square,
-        selectedIcon: CupertinoIcons.graph_square_fill,
-        sfSymbol: 'chart.line.uptrend.xyaxis',
-        selectedSfSymbol: 'chart.line.uptrend.xyaxis',
-        label: l10n.analytics,
+      NativeTabBarItem(
+        icon: 'chart.line.uptrend.xyaxis',
+        selectedIcon: 'chart.line.uptrend.xyaxis',
+        title: l10n.analytics,
       ),
-      LiquidGlassBarItem(
-        icon: CupertinoIcons.chart_bar_alt_fill,
-        selectedIcon: CupertinoIcons.chart_bar_fill,
-        sfSymbol: 'chart.bar.xaxis',
-        selectedSfSymbol: 'chart.bar.xaxis',
-        label: l10n.budgets,
+      NativeTabBarItem(
+        icon: 'chart.bar.xaxis',
+        selectedIcon: 'chart.bar.xaxis',
+        title: l10n.budgets,
       ),
-      LiquidGlassBarItem(
-        // Apple Intelligence / Siri flower.
-        icon: CupertinoIcons.sparkles,
-        selectedIcon: CupertinoIcons.sparkles,
-        sfSymbol: 'apple.intelligence',
-        selectedSfSymbol: 'apple.intelligence',
-        label: isRtl ? 'اسأل' : 'Ask',
+      NativeTabBarItem(
+        icon: 'sparkles',
+        selectedIcon: 'sparkles',
+        title: isRtl ? 'اسأل' : 'Ask',
       ),
     ];
     final displayItems = isRtl ? baseTabItems.reversed.toList() : baseTabItems;
-    final activeIndex = isRtl
-        ? (baseTabItems.length - 1 - _currentIndex)
-        : _currentIndex;
+    final activeIndex = isRtl ? 3 - _currentIndex : _currentIndex;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -93,55 +90,44 @@ class _HomeScreenState extends State<HomeScreen> {
             controller: _pageController,
             physics: const NeverScrollableScrollPhysics(),
             children: [
-              RepaintBoundary(child: HomeTab(onNavigateToTab: _navigateToTab)),
+              RepaintBoundary(
+                child: HomeTab(
+                  onNavigateToTab: _navigateToTab,
+                  onOpenMonthlyBudgetSetup: _openMonthlyBudgetSetup,
+                ),
+              ),
               const RepaintBoundary(child: AnalyticsScreen()),
-              const RepaintBoundary(child: BudgetsTab()),
+              RepaintBoundary(
+                child: BudgetsTab(
+                  openMonthlyBudgetTrigger: _openMonthlyBudgetTrigger,
+                ),
+              ),
               const RepaintBoundary(child: AskTab()),
             ],
           ),
           if (isIOS)
-            Positioned(
-              left: 2,
-              right: 2,
-              bottom: 0,
-              child: RepaintBoundary(
-                child: ValueListenableBuilder<bool>(
-                  valueListenable: NavigationService.isModalOpenNotifier,
-                  builder: (context, isModalOpen, child) {
-                    return AnimatedSlide(
-                      offset: isModalOpen ? const Offset(0, 1.2) : Offset.zero,
-                      duration: const Duration(milliseconds: 250),
-                      curve: isModalOpen
-                          ? Curves.easeInCubic
-                          : Curves.easeOutCubic,
-                      child: AnimatedOpacity(
-                        opacity: isModalOpen ? 0.0 : 1.0,
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeInOut,
-                        child: IgnorePointer(
-                          ignoring: isModalOpen,
-                          child: child!,
-                        ),
-                      ),
-                    );
-                  },
-                  child: LiquidGlassBottomBar(
-                    key: ValueKey('tab_bar_${isRtl}_$isDarkMode'),
-                    height: 85,
-                    tint: isDarkMode
-                        ? Colors.white
-                        : Theme.of(context).primaryColor,
-                    style: LiquidGlassStyle.regular,
-                    items: displayItems,
-                    currentIndex: activeIndex,
-                    onTap: (index) {
-                      final targetIndex = isRtl
-                          ? (displayItems.length - 1 - index)
-                          : index;
-                      _navigateToTab(targetIndex);
-                    },
-                  ),
-                ),
+            ValueListenableBuilder<bool>(
+              valueListenable: NavigationService.isModalOpenNotifier,
+              builder: (context, isModalOpen, child) {
+                return AnimatedPositioned(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.fastOutSlowIn,
+                  left: 2,
+                  right: 2,
+                  bottom: isModalOpen ? -110.0 : 0.0,
+                  child: IgnorePointer(ignoring: isModalOpen, child: child!),
+                );
+              },
+              child: NativeIosTabBar(
+                key: ValueKey('tab_bar_${isRtl}_$isDarkMode'),
+                items: displayItems,
+                currentIndex: activeIndex,
+                isDark: isDarkMode,
+                tintColor: isDarkMode ? Colors.white : const Color(0xFF18181B),
+                onTap: (index) {
+                  final targetIndex = isRtl ? (3 - index) : index;
+                  _navigateToTab(targetIndex);
+                },
               ),
             ),
         ],
@@ -243,7 +229,7 @@ class _HomeScreenState extends State<HomeScreen> {
             NavigationDestination(
               icon: _askIcon(24),
               selectedIcon: _askIcon(26),
-              label: isAr ? 'اسأل' : 'Ask',
+              label: context.l10n.ask,
             ),
           ],
         ),

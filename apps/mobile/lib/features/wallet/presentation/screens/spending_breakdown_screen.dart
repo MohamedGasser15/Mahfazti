@@ -3,12 +3,14 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
+import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 import 'package:my_wallet/features/wallet/data/models/category_group_model.dart';
 import 'package:my_wallet/features/wallet/data/repositories/category_group_service.dart';
 import 'package:my_wallet/features/settings/presentation/screens/categories_management_screen.dart';
@@ -20,12 +22,14 @@ class CategoryTransactionItem {
   final String subtitle;
   final double amount;
   final DateTime date;
+  final WalletTransaction? transaction;
 
   const CategoryTransactionItem({
     required this.title,
     required this.subtitle,
     required this.amount,
     required this.date,
+    this.transaction,
   });
 }
 
@@ -506,9 +510,14 @@ class SpendingBreakdownSeed {
 //#region Main Screen
 class SpendingBreakdownScreen extends StatefulWidget {
   final String currency;
+  final ValueChanged<WalletTransaction>? onEditTransaction;
   static ScrollController? debugScrollController;
 
-  const SpendingBreakdownScreen({super.key, this.currency = 'EGP'});
+  const SpendingBreakdownScreen({
+    super.key,
+    this.currency = 'EGP',
+    this.onEditTransaction,
+  });
 
   /// Opens the Glass Modal Sheet on iOS matching the edit category logic
   /// (starts half-expanded, draggable to full screen).
@@ -517,6 +526,7 @@ class SpendingBreakdownScreen extends StatefulWidget {
     required SpendingCategoryItem category,
     required DateTime date,
     String currency = 'EGP',
+    ValueChanged<WalletTransaction>? onEditTransaction,
   }) {
     final sheetController = GlassModalSheetController();
     GlassModalSheet.present(
@@ -533,6 +543,7 @@ class SpendingBreakdownScreen extends StatefulWidget {
           currency: currency,
           date: date,
           isModal: true,
+          onEditTransaction: onEditTransaction,
         ),
       ),
     );
@@ -706,8 +717,8 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
       result.add(
         SpendingCategoryItem(
           id: 'group_ungrouped',
-          nameAr: isAr ? 'غير مصنفة' : 'Ungrouped',
-          nameEn: isAr ? 'غير مصنفة' : 'Ungrouped',
+          nameAr: context.l10n.ungrouped,
+          nameEn: context.l10n.ungrouped,
           emoji: '',
           icon: CupertinoIcons.square_stack_3d_down_dottedline,
           color: isDarkMode ? const Color(0xFF71717A) : const Color(0xFF94A3B8),
@@ -786,6 +797,7 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
               subtitle: '$dateStr$desc',
               amount: t.amount,
               date: t.transactionDate,
+              transaction: t,
             );
           }).toList();
         }
@@ -805,6 +817,7 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
             category: itemWithTx,
             currency: widget.currency,
             date: _selectedDate,
+            onEditTransaction: widget.onEditTransaction,
           ),
         ),
       );
@@ -815,6 +828,7 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
         category: itemWithTx,
         date: _selectedDate,
         currency: widget.currency,
+        onEditTransaction: widget.onEditTransaction,
       );
     }
   }
@@ -829,7 +843,7 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final isIOS = Platform.isIOS;
-    final monthFormat = DateFormat('MMMM yyyy', isAr ? 'ar' : 'en_US');
+    final monthFormat = DateFormat('MMMM yyyy', context.l10n.enUs);
     final monthStr = monthFormat.format(_selectedDate);
 
     // Warm Apple System Grouped Background in Light Mode (#F2F2F7), True Obsidian in Dark Mode
@@ -878,7 +892,7 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
                     ),
                   ),
                   title: Text(
-                    isAr ? 'توزيع المصروفات' : 'Spending Breakdown',
+                    context.l10n.spendingBreakdown,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 17,
@@ -914,7 +928,7 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
                     child: Padding(
                       padding: const EdgeInsets.only(top: 2, bottom: 8),
                       child: Text(
-                        isAr ? 'جميع الحسابات' : 'All accounts',
+                        context.l10n.allAccounts4,
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -1007,7 +1021,7 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
-                                    isAr ? 'إجمالي المصروف' : 'Total spent',
+                                    context.l10n.totalSpent,
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
@@ -1214,8 +1228,8 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
     required bool showByGroups,
     required ValueChanged<bool> onChanged,
   }) {
-    final categoriesLabel = isAr ? 'الفئات' : 'Categories';
-    final groupsLabel = isAr ? 'المجموعات' : 'Groups';
+    final categoriesLabel = context.l10n.categories;
+    final groupsLabel = context.l10n.groups;
     final isGlass = isIOS && PlatformInfo.isIOS26OrHigher();
 
     if (isGlass) {
@@ -1669,12 +1683,14 @@ class CategoryTransactionsScreen extends StatelessWidget {
   final SpendingCategoryItem category;
   final String currency;
   final DateTime date;
+  final ValueChanged<WalletTransaction>? onEditTransaction;
 
   const CategoryTransactionsScreen({
     super.key,
     required this.category,
     this.currency = 'EGP',
     required this.date,
+    this.onEditTransaction,
   });
 
   @override
@@ -1699,6 +1715,7 @@ class CategoryTransactionsScreen extends StatelessWidget {
           currency: currency,
           date: date,
           isModal: false,
+          onEditTransaction: onEditTransaction,
         ),
       ),
     );
@@ -1712,12 +1729,14 @@ class _CategoryTransactionsContent extends StatelessWidget {
   final String currency;
   final DateTime date;
   final bool isModal;
+  final ValueChanged<WalletTransaction>? onEditTransaction;
 
   const _CategoryTransactionsContent({
     required this.category,
     required this.currency,
     required this.date,
     required this.isModal,
+    this.onEditTransaction,
   });
 
   String _formatAmount(double amount) {
@@ -1730,7 +1749,7 @@ class _CategoryTransactionsContent extends StatelessWidget {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final isIOS = Platform.isIOS;
-    final monthFormat = DateFormat('MMMM yyyy', isAr ? 'ar' : 'en_US');
+    final monthFormat = DateFormat('MMMM yyyy', context.l10n.enUs);
     final monthStr = monthFormat.format(date);
 
     final textPrimary = isDarkMode ? Colors.white : const Color(0xFF111827);
@@ -1895,6 +1914,10 @@ class _CategoryTransactionsContent extends StatelessWidget {
                             : null,
                         onTap: () {
                           HapticFeedback.selectionClick();
+                          final transaction = tx.transaction;
+                          if (transaction != null) {
+                            onEditTransaction?.call(transaction);
+                          }
                         },
                         child: Padding(
                           padding: const EdgeInsets.symmetric(

@@ -239,25 +239,31 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                                   : const Color(0xFF09090B),
                             ),
                           ),
-                          CupertinoButton(
-                            padding: EdgeInsets.zero,
-                            onPressed: () => Navigator.pop(ctx),
-                            child: Container(
-                              width: 30,
-                              height: 30,
-                              decoration: BoxDecoration(
-                                color: isDarkMode
-                                    ? Colors.white.withValues(alpha: 0.12)
-                                    : Colors.black.withValues(alpha: 0.06),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                CupertinoIcons.xmark,
-                                size: 14,
-                                color: isDarkMode
-                                    ? Colors.white70
-                                    : Colors.black54,
-                              ),
+                          GlassButton(
+                            width: 44,
+                            height: 44,
+                            shape: const LiquidOval(),
+                            useOwnLayer: true,
+                            quality: GlassQuality.premium,
+                            settings: isDarkMode
+                                ? LiquidGlassSettings.ios27Dark.copyWith(
+                                    glassColor: const Color(0x18FFFFFF),
+                                    frostOpacity: 0.65,
+                                  )
+                                : LiquidGlassSettings.ios27Light.copyWith(
+                                    glassColor: const Color(0x80F8F8F8),
+                                    frostOpacity: 0.65,
+                                  ),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              Navigator.pop(ctx);
+                            },
+                            icon: Icon(
+                              CupertinoIcons.xmark,
+                              size: 22,
+                              color: isDarkMode
+                                  ? Colors.white
+                                  : const Color(0xFF18181B),
                             ),
                           ),
                         ],

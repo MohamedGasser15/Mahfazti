@@ -1,9 +1,11 @@
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/wallet/data/repositories/bank_repository.dart';
+import 'package:neo_cupertino/neo_cupertino.dart';
 
 /// Categories of supported financial institutions
 enum BankCategory { egyptian, fintech, international }
@@ -2066,8 +2068,14 @@ const List<EgyptianBank> kAllEgyptianBanks = [
 class BankPickerScreen extends StatefulWidget {
   final String? initialBank;
   final bool autoSync;
+  final bool isModal;
 
-  const BankPickerScreen({super.key, this.initialBank, this.autoSync = true});
+  const BankPickerScreen({
+    super.key,
+    this.initialBank,
+    this.autoSync = true,
+    this.isModal = false,
+  });
 
   /// Convenient helper to push this screen with native platform transitions.
   static Future<String?> open(
@@ -2167,7 +2175,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
       if (matching.isNotEmpty) {
         sectionItems.add(
           _BankSectionItem.header(
-            isAr ? 'نتائج البحث' : 'Search Results',
+            context.l10n.searchResults,
             matching.length,
           ),
         );
@@ -2181,26 +2189,26 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
       switch (_selectedCategory) {
         case 'popular':
           catBanks = _banks.where((b) => b.isPopular).toList();
-          title = isAr ? 'الأكثر استخداماً' : 'Most Popular';
+          title = context.l10n.mostPopular2;
           break;
         case 'egyptian':
           catBanks = _banks
               .where((b) => b.category == BankCategory.egyptian)
               .toList();
-          title = isAr ? 'البنوك المصرية' : 'Egyptian Banks';
+          title = context.l10n.egyptianBanks;
           break;
         case 'fintech':
           catBanks = _banks
               .where((b) => b.category == BankCategory.fintech)
               .toList();
-          title = isAr ? 'تطبيقات ومحافظ رقمية' : 'Fintech & Digital Wallets';
+          title = context.l10n.fintechDigitalWallets;
           break;
         case 'international':
         default:
           catBanks = _banks
               .where((b) => b.category == BankCategory.international)
               .toList();
-          title = isAr ? 'بنوك حول العالم' : 'Banks Around the World';
+          title = context.l10n.banksAroundTheWorld;
           break;
       }
       if (catBanks.isNotEmpty) {
@@ -2227,7 +2235,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
       if (popular.isNotEmpty) {
         sectionItems.add(
           _BankSectionItem.header(
-            isAr ? 'الأكثر استخداماً' : 'Most Popular',
+            context.l10n.mostPopular2,
             popular.length,
           ),
         );
@@ -2239,7 +2247,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
       if (egyptian.isNotEmpty) {
         sectionItems.add(
           _BankSectionItem.header(
-            isAr ? 'البنوك المحلية' : 'Local Egyptian Banks',
+            context.l10n.localEgyptianBanks,
             egyptian.length,
           ),
         );
@@ -2251,7 +2259,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
       if (fintech.isNotEmpty) {
         sectionItems.add(
           _BankSectionItem.header(
-            isAr ? 'تطبيقات ومحافظ رقمية' : 'Fintech & Digital Wallets',
+            context.l10n.fintechDigitalWallets,
             fintech.length,
           ),
         );
@@ -2263,7 +2271,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
       if (international.isNotEmpty) {
         sectionItems.add(
           _BankSectionItem.header(
-            isAr ? 'بنوك حول العالم' : 'Banks Around the World',
+            context.l10n.banksAroundTheWorld,
             international.length,
           ),
         );
@@ -2271,6 +2279,150 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
           sectionItems.add(_BankSectionItem.bank(b));
         }
       }
+    }
+
+    final bankBody = Column(
+      children: [
+        if (widget.isModal)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+            child: Row(
+              children: [
+                GlassButton.custom(
+                  width: 42,
+                  height: 42,
+                  shape: const LiquidOval(),
+                  useOwnLayer: true,
+                  quality: GlassQuality.premium,
+                  stretch: 0.35,
+                  interactionScale: 1.06,
+                  settings: isDarkMode
+                      ? const LiquidGlassSettings(
+                          thickness: 28,
+                          blur: 16,
+                          glassColor: Color(0x25FFFFFF),
+                        )
+                      : const LiquidGlassSettings(
+                          thickness: 28,
+                          blur: 16,
+                          glassColor: Color(0x45FFFFFF),
+                        ),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.of(context).pop();
+                  },
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 21,
+                    color: isDarkMode ? Colors.white : Colors.black87,
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    context.l10n.selectBankOrApp,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 17.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                      color: primaryTextColor,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 42),
+              ],
+            ),
+          )
+        else
+          const SizedBox(height: 4),
+
+        // Search Bar (identical to CurrencyPickerScreen)
+        _buildSearchBar(
+          isDarkMode,
+          isAr,
+          cardBg,
+          borderColor,
+          secondaryTextColor,
+        ),
+
+        const SizedBox(height: 10),
+
+        // Category Filter Chips
+        if (_searchQuery.isEmpty) ...[
+          _buildCategoryChips(
+            isDarkMode,
+            isAr,
+            primaryTextColor,
+            secondaryTextColor,
+          ),
+          const SizedBox(height: 8),
+        ],
+
+        // Unified Smooth Banks List
+        Expanded(
+          child: sectionItems.isEmpty
+              ? _buildEmptyState(
+                  isDarkMode,
+                  isAr,
+                  primaryTextColor,
+                  secondaryTextColor,
+                )
+              : ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
+                  ),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    2,
+                    16,
+                    safeAreaBottom > 0 ? safeAreaBottom + 40 : 50,
+                  ),
+                  itemCount: sectionItems.length,
+                  itemBuilder: (context, index) {
+                    final item = sectionItems[index];
+
+                    if (item.isHeader) {
+                      return _buildSectionHeader(
+                        item.headerTitle!,
+                        item.headerCount!,
+                        isDarkMode,
+                        primaryTextColor,
+                        secondaryTextColor,
+                      );
+                    }
+
+                    final bank = item.bank!;
+                    final isSelected = _isBankSelected(bank);
+
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _buildBankTile(
+                        bank: bank,
+                        isSelected: isSelected,
+                        isDarkMode: isDarkMode,
+                        isAr: isAr,
+                        cardBg: cardBg,
+                        borderColor: borderColor,
+                        primaryTextColor: primaryTextColor,
+                        secondaryTextColor: secondaryTextColor,
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+
+    if (widget.isModal) {
+      return Material(
+        color: Colors.transparent,
+        child: Directionality(
+          textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
+          child: bankBody,
+        ),
+      );
     }
 
     return Scaffold(
@@ -2285,7 +2437,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
         leading: const AppGlassBackButton(),
         centerTitle: true,
         title: Text(
-          isAr ? 'اختيار البنك أو التطبيق' : 'Select Bank or App',
+          context.l10n.selectBankOrApp,
           style: TextStyle(
             fontSize: 17.5,
             fontWeight: FontWeight.w700,
@@ -2296,88 +2448,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
       ),
       body: SafeArea(
         bottom: false,
-        child: Column(
-          children: [
-            const SizedBox(height: 4),
-
-            // Search Bar (identical to CurrencyPickerScreen)
-            _buildSearchBar(
-              isDarkMode,
-              isAr,
-              cardBg,
-              borderColor,
-              secondaryTextColor,
-            ),
-
-            const SizedBox(height: 10),
-
-            // Category Filter Chips
-            if (_searchQuery.isEmpty) ...[
-              _buildCategoryChips(
-                isDarkMode,
-                isAr,
-                primaryTextColor,
-                secondaryTextColor,
-              ),
-              const SizedBox(height: 8),
-            ],
-
-            // Unified Smooth Banks List
-            Expanded(
-              child: sectionItems.isEmpty
-                  ? _buildEmptyState(
-                      isDarkMode,
-                      isAr,
-                      primaryTextColor,
-                      secondaryTextColor,
-                    )
-                  : ListView.builder(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        2,
-                        16,
-                        safeAreaBottom > 0 ? safeAreaBottom + 40 : 50,
-                      ),
-                      itemCount: sectionItems.length,
-                      itemBuilder: (context, index) {
-                        final item = sectionItems[index];
-
-                        if (item.isHeader) {
-                          return _buildSectionHeader(
-                            item.headerTitle!,
-                            item.headerCount!,
-                            isDarkMode,
-                            primaryTextColor,
-                            secondaryTextColor,
-                          );
-                        }
-
-                        final bank = item.bank!;
-                        final isSelected = _isBankSelected(bank);
-
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: _buildBankTile(
-                            bank: bank,
-                            isSelected: isSelected,
-                            isDarkMode: isDarkMode,
-                            isAr: isAr,
-                            cardBg: cardBg,
-                            borderColor: borderColor,
-                            primaryTextColor: primaryTextColor,
-                            secondaryTextColor: secondaryTextColor,
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
+        child: bankBody,
       ),
     );
   }
@@ -2402,25 +2473,25 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
     Color secondaryTextColor,
   ) {
     final categories = [
-      {'id': 'all', 'label': isAr ? 'الكل' : 'All', 'icon': Icons.apps_rounded},
+      {'id': 'all', 'label': context.l10n.all, 'icon': Icons.apps_rounded},
       {
         'id': 'popular',
-        'label': isAr ? 'الأكثر طلباً' : 'Popular',
+        'label': context.l10n.popular2,
         'icon': Icons.star_rounded,
       },
       {
         'id': 'egyptian',
-        'label': isAr ? 'بنوك مصر' : 'Local Banks',
+        'label': context.l10n.localBanks,
         'icon': Icons.account_balance_rounded,
       },
       {
         'id': 'fintech',
-        'label': isAr ? 'محافظ وتطبيقات' : 'Fintech',
+        'label': context.l10n.fintech,
         'icon': Icons.account_balance_wallet_rounded,
       },
       {
         'id': 'international',
-        'label': isAr ? 'بنوك العالم' : 'World Banks',
+        'label': context.l10n.worldBanks,
         'icon': Icons.public_rounded,
       },
     ];
@@ -2605,9 +2676,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
               minWidth: 36,
               minHeight: 40,
             ),
-            hintText: isAr
-                ? 'ابحث باسم البنك أو التطبيق...'
-                : 'Search by bank or app name...',
+            hintText: context.l10n.searchByBankOrAppName,
             hintStyle: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w400,
@@ -2791,9 +2860,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
             ),
             const SizedBox(height: 14),
             Text(
-              isAr
-                  ? 'لا توجد نتائج لـ "$_searchQuery"'
-                  : 'No results for "$_searchQuery"',
+              context.l10n.noResultsForQuery(_searchQuery),
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
@@ -2803,9 +2870,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              isAr
-                  ? 'جرب البحث باسم البنك أو التطبيق بالعربي أو بالإنجليزي'
-                  : 'Try searching with bank or app name in Arabic or English',
+              context.l10n.trySearchingWithBankOrApp,
               style: TextStyle(fontSize: 13, color: secondaryTextColor),
               textAlign: TextAlign.center,
             ),
@@ -2816,7 +2881,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
                 setState(() => _searchQuery = '');
               },
               child: Text(
-                isAr ? 'مسح البحث' : 'Clear search',
+                context.l10n.clearSearch,
                 style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,

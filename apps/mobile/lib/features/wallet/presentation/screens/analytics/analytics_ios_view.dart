@@ -161,7 +161,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
               const SizedBox(width: 8),
             ],
             Text(
-              isAr ? 'الثروة' : 'Wealth',
+              context.l10n.analytics,
               style: TextStyle(
                 fontSize: 32,
                 fontWeight: FontWeight.w900,
@@ -216,9 +216,9 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
           }
         },
         segments: [
-          GlassSegment(label: isAr ? 'صافي الثروة' : 'Net worth'),
-          GlassSegment(label: isAr ? 'الأصول' : 'Assets'),
-          GlassSegment(label: isAr ? 'الديون' : 'Debt'),
+          GlassSegment(label: context.l10n.netWorth),
+          GlassSegment(label: context.l10n.assets),
+          GlassSegment(label: context.l10n.debt),
         ],
         height: 42,
         useOwnLayer: true,
@@ -336,15 +336,22 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                   ? _controller.totalAssets
                   : _controller.netWorth));
 
-    final subtitleText = isScrubbing
-        ? (isAr ? 'نقطة بيانية محددة من السجل' : 'Historical chart point')
+    final baseSubtitleText = isScrubbing
+        ? (context.l10n.historicalChartPoint)
         : (_controller.wealthTab == WealthTab.netWorth
-              ? (isAr ? 'إجمالي صافي الثروة' : 'Total Net Worth')
+              ? (context.l10n.totalNetWorth)
               : (_controller.wealthTab == WealthTab.assets
-                    ? (isAr ? 'إجمالي الأصول المملوكة' : 'Total owned assets')
-                    : (isAr
-                          ? 'إجمالي الالتزامات والديون'
-                          : 'Total outstanding debt')));
+                    ? (context.l10n.totalOwnedAssets)
+                    : (context.l10n.totalOutstandingDebt)));
+    final statusSuffixes = <String>[
+      if (!isScrubbing && _controller.isWealthFromCache)
+        (isAr ? 'محفوظ محليًا' : 'Cached'),
+      if (!isScrubbing && _controller.hasUnconvertedCurrencies)
+        (isAr ? 'جزئي' : 'Partial'),
+    ];
+    final subtitleText = statusSuffixes.isNotEmpty
+        ? '$baseSubtitleText (${statusSuffixes.join(' · ')})'
+        : baseSubtitleText;
 
     final double deltaVal;
     final double deltaPct;
@@ -369,10 +376,10 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
     final deltaColor = _textPrimary;
     final deltaSign = isPositive && !isZeroDelta ? '+' : '';
     final deltaFormatted =
-        '$deltaSign${_controller.formatAmount(deltaVal, isAr: isAr, decimals: false)} (${deltaPct.abs().toStringAsFixed(1)}%)';
+        '$deltaSign${_controller.formatWealthAmount(deltaVal, isAr: isAr, decimals: false)} (${deltaPct.abs().toStringAsFixed(1)}%)';
     final periodOrDateLabel = isScrubbing
         ? _controller.formatPointDate(_scrubbedIndex!, isAr: isAr)
-        : (isAr ? 'هذا الشهر' : 'this month');
+        : (context.l10n.thisMonth2);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -382,7 +389,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
           fit: BoxFit.scaleDown,
           alignment: AlignmentDirectional.centerStart,
           child: Text(
-            _controller.formatAmount(
+            _controller.formatWealthAmount(
               currentAmount,
               isAr: isAr,
               decimals: false,
@@ -428,7 +435,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      isAr ? 'خالي من الديون' : 'Debt-free',
+                      context.l10n.debtFree,
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -498,6 +505,79 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
           ),
           child: Text(subtitleText),
         ),
+        if (_controller.isWealthFromCache) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: _isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.black.withValues(alpha: 0.05),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: _border, width: 0.8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  CupertinoIcons.wifi_slash,
+                  size: 13,
+                  color: _textSecondary,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    isAr
+                        ? 'عرض من الكاش المحلي — قد لا يعكس أحدث تحديثات الخادم'
+                        : 'Showing cached data — offline fallback',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (_controller.hasUnconvertedCurrencies) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF59E0B).withValues(alpha: _isDark ? 0.16 : 0.12),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                width: 0.8,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  CupertinoIcons.exclamationmark_triangle_fill,
+                  size: 13,
+                  color: Color(0xFFF59E0B),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    isAr
+                        ? 'إجمالي جزئي — تعذّر تحويل: ${_controller.unconvertedCurrencies.join(', ')}'
+                        : 'Partial total — rate unavailable for: ${_controller.unconvertedCurrencies.join(', ')}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -519,14 +599,16 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
           height: 200.0,
           minY: 0.0,
           maxY: _controller.currentWealthBase,
-          onScrubContinuous: (fraction, value) {
-            if (_scrubbedValue != value) {
-              setState(() {
-                _scrubbedValue = value;
-                _scrubbedIndex = (fraction * (points.length - 1)).round();
-              });
-            }
-          },
+          onScrubContinuous: points.length > 1
+              ? (fraction, value) {
+                  if (_scrubbedValue != value) {
+                    setState(() {
+                      _scrubbedValue = value;
+                      _scrubbedIndex = (fraction * (points.length - 1)).round();
+                    });
+                  }
+                }
+              : null,
           onScrubEnd: () {
             if (_scrubbedIndex != null || _scrubbedValue != null) {
               setState(() {
@@ -556,7 +638,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
               duration: const Duration(milliseconds: 160),
               opacity: isScrubbing ? 0.35 : 1.0,
               child: Text(
-                isAr ? 'اليوم' : 'Today',
+                context.l10n.today,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -712,10 +794,10 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
     final isRunwayModerate = runway >= 1.0;
 
     final statusText = isRunwaySafe
-        ? (isAr ? 'أمان ممتاز' : 'Safe')
+        ? (context.l10n.safe)
         : (isRunwayModerate
-              ? (isAr ? 'مقبول' : 'Fair')
-              : (isAr ? 'يحتاج دعم' : 'Low'));
+              ? (context.l10n.fair)
+              : (context.l10n.low));
 
     final totalAssets = _controller.totalAssets > 0
         ? _controller.totalAssets
@@ -772,7 +854,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isAr ? 'مؤشر الأمان المالي' : 'Financial Runway',
+                      context.l10n.financialRunway,
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,
@@ -836,7 +918,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                isAr ? 'توزيع الأصول' : 'Asset Allocation',
+                context.l10n.assetAllocation,
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
@@ -896,25 +978,25 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
             children: [
               _buildAllocationPill(
                 color: cashColor,
-                label: isAr ? 'سيولة وبنوك' : 'Cash & Bank',
+                label: context.l10n.cashBank,
                 pct: cashPct > 0 ? cashPct : 100,
               ),
               if (goldPct > 0)
                 _buildAllocationPill(
                   color: goldColor,
-                  label: isAr ? 'ذهب ومعادن' : 'Gold & Metals',
+                  label: context.l10n.goldMetals,
                   pct: goldPct,
                 ),
               if (certPct > 0)
                 _buildAllocationPill(
                   color: certColor,
-                  label: isAr ? 'شهادات وودائع' : 'CDs & Yield',
+                  label: context.l10n.cdsYield,
                   pct: certPct,
                 ),
               if (propPct > 0)
                 _buildAllocationPill(
                   color: propColor,
-                  label: isAr ? 'أصول واستثمار' : 'Properties',
+                  label: context.l10n.properties,
                   pct: propPct,
                 ),
             ],
@@ -990,12 +1072,8 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                   children: [
                     Text(
                       certTotal > 0
-                          ? (isAr
-                                ? 'الدخل السلبي المتوقع'
-                                : 'Estimated Passive Income')
-                          : (isAr
-                                ? 'تنمية أصولك الاستثمارية'
-                                : 'Grow Your Asset Yield'),
+                          ? (context.l10n.estimatedPassiveIncome)
+                          : (context.l10n.growYourAssetYield),
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,
@@ -1005,12 +1083,8 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                     const SizedBox(height: 2),
                     Text(
                       certTotal > 0
-                          ? (isAr
-                                ? 'عوائد شهرية تقديرية من شهاداتك وودائعك البنكية'
-                                : 'Estimated monthly cash payout from bank certificates')
-                          : (isAr
-                                ? 'أضف شهادة بنكية أو صندوق استثماري لحساب عوائدك التلقائية'
-                                : 'Add CDs, funds, or gold to track effortless monthly yield'),
+                          ? (context.l10n.estimatedMonthlyCashPayoutFromBank)
+                          : (context.l10n.addCdsFundsOrGoldTo),
                       style: TextStyle(fontSize: 11.5, color: _textSecondary),
                     ),
                   ],
@@ -1018,7 +1092,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
               ),
               if (certTotal > 0)
                 Text(
-                  '+${_controller.formatAmount(_controller.estimatedMonthlyYield, isAr: isAr, decimals: false)}/${isAr ? "ش" : "mo"}',
+                  '+${_controller.formatWealthAmount(_controller.estimatedMonthlyYield, isAr: isAr, decimals: false)}/${context.l10n.mo}',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
@@ -1040,13 +1114,11 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  isAr
-                      ? 'ملاذ التحوط من التضخم (ذهب): '
-                      : 'Inflation hedge (Gold): ',
+                  context.l10n.inflationHedgeGold,
                   style: TextStyle(fontSize: 11.5, color: _textSecondary),
                 ),
                 Text(
-                  _controller.formatAmount(
+                  _controller.formatWealthAmount(
                     goldTotal,
                     isAr: isAr,
                     decimals: false,
@@ -1101,7 +1173,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isAr ? 'مؤشر عبء المديونية (DTI)' : 'Debt-to-Asset Health',
+                  context.l10n.debtToAssetHealth,
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w800,
@@ -1111,9 +1183,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                 const SizedBox(height: 2),
                 Text(
                   isZero
-                      ? (isAr
-                            ? 'أنت حر مالياً 100% وبدون أي التزامات مسجلة'
-                            : 'Zero outstanding liabilities — 100% debt-free')
+                      ? (context.l10n.zeroOutstandingLiabilities100DebtFree)
                       : (isAr
                             ? 'الديون تمثل ${debtRatio.toStringAsFixed(1)}% من ثروتك (الأمان تحت 30%)'
                             : 'Debt represents ${debtRatio.toStringAsFixed(1)}% of assets (Keep under 30%)'),
@@ -1205,9 +1275,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    isAr
-                        ? 'لا توجد أصول مضافة بعد'
-                        : 'Nothing you own is here yet',
+                    context.l10n.nothingYouOwnIsHereYet,
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
@@ -1219,9 +1287,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
             ),
             const SizedBox(height: 12),
             Text(
-              isAr
-                  ? 'شقة، سيارة، صندوق استثماري، ذهب أو شهادة بنكية. أضفها مرة واحدة لتُحسب ضمن صافي ثروتك، بجانب حساباتك البنكية.'
-                  : 'An apartment, a car, a fund, gold or a certificate. Add it once and it counts toward your net worth, with your bank accounts.',
+              context.l10n.anApartmentACarAFund,
               style: TextStyle(
                 fontSize: 13,
                 height: 1.45,
@@ -1254,7 +1320,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                   ),
                 ),
                 child: Text(
-                  isAr ? 'أضف ما تملكه' : 'Add something you own',
+                  context.l10n.addSomethingYouOwn,
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -1293,7 +1359,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
               children: [
                 Expanded(
                   child: Text(
-                    isAr ? 'الأصول المندرجة' : 'Included Assets',
+                    context.l10n.includedAssets,
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
@@ -1322,7 +1388,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                     _controller.refresh();
                   },
                   child: Text(
-                    isAr ? '+ إضافة' : '+ Add',
+                    context.l10n.add2,
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
@@ -1382,7 +1448,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      _controller.formatAmount(
+                      _controller.formatWealthAmount(
                         item.balance,
                         isAr: isAr,
                         decimals: false,
@@ -1431,9 +1497,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    isAr
-                        ? 'لا توجد ديون أو التزامات مسجلة'
-                        : 'No debt or liabilities recorded',
+                    context.l10n.noDebtOrLiabilitiesRecorded,
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w800,
@@ -1442,9 +1506,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    isAr
-                        ? 'أنت حر من الالتزامات المالية والديون حالياً.'
-                        : 'You are currently debt-free.',
+                    context.l10n.youAreCurrentlyDebtFree,
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12.5, color: _textSecondary),
                   ),
@@ -1475,9 +1537,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                         ),
                       ),
                       child: Text(
-                        isAr
-                            ? 'تسجيل كارت مشتريات أو التزام'
-                            : 'Add credit card or liability',
+                        context.l10n.addCreditCardOrLiability,
                         style: const TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w700,
@@ -1494,7 +1554,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                     children: [
                       Expanded(
                         child: Text(
-                          isAr ? 'الديون والالتزامات' : 'Debt & Liabilities',
+                          context.l10n.debtLiabilities,
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
@@ -1522,7 +1582,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                           _controller.refresh();
                         },
                         child: Text(
-                          isAr ? '+ إضافة' : '+ Add',
+                          context.l10n.add2,
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -1565,7 +1625,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                             ),
                           ),
                           Text(
-                            _controller.formatAmount(
+                            _controller.formatWealthAmount(
                               d.balance,
                               isAr: isAr,
                               decimals: false,

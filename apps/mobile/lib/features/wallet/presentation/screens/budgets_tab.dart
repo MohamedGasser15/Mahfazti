@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
@@ -22,7 +23,9 @@ import 'package:my_wallet/features/wallet/presentation/utils/category_icon_helpe
 import 'package:my_wallet/features/settings/presentation/screens/categories_management_screen.dart';
 
 class BudgetsTab extends StatefulWidget {
-  const BudgetsTab({super.key});
+  final ValueListenable<int>? openMonthlyBudgetTrigger;
+
+  const BudgetsTab({super.key, this.openMonthlyBudgetTrigger});
 
   @override
   State<BudgetsTab> createState() => _BudgetsTabState();
@@ -47,6 +50,7 @@ class _BudgetsTabState extends State<BudgetsTab>
   void initState() {
     super.initState();
     SharedPrefs.currencyNotifier.addListener(_onCurrencyPreferenceChanged);
+    widget.openMonthlyBudgetTrigger?.addListener(_onOpenMonthlyBudgetTriggered);
     _loadInitialData();
     _syncSubscription = WalletDataSyncService.onDataChanged.listen((_) {
       if (mounted) {
@@ -62,7 +66,32 @@ class _BudgetsTabState extends State<BudgetsTab>
   }
 
   @override
+  void didUpdateWidget(covariant BudgetsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.openMonthlyBudgetTrigger != widget.openMonthlyBudgetTrigger) {
+      oldWidget.openMonthlyBudgetTrigger?.removeListener(
+        _onOpenMonthlyBudgetTriggered,
+      );
+      widget.openMonthlyBudgetTrigger?.addListener(
+        _onOpenMonthlyBudgetTriggered,
+      );
+    }
+  }
+
+  void _onOpenMonthlyBudgetTriggered() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+      _showSetMonthlyBudgetDialog(isDarkMode);
+    });
+  }
+
+  @override
   void dispose() {
+    widget.openMonthlyBudgetTrigger?.removeListener(
+      _onOpenMonthlyBudgetTriggered,
+    );
     SharedPrefs.currencyNotifier.removeListener(_onCurrencyPreferenceChanged);
     _syncSubscription?.cancel();
     _groupsSubscription?.cancel();
@@ -217,25 +246,31 @@ class _BudgetsTabState extends State<BudgetsTab>
                                 : const Color(0xFF09090B),
                           ),
                         ),
-                        CupertinoButton(
-                          padding: EdgeInsets.zero,
-                          onPressed: () => Navigator.pop(ctx),
-                          child: Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
-                              color: isDarkMode
-                                  ? Colors.white.withValues(alpha: 0.12)
-                                  : Colors.black.withValues(alpha: 0.06),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              CupertinoIcons.xmark,
-                              size: 14,
-                              color: isDarkMode
-                                  ? Colors.white70
-                                  : Colors.black54,
-                            ),
+                        GlassButton(
+                          width: 44,
+                          height: 44,
+                          shape: const LiquidOval(),
+                          useOwnLayer: true,
+                          quality: GlassQuality.premium,
+                          settings: isDarkMode
+                              ? LiquidGlassSettings.ios27Dark.copyWith(
+                                  glassColor: const Color(0x18FFFFFF),
+                                  frostOpacity: 0.65,
+                                )
+                              : LiquidGlassSettings.ios27Light.copyWith(
+                                  glassColor: const Color(0x80F8F8F8),
+                                  frostOpacity: 0.65,
+                                ),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            Navigator.pop(ctx);
+                          },
+                          icon: Icon(
+                            CupertinoIcons.xmark,
+                            size: 22,
+                            color: isDarkMode
+                                ? Colors.white
+                                : const Color(0xFF18181B),
                           ),
                         ),
                       ],
@@ -338,6 +373,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                           await WalletCacheService.saveBudget(
                             _budgetData!.toJson(),
                           );
+                          WalletDataSyncService.notifyDataChanged();
 
                           if (mounted) {
                             MessageService.showSuccess(
@@ -389,6 +425,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                               await WalletCacheService.saveBudget(
                                 _budgetData!.toJson(),
                               );
+                              WalletDataSyncService.notifyDataChanged();
                             }
                             if (mounted) {
                               MessageService.showSuccess(
@@ -581,6 +618,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                     });
                     await _repository.updateMonthlyBudget(amount);
                     await WalletCacheService.saveBudget(_budgetData!.toJson());
+                    WalletDataSyncService.notifyDataChanged();
 
                     if (mounted) {
                       MessageService.showSuccess(
@@ -632,6 +670,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         await WalletCacheService.saveBudget(
                           _budgetData!.toJson(),
                         );
+                        WalletDataSyncService.notifyDataChanged();
                       }
                       if (mounted) {
                         MessageService.showSuccess(
@@ -709,25 +748,31 @@ class _BudgetsTabState extends State<BudgetsTab>
                                 : const Color(0xFF09090B),
                           ),
                         ),
-                        CupertinoButton(
-                          padding: EdgeInsets.zero,
-                          onPressed: () => Navigator.pop(ctx),
-                          child: Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
-                              color: isDarkMode
-                                  ? Colors.white.withValues(alpha: 0.12)
-                                  : Colors.black.withValues(alpha: 0.06),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              CupertinoIcons.xmark,
-                              size: 14,
-                              color: isDarkMode
-                                  ? Colors.white70
-                                  : Colors.black54,
-                            ),
+                        GlassButton(
+                          width: 44,
+                          height: 44,
+                          shape: const LiquidOval(),
+                          useOwnLayer: true,
+                          quality: GlassQuality.premium,
+                          settings: isDarkMode
+                              ? LiquidGlassSettings.ios27Dark.copyWith(
+                                  glassColor: const Color(0x18FFFFFF),
+                                  frostOpacity: 0.65,
+                                )
+                              : LiquidGlassSettings.ios27Light.copyWith(
+                                  glassColor: const Color(0x80F8F8F8),
+                                  frostOpacity: 0.65,
+                                ),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            Navigator.pop(ctx);
+                          },
+                          icon: Icon(
+                            CupertinoIcons.xmark,
+                            size: 22,
+                            color: isDarkMode
+                                ? Colors.white
+                                : const Color(0xFF18181B),
                           ),
                         ),
                       ],
@@ -1174,7 +1219,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                   ),
                 ),
                 title: Text(
-                  isAr ? 'مجموعة جديدة' : 'New Group',
+                  context.l10n.newGroup,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -1182,9 +1227,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                   ),
                 ),
                 subtitle: Text(
-                  isAr
-                      ? 'إنشاء مجموعة لتنظيم ومتابعة فئات متعددة معاً'
-                      : 'Create a group to organize multiple categories together',
+                  context.l10n.createAGroupToOrganizeMultiple,
                   style: TextStyle(
                     fontSize: 12,
                     color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
@@ -1285,9 +1328,7 @@ class _BudgetsTabState extends State<BudgetsTab>
         if (mounted) {
           MessageService.showSuccess(
             context: context,
-            message: isAr
-                ? 'تم إنشاء المجموعة بنجاح'
-                : 'Group created successfully',
+            message: context.l10n.groupCreatedSuccessfully,
           );
         }
       },
@@ -1326,9 +1367,7 @@ class _BudgetsTabState extends State<BudgetsTab>
         if (mounted) {
           MessageService.showSuccess(
             context: context,
-            message: isAr
-                ? 'تم تعديل المجموعة بنجاح'
-                : 'Group updated successfully',
+            message: context.l10n.groupUpdatedSuccessfully,
           );
         }
       },
@@ -1345,7 +1384,7 @@ class _BudgetsTabState extends State<BudgetsTab>
       showCupertinoDialog(
         context: context,
         builder: (ctx) => CupertinoAlertDialog(
-          title: Text(isAr ? 'حذف المجموعة' : 'Delete Group'),
+          title: Text(context.l10n.deleteGroup),
           content: Text(
             isAr
                 ? 'هل أنت متأكد من حذف "${group.name}"؟ لن يتم حذف الفئات بل ستصبح غير مصنفة.'
@@ -1370,16 +1409,16 @@ class _BudgetsTabState extends State<BudgetsTab>
                 if (mounted) {
                   MessageService.showSuccess(
                     context: context,
-                    message: isAr ? 'تم حذف المجموعة' : 'Group deleted',
+                    message: context.l10n.groupDeleted,
                   );
                 }
               },
-              child: Text(isAr ? 'حذف' : 'Delete'),
+              child: Text(context.l10n.delete),
             ),
             CupertinoDialogAction(
               isDefaultAction: true,
               onPressed: () => Navigator.pop(ctx),
-              child: Text(isAr ? 'إلغاء' : 'Cancel'),
+              child: Text(context.l10n.cancel),
             ),
           ],
         ),
@@ -1392,7 +1431,7 @@ class _BudgetsTabState extends State<BudgetsTab>
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
           ),
-          title: Text(isAr ? 'حذف المجموعة' : 'Delete Group'),
+          title: Text(context.l10n.deleteGroup),
           content: Text(
             isAr
                 ? 'هل أنت متأكد من حذف "${group.name}"؟ لن يتم حذف الفئات بل ستصبح غير مصنفة.'
@@ -1401,7 +1440,7 @@ class _BudgetsTabState extends State<BudgetsTab>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: Text(isAr ? 'إلغاء' : 'Cancel'),
+              child: Text(context.l10n.cancel),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -1424,11 +1463,11 @@ class _BudgetsTabState extends State<BudgetsTab>
                 if (mounted) {
                   MessageService.showSuccess(
                     context: context,
-                    message: isAr ? 'تم حذف المجموعة' : 'Group deleted',
+                    message: context.l10n.groupDeleted,
                   );
                 }
               },
-              child: Text(isAr ? 'حذف' : 'Delete'),
+              child: Text(context.l10n.delete),
             ),
           ],
         ),
@@ -1461,7 +1500,7 @@ class _BudgetsTabState extends State<BudgetsTab>
               const SizedBox(height: 16),
               ListTile(
                 leading: const Icon(Icons.edit_outlined),
-                title: Text(isAr ? 'تعديل المجموعة' : 'Edit Group'),
+                title: Text(context.l10n.editGroup),
                 onTap: () {
                   Navigator.pop(ctx);
                   _showEditGroupDialog(group, isDarkMode);
@@ -1473,7 +1512,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                   color: Colors.redAccent,
                 ),
                 title: Text(
-                  isAr ? 'حذف المجموعة' : 'Delete Group',
+                  context.l10n.deleteGroup,
                   style: const TextStyle(color: Colors.redAccent),
                 ),
                 onTap: () {
@@ -1530,25 +1569,31 @@ class _BudgetsTabState extends State<BudgetsTab>
                                 : const Color(0xFF09090B),
                           ),
                         ),
-                        CupertinoButton(
-                          padding: EdgeInsets.zero,
-                          onPressed: () => Navigator.pop(ctx),
-                          child: Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
-                              color: isDarkMode
-                                  ? Colors.white.withValues(alpha: 0.12)
-                                  : Colors.black.withValues(alpha: 0.06),
-                              shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              CupertinoIcons.xmark,
-                              size: 14,
-                              color: isDarkMode
-                                  ? Colors.white70
-                                  : Colors.black54,
-                            ),
+                        GlassButton(
+                          width: 44,
+                          height: 44,
+                          shape: const LiquidOval(),
+                          useOwnLayer: true,
+                          quality: GlassQuality.premium,
+                          settings: isDarkMode
+                              ? LiquidGlassSettings.ios27Dark.copyWith(
+                                  glassColor: const Color(0x18FFFFFF),
+                                  frostOpacity: 0.65,
+                                )
+                              : LiquidGlassSettings.ios27Light.copyWith(
+                                  glassColor: const Color(0x80F8F8F8),
+                                  frostOpacity: 0.65,
+                                ),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            Navigator.pop(ctx);
+                          },
+                          icon: Icon(
+                            CupertinoIcons.xmark,
+                            size: 22,
+                            color: isDarkMode
+                                ? Colors.white
+                                : const Color(0xFF18181B),
                           ),
                         ),
                       ],
@@ -2055,7 +2100,7 @@ class _BudgetsTabState extends State<BudgetsTab>
             onPressed: () {},
           ),
           NeoDialogAction(
-            title: isAr ? 'حذف' : 'Delete',
+            title: context.l10n.delete,
             role: NeoDialogActionRole.destructive,
             onPressed: () async {
               HapticFeedback.mediumImpact();
@@ -2508,7 +2553,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                           ),
                           IosContextMenuAction(
                             id: 'new_group',
-                            title: isAr ? 'مجموعة جديدة' : 'New Group',
+                            title: context.l10n.newGroup,
                             iconSystemName: 'folder.badge.plus',
                           ),
                           IosContextMenuAction(
@@ -3122,9 +3167,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                   children: [
                     Text(
                       _groups.isNotEmpty
-                          ? (isAr
-                                ? 'المجموعات والتصنيفات'
-                                : 'Groups & Categories')
+                          ? (context.l10n.groupsCategories)
                           : context.l10n.categoryBudgets,
                       style: TextStyle(
                         fontSize: 15,
@@ -3382,7 +3425,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         Row(
                           children: [
                             Text(
-                              '${groupCats.length} ${isAr ? 'فئات' : 'categories'}',
+                              '${groupCats.length} ${context.l10n.categories2}',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
@@ -3475,12 +3518,12 @@ class _BudgetsTabState extends State<BudgetsTab>
                               actions: [
                                 IosContextMenuAction(
                                   id: 'edit_group',
-                                  title: isAr ? 'تعديل المجموعة' : 'Edit Group',
+                                  title: context.l10n.editGroup,
                                   iconSystemName: 'pencil',
                                 ),
                                 IosContextMenuAction(
                                   id: 'delete_group',
-                                  title: isAr ? 'حذف المجموعة' : 'Delete Group',
+                                  title: context.l10n.deleteGroup,
                                   iconSystemName: 'trash',
                                   destructive: true,
                                 ),
@@ -3576,9 +3619,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                     padding: const EdgeInsets.symmetric(vertical: 20),
                     child: Center(
                       child: Text(
-                        isAr
-                            ? 'لا توجد فئات في هذه المجموعة بعد'
-                            : 'No categories in this group yet',
+                        context.l10n.noCategoriesInThisGroupYet,
                         style: TextStyle(
                           fontSize: 12.5,
                           color: isDarkMode
@@ -3691,7 +3732,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isAr ? 'فئات غير مصنفة' : 'Ungrouped',
+                          context.l10n.ungrouped2,
                           style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w800,
@@ -3707,7 +3748,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         Row(
                           children: [
                             Text(
-                              '${ungroupedCats.length} ${isAr ? 'فئات' : 'categories'}',
+                              '${ungroupedCats.length} ${context.l10n.categories2}',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,

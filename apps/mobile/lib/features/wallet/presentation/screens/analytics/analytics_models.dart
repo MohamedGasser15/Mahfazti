@@ -51,6 +51,8 @@ class WealthItem {
   final String? nameEn;
   final String type;
   final double balance;
+  final double? originalBalance;
+  final String? originalCurrency;
   final IconData icon;
   final Color color;
   final String? subtitle;
@@ -62,6 +64,8 @@ class WealthItem {
     this.nameEn,
     required this.type,
     required this.balance,
+    this.originalBalance,
+    this.originalCurrency,
     required this.icon,
     required this.color,
     this.subtitle,

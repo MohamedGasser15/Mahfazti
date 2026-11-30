@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:neo_cupertino/neo_cupertino.dart';
@@ -11,6 +12,8 @@ import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/core/widgets/app_icon_picker_modal.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
+import 'package:my_wallet/features/wallet/data/models/metal_models.dart';
+import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/bank_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/bank_picker_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/currency_picker_screen.dart';
@@ -282,11 +285,13 @@ const List<String> kSupportedCurrenciesList = [
 class AddAccountScreen extends StatefulWidget {
   final String currencyCode;
   final bool thingsYouOwnFirst;
+  final Future<double?> Function(String from, String to)? fetchExchangeRate;
 
   const AddAccountScreen({
     super.key,
     this.currencyCode = 'EGP',
     this.thingsYouOwnFirst = false,
+    this.fetchExchangeRate,
   });
 
   @override
@@ -556,7 +561,14 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
   final FocusNode _metalPurchasePriceFocusNode = FocusNode();
   String _selectedMetalKarat = '21';
   DateTime? _metalPurchaseDate;
+  final GlobalKey _metalPurchaseDateButtonKey = GlobalKey();
   bool _autoUpdateMetalPrice = true;
+  MetalQuotesModel? _metalQuotes;
+  final ValueNotifier<int> _metalQuoteRevision = ValueNotifier<int>(0);
+  bool _isLoadingMetalQuotes = false;
+  bool _metalPurchasePriceWasEdited = false;
+  String? _initialFinancialAccountId;
+  List<AccountItem> _availableFinancialAccounts = [];
 
   // Property & Investment wizard state
   PropertyCategory? _selectedPropertyCategory;
@@ -564,8 +576,26 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
   final TextEditingController _investedAmountController =
       TextEditingController();
   final FocusNode _investedAmountFocusNode = FocusNode();
+  final TextEditingController _assetPurchasePriceController =
+      TextEditingController();
+  final FocusNode _assetPurchasePriceFocusNode = FocusNode();
+  double? _assetFxRate = 1.0;
+  bool _isLoadingAssetFx = false;
+  bool _assetFxFailed = false;
+  int _assetFxRequestId = 0;
   final TextEditingController _fundYieldController = TextEditingController();
   final FocusNode _fundYieldFocusNode = FocusNode();
+  String? _fundYieldError;
+
+  static double? _parseValidFundYieldRate(String raw) {
+    final cleaned = raw.trim().replaceAll(',', '').replaceAll('%', '');
+    if (cleaned.isEmpty) return null;
+    final parsed = double.tryParse(cleaned);
+    if (parsed == null || !parsed.isFinite || parsed < 0 || parsed > 100) {
+      return null;
+    }
+    return parsed;
+  }
   bool _autoEstimateValue = false; // false = update myself, true = yes about X%
   String _reminderPeriod =
       'monthly'; // 'monthly', '3_months', '6_months', 'never'
@@ -620,6 +650,118 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     _estimateRateFocusNode.addListener(_onFocusChange);
     _noteFocusNode.addListener(_onFocusChange);
     _investedAmountFocusNode.addListener(_onFocusChange);
+    _assetPurchasePriceFocusNode.addListener(_onFocusChange);
+
+    _loadInitialMetalData();
+  }
+
+  Future<void> _syncAssetFundingFxRate() async {
+    final requestId = ++_assetFxRequestId;
+    final expectedWalletId = _initialFinancialAccountId;
+    if (_selectedTypeId != 'investment' || expectedWalletId == null) {
+      if (mounted) {
+        setState(() {
+          _assetFxRate = 1.0;
+          _isLoadingAssetFx = false;
+          _assetFxFailed = false;
+        });
+      }
+      return;
+    }
+    final wallet = _availableFinancialAccounts
+        .where((a) => a.id == expectedWalletId)
+        .firstOrNull;
+    if (wallet == null) return;
+    final fromCurr = _selectedCurrency.trim().toUpperCase();
+    final toCurr = wallet.currency.trim().toUpperCase();
+    if (fromCurr == toCurr) {
+      if (mounted) {
+        setState(() {
+          _assetFxRate = 1.0;
+          _isLoadingAssetFx = false;
+          _assetFxFailed = false;
+        });
+      }
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _isLoadingAssetFx = true;
+        _assetFxFailed = false;
+        _assetFxRate = null;
+      });
+    }
+    try {
+      final fetcher =
+          widget.fetchExchangeRate ?? AccountRepository().getExchangeRate;
+      final rate = await fetcher(fromCurr, toCurr);
+      if (!mounted ||
+          requestId != _assetFxRequestId ||
+          _initialFinancialAccountId != expectedWalletId ||
+          _selectedCurrency.trim().toUpperCase() != fromCurr) {
+        return;
+      }
+      setState(() {
+        _isLoadingAssetFx = false;
+        if (rate != null && rate > 0) {
+          _assetFxRate = rate;
+          _assetFxFailed = false;
+        } else {
+          _assetFxRate = null;
+          _assetFxFailed = true;
+        }
+      });
+    } catch (_) {
+      if (!mounted ||
+          requestId != _assetFxRequestId ||
+          _initialFinancialAccountId != expectedWalletId ||
+          _selectedCurrency.trim().toUpperCase() != fromCurr) {
+        return;
+      }
+      setState(() {
+        _isLoadingAssetFx = false;
+        _assetFxRate = null;
+        _assetFxFailed = true;
+      });
+    }
+  }
+
+  void _loadInitialMetalData() {
+    _fetchFinancialAccounts();
+    _fetchLiveMetalQuotes();
+  }
+
+  Future<void> _fetchFinancialAccounts() async {
+    try {
+      final accounts = await AccountRepository().getAccounts();
+      if (!mounted) return;
+      setState(() {
+        _availableFinancialAccounts = accounts
+            .where((a) => a.isFinancialAccount)
+            .toList();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _fetchLiveMetalQuotes() async {
+    if (!mounted) return;
+    final requestedCurrency = _selectedCurrency;
+    setState(() => _isLoadingMetalQuotes = true);
+    try {
+      final quotes = await AccountRepository().getMetalLiveQuotes(
+        currency: requestedCurrency,
+      );
+      if (!mounted || _selectedCurrency != requestedCurrency) return;
+      setState(() {
+        _metalQuotes = quotes;
+        _isLoadingMetalQuotes = false;
+      });
+      _metalQuoteRevision.value++;
+    } catch (_) {
+      if (mounted && _selectedCurrency == requestedCurrency) {
+        setState(() => _isLoadingMetalQuotes = false);
+      }
+    }
   }
 
   void _onFocusChange() {
@@ -628,6 +770,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
 
   @override
   void dispose() {
+    _metalQuoteRevision.dispose();
     _nameFocusNode.removeListener(_onFocusChange);
     _balanceFocusNode.removeListener(_onFocusChange);
     _creditLimitFocusNode.removeListener(_onFocusChange);
@@ -643,6 +786,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     _estimateRateFocusNode.removeListener(_onFocusChange);
     _noteFocusNode.removeListener(_onFocusChange);
     _investedAmountFocusNode.removeListener(_onFocusChange);
+    _assetPurchasePriceFocusNode.removeListener(_onFocusChange);
 
     _smsNumberInputController.dispose();
     _smsNumberFocusNode.dispose();
@@ -660,6 +804,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     _estimateRateController.dispose();
     _noteController.dispose();
     _investedAmountController.dispose();
+    _assetPurchasePriceController.dispose();
 
     _nameFocusNode.dispose();
     _balanceFocusNode.dispose();
@@ -669,6 +814,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     _availableBalanceFocusNode.dispose();
     _minPaymentFocusNode.dispose();
     _investedAmountFocusNode.dispose();
+    _assetPurchasePriceFocusNode.dispose();
     _extraFieldFocusNode.dispose();
     _metalWeightFocusNode.dispose();
     _metalPurchasePriceFocusNode.dispose();
@@ -728,6 +874,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       _extraFieldController.clear();
       _metalWeightController.clear();
       _metalPurchasePriceController.clear();
+      _metalPurchasePriceWasEdited = false;
       _metalPurchaseDate = null;
       _autoUpdateMetalPrice = true;
       _selectedMetalKarat = (typeDef.id == 'silver') ? '925' : '21';
@@ -736,6 +883,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       _autoAddInstapayFee = false;
       _selectedPropertyCategory = null;
       _fundYieldController.clear();
+      _fundYieldError = null;
       _autoEstimateValue = false;
       _reminderPeriod = 'monthly';
       _estimateRateController.clear();
@@ -768,26 +916,24 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       case PropertyCategory.stocksCrypto:
         setState(() {
           _selectedIcon = CupertinoIcons.graph_circle_fill;
-          _autoGuessReason = isAr ? 'أسهم وعملات رقمية' : 'Stocks & Crypto';
-          _nameController.text = isAr
-              ? 'محفظة استثمارية'
-              : 'Investment Portfolio';
+          _autoGuessReason = context.l10n.stocksCrypto;
+          _nameController.text = context.l10n.investmentPortfolio;
         });
         _pushStep(AddAccountStep.selectStocksCryptoPlatform);
         break;
       case PropertyCategory.moneyMarketFund:
         setState(() {
           _selectedIcon = CupertinoIcons.chart_pie_fill;
-          _autoGuessReason = isAr ? 'صندوق استثماري' : 'Money Market Fund';
-          _nameController.text = isAr ? 'صندوق استثماري' : 'Money Market Fund';
+          _autoGuessReason = context.l10n.moneyMarketFund2;
+          _nameController.text = context.l10n.moneyMarketFund2;
         });
         _pushStep(AddAccountStep.fundAnnualYield);
         break;
       case PropertyCategory.apartment:
         setState(() {
           _selectedIcon = CupertinoIcons.building_2_fill;
-          _autoGuessReason = isAr ? 'شقة' : 'Apartment';
-          _nameController.text = isAr ? 'شقة' : 'Apartment';
+          _autoGuessReason = context.l10n.apartment;
+          _nameController.text = context.l10n.apartment;
           _estimateDirection = 'up';
         });
         _pushStep(AddAccountStep.assetValueChange);
@@ -795,8 +941,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       case PropertyCategory.car:
         setState(() {
           _selectedIcon = CupertinoIcons.car_detailed;
-          _autoGuessReason = isAr ? 'سيارة' : 'Car';
-          _nameController.text = isAr ? 'سيارة' : 'Car';
+          _autoGuessReason = context.l10n.car;
+          _nameController.text = context.l10n.car;
           _estimateDirection = 'down';
         });
         _pushStep(AddAccountStep.assetValueChange);
@@ -804,8 +950,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       case PropertyCategory.business:
         setState(() {
           _selectedIcon = CupertinoIcons.briefcase_fill;
-          _autoGuessReason = isAr ? 'مشروع' : 'Business';
-          _nameController.text = isAr ? 'مشروع' : 'Business';
+          _autoGuessReason = context.l10n.business2;
+          _nameController.text = context.l10n.business2;
           _estimateDirection = 'up';
         });
         _pushStep(AddAccountStep.assetValueChange);
@@ -813,8 +959,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       case PropertyCategory.somethingElse:
         setState(() {
           _selectedIcon = CupertinoIcons.cube_box_fill;
-          _autoGuessReason = isAr ? 'مقتنيات' : 'Personal Asset';
-          _nameController.text = isAr ? 'مقتنيات' : 'Personal Asset';
+          _autoGuessReason = context.l10n.personalAsset2;
+          _nameController.text = context.l10n.personalAsset2;
           _estimateDirection = 'up';
         });
         _pushStep(AddAccountStep.assetValueChange);
@@ -916,78 +1062,57 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
   String _getStepTitle(bool isAr) {
     switch (_currentStep) {
       case AddAccountStep.selectType:
-        return isAr ? 'ما الذي تريد إضافته؟' : 'What are you adding?';
+        return context.l10n.whatAreYouAdding;
       case AddAccountStep.selectPropertyCategory:
-        return isAr ? 'تصنيف الأصل' : 'Asset Category';
+        return context.l10n.assetCategory;
       case AddAccountStep.fundAnnualYield:
-        return isAr ? 'العائد السنوي' : 'Annual Yield';
+        return context.l10n.annualYield;
       case AddAccountStep.assetValueChange:
-        return isAr ? 'تغير قيمة الأصل' : 'Asset Value Change';
+        return context.l10n.assetValueChange;
       case AddAccountStep.selectStocksCryptoPlatform:
-        return isAr ? 'سوق الاستثمار' : 'Investment Market';
+        return context.l10n.investmentMarket;
       case AddAccountStep.selectEWallet:
-        return isAr ? 'اختر المحفظة الإلكترونية' : 'Select E-Wallet';
+        return context.l10n.selectEWallet;
       case AddAccountStep.selectNotifyMethod:
-        return isAr ? 'طريقة تتبع المعاملات' : 'Tracking Method';
+        return context.l10n.trackingMethod;
       case AddAccountStep.enterSmsCardNumbers:
-        return isAr ? 'أرقام كارت الرسائل' : 'Card SMS Numbers';
+        return context.l10n.cardSmsNumbers;
       case AddAccountStep.details:
-        return isAr ? 'بيانات الحساب' : 'Account Details';
+        return context.l10n.accountDetails;
     }
   }
 
   String _getStepSubtitle(bool isAr) {
     switch (_currentStep) {
       case AddAccountStep.selectType:
-        return isAr
-            ? 'اختر نوع الحساب لتخصيص طريقة التتبع بدقة'
-            : 'Choose an account type to customize tracking';
+        return context.l10n.chooseAnAccountTypeToCustomize;
       case AddAccountStep.selectPropertyCategory:
-        return isAr
-            ? 'حدد نوع الاستثمار أو الأصل لمتابعة قيمته وعوائده'
-            : 'Choose investment or asset type to track value and yields';
+        return context.l10n.chooseInvestmentOrAssetTypeTo;
       case AddAccountStep.fundAnnualYield:
-        return isAr
-            ? 'حساب وتوزيع العائد يومياً'
-            : 'Calculate and add daily returns';
+        return context.l10n.estimatedAnnualYieldGuidelineOnly;
       case AddAccountStep.assetValueChange:
-        return isAr
-            ? 'تقدير تلقائي أو تحديث يدوي'
-            : 'Automatic estimate or manual update';
+        return context.l10n.automaticEstimateOrManualUpdate;
       case AddAccountStep.selectStocksCryptoPlatform:
-        return isAr
-            ? 'اختر السوق أو المنصة التي تدير فيها استثمارك'
-            : 'Choose market or platform managing your portfolio';
+        return context.l10n.chooseMarketOrPlatformManagingYour;
       case AddAccountStep.selectEWallet:
-        return isAr
-            ? 'حدد نوع محفظتك الذكية لإعدادها بسهولة'
-            : 'Select your mobile wallet to configure it';
+        return context.l10n.selectYourMobileWalletToConfigure;
       case AddAccountStep.selectNotifyMethod:
-        return isAr
-            ? 'البنك ده بيبلغك إزاي لما تشتري؟'
-            : 'How does your bank notify you of purchases?';
+        return context.l10n.howDoesYourBankNotifyYou;
       case AddAccountStep.enterSmsCardNumbers:
-        return isAr
-            ? 'الرقم اللي بيظهر في رسائل بنكك للربط التلقائي'
-            : 'The number that appears in bank SMS';
+        return context.l10n.theNumberThatAppearsInBank;
       case AddAccountStep.details:
-        return isAr
-            ? 'أدخل بيانات الحساب لتأكيد الإضافة فوراً'
-            : 'Enter account details to save immediately';
+        return context.l10n.enterAccountDetailsToSaveImmediately;
     }
   }
 
   Future<void> _submitAccount() async {
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final name = _nameController.text.trim();
 
     if (name.isEmpty) {
       HapticFeedback.heavyImpact();
       MessageService.showError(
         context: context,
-        message: isAr
-            ? 'يرجى إدخال اسم الحساب أو المحفظة'
-            : 'Please enter account or wallet name',
+        message: context.l10n.pleaseEnterAccountOrWalletName,
       );
       _nameFocusNode.requestFocus();
       return;
@@ -1028,9 +1153,12 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     final metalWeight = double.tryParse(
       _metalWeightController.text.trim().replaceAll(',', ''),
     );
-    final metalPurchasePrice = double.tryParse(
+    final enteredPurchaseTotal = double.tryParse(
       _metalPurchasePriceController.text.trim().replaceAll(',', ''),
     );
+    final metalPurchasePrice = metalWeight != null && metalWeight > 0 && enteredPurchaseTotal != null
+        ? enteredPurchaseTotal / metalWeight
+        : null;
     final metalTodayPrice = isMetal
         ? _getTodayMetalPrice(
             _selectedTypeId,
@@ -1038,12 +1166,14 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             _selectedCurrency,
           )
         : null;
-    final metalEstimatedValue =
-        (metalWeight != null && metalWeight > 0 && metalTodayPrice != null)
-        ? (metalWeight * metalTodayPrice)
-        : ((metalWeight != null && metalPurchasePrice != null)
-              ? (metalWeight * metalPurchasePrice)
-              : 0.0);
+    final double metalEstimatedValue;
+    if (metalWeight != null && metalWeight > 0 && metalTodayPrice != null && metalTodayPrice > 0) {
+      metalEstimatedValue = metalWeight * metalTodayPrice;
+    } else if (enteredPurchaseTotal != null && enteredPurchaseTotal > 0) {
+      metalEstimatedValue = enteredPurchaseTotal;
+    } else {
+      metalEstimatedValue = 0.0;
+    }
 
     final finalBalance = _selectedTypeId == 'credit_card'
         ? (availableBalance ?? initialBalance)
@@ -1066,15 +1196,83 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                                       ? 'other'
                                       : null)))));
 
-    final double? fundYield = double.tryParse(
-      _fundYieldController.text.trim().replaceAll(',', ''),
-    );
+    final double? fundYield =
+        _selectedPropertyCategory == PropertyCategory.moneyMarketFund
+        ? _parseValidFundYieldRate(_fundYieldController.text)
+        : double.tryParse(
+            _fundYieldController.text.trim().replaceAll(',', ''),
+          );
+    if (_selectedPropertyCategory == PropertyCategory.moneyMarketFund &&
+        fundYield == null) {
+      final isAr = Localizations.localeOf(context).languageCode == 'ar';
+      final msg = isAr
+          ? 'أدخل نسبة عائد سنوي صالحة من 0 إلى 100'
+          : 'Enter a valid annual yield rate between 0 and 100';
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+          _fundYieldError = msg;
+        });
+        MessageService.showError(context: context, message: msg);
+      }
+      return;
+    }
     final double? estimateRate = double.tryParse(
       _estimateRateController.text.trim().replaceAll(',', ''),
     );
     final double? totalInvested = double.tryParse(
       _investedAmountController.text.trim().replaceAll(',', ''),
     );
+    final double? enteredAssetPaid = double.tryParse(
+      _assetPurchasePriceController.text.trim().replaceAll(',', ''),
+    );
+    final double? effectiveAssetPurchasePrice =
+        (!isMetal && propertyCatStr != null)
+            ? (enteredAssetPaid ??
+                  (_selectedPropertyCategory == PropertyCategory.stocksCrypto
+                      ? totalInvested
+                      : null))
+            : null;
+    final bool hasExplicitAssetPurchase =
+        effectiveAssetPurchasePrice != null && effectiveAssetPurchasePrice > 0;
+
+    if (!isMetal &&
+        propertyCatStr != null &&
+        _initialFinancialAccountId != null) {
+      if (!hasExplicitAssetPurchase) {
+        if (mounted) {
+          setState(() => _isSubmitting = false);
+          MessageService.showError(
+            context: context,
+            message: context.l10n.pleaseEnterPaidPurchaseAmount,
+          );
+          _assetPurchasePriceFocusNode.requestFocus();
+        }
+        return;
+      }
+      final selectedWallet = _availableFinancialAccounts
+          .where((a) => a.id == _initialFinancialAccountId)
+          .firstOrNull;
+      if (selectedWallet != null &&
+          selectedWallet.currency.trim().toUpperCase() !=
+              _selectedCurrency.trim().toUpperCase() &&
+          (_isLoadingAssetFx || _assetFxRate == null || _assetFxRate! <= 0)) {
+        if (mounted) {
+          setState(() => _isSubmitting = false);
+          MessageService.showError(
+            context: context,
+            message: _isLoadingAssetFx
+                ? context.l10n.fetchingExchangeRate
+                : context.l10n.exchangeRateUnavailableForConversion(
+                    _selectedCurrency.trim().toUpperCase(),
+                    selectedWallet.currency.trim().toUpperCase(),
+                  ),
+          );
+        }
+        return;
+      }
+    }
+
     final String? noteText = _noteController.text.trim().isNotEmpty
         ? _noteController.text.trim()
         : null;
@@ -1108,6 +1306,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       metalPurchaseDate: isMetal ? _metalPurchaseDate : null,
       metalCurrentPricePerGram: isMetal ? metalTodayPrice : null,
       autoUpdateMetalPrice: isMetal ? _autoUpdateMetalPrice : true,
+      initialFinancialAccountId:
+          (isMetal || propertyCatStr != null) ? _initialFinancialAccountId : null,
       propertyCategory: propertyCatStr,
       annualYieldRate: fundYield,
       autoEstimateValue: _autoEstimateValue,
@@ -1118,10 +1318,21 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       totalInvestedAmount:
           _selectedPropertyCategory == PropertyCategory.stocksCrypto
           ? totalInvested
-          : null,
+          : ((propertyCatStr == 'fund' || propertyCatStr == 'business') &&
+                    hasExplicitAssetPurchase
+                ? effectiveAssetPurchasePrice
+                : null),
       investmentPlatform:
           _selectedPropertyCategory == PropertyCategory.stocksCrypto
           ? _selectedStocksPlatform
+          : null,
+      purchasePrice: hasExplicitAssetPurchase ? effectiveAssetPurchasePrice : null,
+      hasExplicitPurchasePrice: hasExplicitAssetPurchase,
+      purchaseDate: propertyCatStr != null ? (_metalPurchaseDate ?? DateTime.now()) : null,
+      initialExchangeRate: (!isMetal &&
+              propertyCatStr != null &&
+              _initialFinancialAccountId != null)
+          ? _assetFxRate
           : null,
     );
 
@@ -1279,7 +1490,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       Padding(
         padding: const EdgeInsets.only(top: 6, bottom: 8, left: 2, right: 2),
         child: Text(
-          isAr ? 'أموال يمكنك إنفاقها' : 'MONEY YOU CAN SPEND',
+          context.l10n.moneyYouCanSpend,
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w800,
@@ -1297,7 +1508,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       Padding(
         padding: const EdgeInsets.only(top: 10, bottom: 8, left: 2, right: 2),
         child: Text(
-          isAr ? 'أصول واستثمارات تملكها' : 'THINGS YOU OWN',
+          context.l10n.thingsYouOwn,
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w800,
@@ -1446,55 +1657,43 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     final categories = [
       {
         'cat': PropertyCategory.moneyMarketFund,
-        'title': isAr ? 'صندوق استثمار نقدي' : 'Money market fund',
-        'subtitle': isAr
-            ? 'صندوق أسواق نقد يوزع عوائد يومية تراكمية'
-            : 'Daily yield fund adding returns each night',
+        'title': context.l10n.moneyMarketFund3,
+        'subtitle': context.l10n.moneyMarketFundWithEstimatedAnnual,
         'icon': CupertinoIcons.chart_pie_fill,
         'badge': null,
       },
       {
         'cat': PropertyCategory.apartment,
-        'title': isAr ? 'شقة أو أرض' : 'Apartment or land',
-        'subtitle': isAr
-            ? 'شقة سكنية، عقار تجاري، قطعة أرض، أو فيلا'
-            : 'Residential, commercial apartment, or land',
+        'title': context.l10n.apartmentOrLand,
+        'subtitle': context.l10n.residentialCommercialApartmentOrLand,
         'icon': CupertinoIcons.building_2_fill,
         'badge': null,
       },
       {
         'cat': PropertyCategory.car,
-        'title': isAr ? 'سيارة' : 'Car',
-        'subtitle': isAr
-            ? 'سيارة شخصية، دراجة، أو مركبة نقل'
-            : 'Personal vehicle, automobile, or ride',
+        'title': context.l10n.car,
+        'subtitle': context.l10n.personalVehicleAutomobileOrRide,
         'icon': CupertinoIcons.car_detailed,
         'badge': null,
       },
       {
         'cat': PropertyCategory.business,
-        'title': isAr ? 'مشروع أو شركة' : 'Business',
-        'subtitle': isAr
-            ? 'شركة، متجر إلكتروني، كافيه، أو نشاط تجاري'
-            : 'A startup, company, retail shop, or venture',
+        'title': context.l10n.business3,
+        'subtitle': context.l10n.aStartupCompanyRetailShopOr,
         'icon': CupertinoIcons.briefcase_fill,
         'badge': null,
       },
       {
         'cat': PropertyCategory.stocksCrypto,
-        'title': isAr ? 'أسهم وعملات رقمية' : 'Stocks and crypto',
-        'subtitle': isAr
-            ? 'محافظ البورصة، ثندر، وصناديق التداول'
-            : 'Stock market portfolios and digital assets',
+        'title': context.l10n.stocksAndCrypto,
+        'subtitle': context.l10n.stockMarketPortfoliosAndDigitalAssets,
         'icon': CupertinoIcons.graph_circle_fill,
         'badge': null,
       },
       {
         'cat': PropertyCategory.somethingElse,
-        'title': isAr ? 'شيء آخر تملكه' : 'Something else you own',
-        'subtitle': isAr
-            ? 'ساعات، مقتنيات ثمينة، أجهزة، أو أصول أخرى'
-            : 'Valuables, collectibles, art, or other assets',
+        'title': context.l10n.somethingElseYouOwn,
+        'subtitle': context.l10n.valuablesCollectiblesArtOrOtherAssets,
         'icon': CupertinoIcons.cube_box_fill,
         'badge': null,
       },
@@ -1667,10 +1866,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     final platforms = [
       {
         'id': 'egx',
-        'title': isAr ? 'البورصة المصرية (EGX)' : 'Egyptian Stocks (EGX)',
-        'subtitle': isAr
-            ? 'ثندر (Thndr)، هيرميس، مباشر، أسطول'
-            : 'Thndr, EFG Hermes, Mubasher, Ostoul',
+        'title': context.l10n.egyptianStocksEgx,
+        'subtitle': context.l10n.thndrEfgHermesMubasherOstoul,
         'defaultNameAr': 'محفظة ثندر',
         'defaultNameEn': 'Thndr Portfolio',
         'currency': 'EGP',
@@ -1678,10 +1875,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       },
       {
         'id': 'us_stocks',
-        'title': isAr ? 'الأسهم الأمريكية والعالمية' : 'US & Global Stocks',
-        'subtitle': isAr
-            ? 'Interactive Brokers, Baraka, Trading212'
-            : 'Interactive Brokers, Baraka, Trading212',
+        'title': context.l10n.usGlobalStocks,
+        'subtitle': context.l10n.interactiveBrokersBarakaTrading212,
         'defaultNameAr': 'محفظة الأسهم الأمريكية',
         'defaultNameEn': 'US Stocks Portfolio',
         'currency': 'USD',
@@ -1689,10 +1884,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       },
       {
         'id': 'crypto',
-        'title': isAr ? 'العملات الرقمية (Crypto)' : 'Cryptocurrency',
-        'subtitle': isAr
-            ? 'Binance, Bybit, Cold Wallet, Metamask'
-            : 'Binance, Bybit, Cold Wallet, Metamask',
+        'title': context.l10n.cryptocurrency,
+        'subtitle': context.l10n.binanceBybitColdWalletMetamask,
         'defaultNameAr': 'محفظة بينانس',
         'defaultNameEn': 'Binance Portfolio',
         'currency': 'USD',
@@ -1700,10 +1893,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       },
       {
         'id': 'other',
-        'title': isAr ? 'محفظة استثمارية أخرى' : 'Other Portfolio',
-        'subtitle': isAr
-            ? 'صناديق استثمارية، محافظ مدارة، أصول متنوعة'
-            : 'Managed funds, diverse investment portfolio',
+        'title': context.l10n.otherPortfolio,
+        'subtitle': context.l10n.managedFundsDiverseInvestmentPortfolio,
         'defaultNameAr': 'محفظة استثمارية',
         'defaultNameEn': 'Investment Portfolio',
         'currency': 'EGP',
@@ -1901,7 +2092,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(
-                isAr ? 'كم نسبة العائد السنوي؟' : 'What does it pay a year?',
+                context.l10n.whatDoesItPayAYear,
                 style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.w800,
@@ -1913,9 +2104,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 24),
               child: Text(
-                isAr
-                    ? 'النسبة السنوية التي يعلنها الصندوق. محفظتي تضيف حصة كل يوم تلقائياً كل ليلة.'
-                    : 'The yearly rate the fund shows. Mahfazti adds a day of it every night.',
+                context.l10n.theYearlyRateAnnouncedByThe,
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w400,
@@ -1986,12 +2175,22 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                               : const Color(0xFFC7C7CC),
                         ),
                       ),
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) {
+                        setState(() {
+                          if (_fundYieldError != null &&
+                              _parseValidFundYieldRate(
+                                    _fundYieldController.text,
+                                  ) !=
+                                  null) {
+                            _fundYieldError = null;
+                          }
+                        });
+                      },
                     ),
                   ),
                   const SizedBox(width: 12),
                   Text(
-                    isAr ? '% سنوياً' : '% a year',
+                    context.l10n.aYear,
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
@@ -1999,6 +2198,44 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                     ),
                   ),
                 ],
+              ),
+            ),
+            if (_fundYieldError != null) ...[
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(
+                  _fundYieldError!,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFEF4444),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: isDarkMode
+                    ? Colors.white.withValues(alpha: 0.04)
+                    : const Color(0xFFF4F4F5),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: borderColor, width: 0.8),
+              ),
+              child: Text(
+                isAr
+                    ? 'هذه النسبة عائد تقديري للعرض فقط، ولا تنشئ دخلًا تلقائيًا أو تزيد رصيد الصندوق.'
+                    : 'This rate is an estimated yield for display only—it does not create income or increase your balance automatically.',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
+                  fontWeight: FontWeight.w500,
+                  color: isDarkMode
+                      ? const Color(0xFFA1A1AA)
+                      : const Color(0xFF52525B),
+                ),
               ),
             ),
           ],
@@ -2014,6 +2251,17 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             child: InkWell(
               onTap: () {
                 HapticFeedback.selectionClick();
+                if (_parseValidFundYieldRate(_fundYieldController.text) ==
+                    null) {
+                  setState(() {
+                    _fundYieldError = isAr
+                        ? 'أدخل نسبة عائد سنوي صالحة من 0 إلى 100'
+                        : 'Enter a valid annual yield rate between 0 and 100';
+                  });
+                  _fundYieldFocusNode.requestFocus();
+                  return;
+                }
+                setState(() => _fundYieldError = null);
                 _pushStep(AddAccountStep.details);
               },
               borderRadius: BorderRadius.circular(18),
@@ -2033,7 +2281,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 ),
                 child: Center(
                   child: Text(
-                    isAr ? 'متابعة' : 'Continue',
+                    context.l10n.continueText,
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
@@ -2078,9 +2326,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(
-                isAr
-                    ? 'هل تتغير قيمته تلقائياً؟'
-                    : 'Does its value change on its own?',
+                context.l10n.doesItsValueChangeOnIts,
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
@@ -2092,9 +2338,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 18),
               child: Text(
-                isAr
-                    ? 'يمكن لمحفظتي تعديل القيمة تدريجياً كل ليلة بناءً على تقديرك، وتسجيل القيمة الفعلية في أي وقت يُلغي التقدير.'
-                    : 'Mahfazti can move it a little every night by an estimate. Recording the real value any time overrides it.',
+                context.l10n.thePrimaryAndReliableModeFor,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
@@ -2143,9 +2387,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                isAr
-                                    ? 'لا، سأقوم بتحديثه بنفسي'
-                                    : "No, I'll update it myself",
+                                context.l10n.noILlUpdateItMyself,
                                 style: TextStyle(
                                   fontSize: 15.5,
                                   fontWeight: FontWeight.w800,
@@ -2156,9 +2398,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                isAr
-                                    ? 'محفظتي تذكرك بتحديث القيمة'
-                                    : 'Mahfazti reminds you to update it',
+                                context.l10n.mahfaztiRemindsYouToUpdateIt,
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w500,
@@ -2218,7 +2458,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                         _buildRadioCircle(_autoEstimateValue, isDarkMode),
                         const SizedBox(width: 12),
                         Text(
-                          isAr ? 'نعم، بنسبة تقريبية' : 'Yes, about',
+                          context.l10n.yesAbout,
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -2279,7 +2519,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                         ),
                         const SizedBox(width: 8),
                         Text(
-                          isAr ? '% سنوياً' : '% a year',
+                          context.l10n.aYear,
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -2293,6 +2533,33 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                       SizedBox(
                         width: double.infinity,
                         child: _buildDirectionTabs(isDarkMode, isAr),
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDarkMode
+                              ? Colors.white.withValues(alpha: 0.04)
+                              : const Color(0xFFF4F4F5),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          isAr
+                              ? 'توضيح: يُعاد حساب الرقم التقديري مع مرور الوقت ويُعرض منفصلًا، ولا يغيّر قيمة الحساب المسجلة أو صافي الثروة تلقائيًا. التعديل الفعلي يتم عبر «سجّل القيمة» أو حركة رأس مال.'
+                              : 'Note: The estimated figure recalculates over time and is shown separately—it never changes your recorded account value or net worth automatically. Actual updates happen via "Record value" or a capital movement.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            height: 1.4,
+                            fontWeight: FontWeight.w500,
+                            color: isDarkMode
+                                ? const Color(0xFFA1A1AA)
+                                : const Color(0xFF52525B),
+                          ),
+                        ),
                       ),
                     ],
                   ],
@@ -2331,7 +2598,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 ),
                 child: Center(
                   child: Text(
-                    isAr ? 'متابعة' : 'Continue',
+                    context.l10n.continueText,
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
@@ -2350,10 +2617,10 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
 
   Widget _buildReminderPeriodTabs(bool isDarkMode, bool isAr) {
     final periods = [
-      {'id': 'monthly', 'label': isAr ? 'شهرياً' : 'Monthly'},
-      {'id': '3_months', 'label': isAr ? 'كل 3 شهور' : '3 months'},
-      {'id': '6_months', 'label': isAr ? 'كل 6 شهور' : '6 months'},
-      {'id': 'never', 'label': isAr ? 'أبداً' : 'Never'},
+      {'id': 'monthly', 'label': context.l10n.monthly},
+      {'id': '3_months', 'label': context.l10n.v3Months},
+      {'id': '6_months', 'label': context.l10n.v6Months},
+      {'id': 'never', 'label': context.l10n.never},
     ];
     final selectedIdx = periods.indexWhere((p) => p['id'] == _reminderPeriod);
     final activeIdx = selectedIdx < 0 ? 0 : selectedIdx;
@@ -2477,8 +2744,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
 
   Widget _buildDirectionTabs(bool isDarkMode, bool isAr) {
     final dirs = [
-      {'id': 'up', 'label': isAr ? 'زيادة / صعود' : 'Up'},
-      {'id': 'down', 'label': isAr ? 'نقصان / هبوط' : 'Down'},
+      {'id': 'up', 'label': context.l10n.up},
+      {'id': 'down', 'label': context.l10n.down},
     ];
     final selectedIdx = dirs.indexWhere((d) => d['id'] == _estimateDirection);
     final activeIdx = selectedIdx < 0 ? 0 : selectedIdx;
@@ -2603,14 +2870,14 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
   String _getReminderPeriodLabel(String period, bool isAr) {
     switch (period) {
       case 'monthly':
-        return isAr ? 'شهرياً' : 'Monthly';
+        return context.l10n.monthly;
       case '3_months':
-        return isAr ? 'كل 3 شهور' : 'Every 3 months';
+        return context.l10n.every3Months;
       case '6_months':
-        return isAr ? 'كل 6 شهور' : 'Every 6 months';
+        return context.l10n.every6Months;
       case 'never':
       default:
-        return isAr ? 'أبداً' : 'Never';
+        return context.l10n.never;
     }
   }
 
@@ -2620,26 +2887,35 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
 
     if (_selectedPropertyCategory == PropertyCategory.stocksCrypto) {
       final platformLabels = {
-        'egx': isAr ? 'البورصة المصرية (EGX)' : 'EGX Stocks',
-        'us_stocks': isAr ? 'الأسهم الأمريكية' : 'US Stocks',
-        'crypto': isAr ? 'العملات الرقمية (Crypto)' : 'Crypto',
-        'other': isAr ? 'محفظة استثمارية' : 'Investment Portfolio',
+        'egx': context.l10n.egxStocks,
+        'us_stocks': context.l10n.usStocks,
+        'crypto': context.l10n.crypto,
+        'other': context.l10n.investmentPortfolio,
       };
       final pLabel =
           platformLabels[_selectedStocksPlatform] ??
-          (isAr ? 'محفظة استثمارية' : 'Portfolio');
+          (context.l10n.portfolio);
       icon = _selectedStocksPlatform == 'crypto'
           ? CupertinoIcons.bitcoin
           : (_selectedStocksPlatform == 'us_stocks'
                 ? CupertinoIcons.globe
                 : CupertinoIcons.chart_bar_alt_fill);
-      label = isAr ? '$pLabel · تتبع أرباح وخسائر' : '$pLabel · Portfolio P&L';
+      label = context.l10n.portfolioPnlLabel(pLabel);
     } else if (_selectedPropertyCategory == PropertyCategory.moneyMarketFund) {
       icon = CupertinoIcons.chart_pie_fill;
-      final rate = _fundYieldController.text.trim();
-      label = isAr
-          ? 'صندوق استثماري · عائد ${rate.isNotEmpty ? rate : "20"}% سنوياً'
-          : 'Money Market Fund · ${rate.isNotEmpty ? rate : "20"}% a year yield';
+      final parsedRate = _parseValidFundYieldRate(_fundYieldController.text);
+      if (parsedRate != null) {
+        final formattedRate = parsedRate == parsedRate.roundToDouble()
+            ? parsedRate.toInt().toString()
+            : parsedRate.toString();
+        label = isAr
+            ? 'صندوق استثماري · عائد تقديري $formattedRate% سنويًا (للعرض فقط)'
+            : 'Money Market Fund · Est. $formattedRate% a year yield (display only)';
+      } else {
+        label = isAr
+            ? 'صندوق استثماري · العائد التقديري غير محدد'
+            : 'Money Market Fund · Est. yield not set';
+      }
     } else {
       if (_autoEstimateValue) {
         icon = _estimateDirection == 'up'
@@ -2647,14 +2923,14 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             : CupertinoIcons.arrow_down_right;
         final rate = _estimateRateController.text.trim();
         final sign = _estimateDirection == 'up' ? '+' : '-';
-        label = isAr
-            ? 'تحديث تلقائي: $sign${rate.isNotEmpty ? rate : "10"}% سنوياً'
-            : 'Auto-estimate: $sign${rate.isNotEmpty ? rate : "10"}% a year';
+        label = context.l10n.autoEstimatePerYear(
+          '$sign${rate.isNotEmpty ? rate : "10"}',
+        );
       } else {
         icon = CupertinoIcons.bell_fill;
-        label = isAr
-            ? 'تحديث يدوي · تذكير: ${_getReminderPeriodLabel(_reminderPeriod, isAr)}'
-            : 'Manual update · Reminder: ${_getReminderPeriodLabel(_reminderPeriod, isAr)}';
+        label = context.l10n.manualUpdateReminder(
+          _getReminderPeriodLabel(_reminderPeriod, isAr),
+        );
       }
     }
 
@@ -2913,9 +3189,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      isAr
-                          ? 'البنك ده بيبلغك إزاي لما تشتري؟'
-                          : 'How does your bank notify you of purchases?',
+                      context.l10n.howDoesYourBankNotifyYou,
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
@@ -2928,9 +3202,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                isAr
-                    ? 'اختر وسيلة الإشعار التي يستخدمها بنكك لربط المصاريف تلقائياً وبدقة'
-                    : 'Choose how your bank alerts you so we can track transactions accurately',
+                context.l10n.chooseHowYourBankAlertsYou,
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w400,
@@ -2999,7 +3271,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                         Row(
                           children: [
                             Text(
-                              isAr ? 'رسائل SMS' : 'SMS Messages',
+                              context.l10n.smsMessages,
                               style: TextStyle(
                                 fontSize: 16.5,
                                 fontWeight: FontWeight.w800,
@@ -3019,7 +3291,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
-                                isAr ? 'الأكثر شيوعاً' : 'Popular',
+                                context.l10n.popular,
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w700,
@@ -3033,9 +3305,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          isAr
-                              ? 'رسائل الخصم والمشتريات النصية اللي بتوصلك من البنك على الموبايل'
-                              : 'Text messages received from your bank upon card purchases',
+                          context.l10n.textMessagesReceivedFromYourBank,
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w400,
@@ -3115,9 +3385,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isAr
-                              ? 'إشعار التطبيق (Notification)'
-                              : 'App Push Notification',
+                          context.l10n.appPushNotification,
                           style: TextStyle(
                             fontSize: 16.5,
                             fontWeight: FontWeight.w800,
@@ -3126,9 +3394,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          isAr
-                              ? 'إشعارات تطبيق البنك أو المحفظة الذكية على الشاشة مباشرة'
-                              : 'Push notifications from your mobile banking or wallet app',
+                          context.l10n.pushNotificationsFromYourMobileBanking,
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w400,
@@ -3199,9 +3465,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isAr
-                        ? 'الرقم اللي بيظهر في رسائل بنكك'
-                        : 'Number from bank SMS',
+                    context.l10n.numberFromBankSms,
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
@@ -3211,9 +3475,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    isAr
-                        ? 'أدخل آخر 4 أرقام من الكارت أو المعرف اللي بيظهر في نص رسائل البنك لربط المعاملات تلقائياً (يمكنك إضافة أكثر من كارت).'
-                        : 'Enter the last 4 digits of your card or identifier shown in bank SMS. You can add multiple cards.',
+                    context.l10n.enterTheLast4DigitsOf,
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w400,
@@ -3236,9 +3498,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                   child: _buildAdaptiveTextField(
                     controller: _smsNumberInputController,
                     focusNode: _smsNumberFocusNode,
-                    placeholder: isAr
-                        ? 'آخر 4 أرقام (مثال: 8920)'
-                        : 'Last 4 digits (e.g. 8920)',
+                    placeholder: context.l10n.last4DigitsEG8920,
                     isIOS: isIOS,
                     isDarkMode: isDarkMode,
                     keyboardType: TextInputType.number,
@@ -3276,7 +3536,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              isAr ? 'إضافة' : 'Add',
+                              context.l10n.add,
                               style: TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w700,
@@ -3383,9 +3643,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          isAr
-                              ? 'مش متأكد شكله إزاي؟ شوف أمثلة من رسائل البنوك'
-                              : 'Not sure? See bank SMS examples',
+                          context.l10n.notSureSeeBankSmsExamples,
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
@@ -3435,7 +3693,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                     ),
                     const Divider(height: 20),
                     _buildSmsExampleItem(
-                      bank: isAr ? 'البنك الأهلي المصري' : 'NBE',
+                      bank: context.l10n.nbe,
                       sms:
                           'خصم مبلغ 120.00 جم كارت مشتريات رقم ****4311 في 23/10/2026...',
                       target: '4311',
@@ -3444,7 +3702,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                     ),
                     const Divider(height: 20),
                     _buildSmsExampleItem(
-                      bank: isAr ? 'بنك مصر' : 'Banque Misr',
+                      bank: context.l10n.banqueMisr,
                       sms:
                           'تمت عملية خصم بمبلغ EGP 500 كارت رقم **7721 بنجاح...',
                       target: '7721',
@@ -3488,7 +3746,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                     ),
                     child: Center(
                       child: Text(
-                        isAr ? 'متابعة' : 'Continue',
+                        context.l10n.continueText,
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
@@ -3514,7 +3772,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                   ),
                 ),
                 child: Text(
-                  isAr ? 'تخطي دلوقتي' : 'Skip for now',
+                  context.l10n.skipForNow,
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
@@ -3561,7 +3819,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                '${isAr ? 'الرقم:' : 'Number:'} $target',
+                '${context.l10n.number} $target',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
@@ -3629,7 +3887,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
 
             // 3. ACCOUNT NAME (اسم الحساب)
             Text(
-              isAr ? 'اسم الحساب أو المحفظة' : 'Account or Wallet Name',
+              context.l10n.accountOrWalletName,
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w700,
@@ -3691,7 +3949,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             if (type.id == 'credit_card') ...[
               // حد الائتمان (Credit Limit)
               Text(
-                isAr ? 'الحد الائتماني (Credit Limit)' : 'Credit Limit',
+                context.l10n.creditLimit,
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w700,
@@ -3704,7 +3962,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
               _buildAdaptiveTextField(
                 controller: _creditLimitController,
                 focusNode: _creditLimitFocusNode,
-                placeholder: isAr ? 'مثال: 50,000' : 'e.g. 50,000',
+                placeholder: context.l10n.eG50000,
                 isIOS: isIOS,
                 isDarkMode: isDarkMode,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -3715,9 +3973,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 onChanged: (_) => setState(() {}),
               ),
               _buildFieldHelpText(
-                isAr
-                    ? 'إجمالي الحد الائتماني المتاح للبطاقة والمحدد من قِبل البنك.'
-                    : 'Total credit limit assigned to this card by the bank.',
+                context.l10n.totalCreditLimitAssignedToThis,
                 isDarkMode,
               ),
               const SizedBox(height: 18),
@@ -3732,7 +3988,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isAr ? 'يوم الفاتورة' : 'Billing Day',
+                          context.l10n.billingDay,
                           style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w700,
@@ -3745,7 +4001,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                         _buildAdaptiveTextField(
                           controller: _billingDayController,
                           focusNode: _billingDayFocusNode,
-                          placeholder: isAr ? 'مثال: 25' : 'e.g. 25',
+                          placeholder: context.l10n.eG25,
                           isIOS: isIOS,
                           isDarkMode: isDarkMode,
                           keyboardType: TextInputType.number,
@@ -3756,7 +4012,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                             LengthLimitingTextInputFormatter(2),
                           ],
                           suffix: _buildSuffixPill(
-                            isAr ? 'يوم' : 'Day',
+                            context.l10n.subscriptionDayHint,
                             isDarkMode,
                           ),
                           onChanged: (val) {
@@ -3772,9 +4028,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                           },
                         ),
                         _buildFieldHelpText(
-                          isAr
-                              ? 'اليوم من كل شهر اللي بيصدر فيه كشف الحساب وتتحسب فيه معاملاتك.'
-                              : 'Monthly date when your statement closes and charges are calculated.',
+                          context.l10n.monthlyDateWhenYourStatementCloses,
                           isDarkMode,
                         ),
                       ],
@@ -3787,7 +4041,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isAr ? 'يوم استحقاق السداد' : 'Due Day',
+                          context.l10n.dueDay,
                           style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w700,
@@ -3800,7 +4054,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                         _buildAdaptiveTextField(
                           controller: _dueDayController,
                           focusNode: _dueDayFocusNode,
-                          placeholder: isAr ? 'مثال: 15' : 'e.g. 15',
+                          placeholder: context.l10n.eG15,
                           isIOS: isIOS,
                           isDarkMode: isDarkMode,
                           keyboardType: TextInputType.number,
@@ -3811,7 +4065,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                             LengthLimitingTextInputFormatter(2),
                           ],
                           suffix: _buildSuffixPill(
-                            isAr ? 'يوم' : 'Day',
+                            context.l10n.subscriptionDayHint,
                             isDarkMode,
                           ),
                           onChanged: (val) {
@@ -3827,9 +4081,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                           },
                         ),
                         _buildFieldHelpText(
-                          isAr
-                              ? 'آخر ميعاد لدفع مستحقات البطاقة لتجنب الفوائد وغرامات التأخير.'
-                              : 'Monthly deadline to pay balance and avoid interest or late fees.',
+                          context.l10n.monthlyDeadlineToPayBalanceAnd,
                           isDarkMode,
                         ),
                       ],
@@ -3843,7 +4095,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
               Row(
                 children: [
                   Text(
-                    isAr ? 'نسبة الحد الأدنى للسداد' : 'Min Payment %',
+                    context.l10n.minPayment,
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
@@ -3854,7 +4106,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    isAr ? '(اختياري)' : '(Optional)',
+                    context.l10n.optional,
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,
@@ -3869,7 +4121,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
               _buildAdaptiveTextField(
                 controller: _minPaymentController,
                 focusNode: _minPaymentFocusNode,
-                placeholder: isAr ? 'مثال: 5' : 'e.g. 5',
+                placeholder: context.l10n.eG5,
                 isIOS: isIOS,
                 isDarkMode: isDarkMode,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -3880,16 +4132,14 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 onChanged: (_) => setState(() {}),
               ),
               _buildFieldHelpText(
-                isAr
-                    ? 'أقل نسبة بيطلبها البنك شهرياً من إجمالي المديونية (غالباً 5%).'
-                    : 'Minimum percentage required by the bank monthly (typically 5%).',
+                context.l10n.minimumPercentageRequiredByTheBank,
                 isDarkMode,
               ),
               const SizedBox(height: 18),
 
               // الرصيد المتاح دلوقتي (Current Available Balance)
               Text(
-                isAr ? 'الرصيد المتاح دلوقتي' : 'Current Available Balance',
+                context.l10n.currentAvailableBalance,
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w700,
@@ -3917,9 +4167,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 onChanged: (_) => setState(() {}),
               ),
               _buildFieldHelpText(
-                isAr
-                    ? 'المبلغ الفعلي المتبقي للصرف حالياً بعد خصم المشتريات والمديونية.'
-                    : 'Actual remaining balance available to spend right now.',
+                context.l10n.actualRemainingBalanceAvailableToSpend,
                 isDarkMode,
               ),
             ] else if (type.id == 'gold' || type.id == 'silver') ...[
@@ -3927,7 +4175,11 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
               // PRECIOUS METALS (GOLD & SILVER)
               // الوزن + العيار + سعر الشراء + تاريخ الشراء + سعر الجرام اليوم + تحديث تلقائي + القيمة التقديرية
               // ==========================================
-              _buildPreciousMetalsSection(isDarkMode, isAr, isIOS, type),
+              ValueListenableBuilder<int>(
+                valueListenable: _metalQuoteRevision,
+                builder: (context, revision, child) =>
+                    _buildPreciousMetalsSection(isDarkMode, isAr, isIOS, type),
+              ),
             ] else ...[
               // ==========================================
               // STANDARD ACCOUNTS & INVESTMENTS
@@ -3939,7 +4191,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                           ? 'ما هي قيمته الآن؟'
                           : 'رصيد البداية')
                     : (type.id == 'investment'
-                          ? 'What is it worth now?'
+                          ? context.l10n.whatIsItWorthNow
                           : 'Starting Balance'),
                 style: TextStyle(
                   fontSize: 13.5,
@@ -3967,6 +4219,63 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 suffix: _buildSuffixPill(_selectedCurrency, isDarkMode),
                 onChanged: (_) => setState(() {}),
               ),
+              if (type.id == 'investment' &&
+                  _selectedPropertyCategory != PropertyCategory.stocksCrypto) ...[
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Text(
+                      context.l10n.howMuchDidYouPayLabel,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: isDarkMode
+                            ? const Color(0xFFE4E4E7)
+                            : const Color(0xFF27272A),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _initialFinancialAccountId != null
+                          ? '(${context.l10n.requiredForWalletPayment})'
+                          : context.l10n.optional,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: _initialFinancialAccountId != null
+                            ? const Color(0xFF059669)
+                            : (isDarkMode
+                                  ? const Color(0xFF71717A)
+                                  : const Color(0xFFA1A1AA)),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _buildAdaptiveTextField(
+                  controller: _assetPurchasePriceController,
+                  focusNode: _assetPurchasePriceFocusNode,
+                  placeholder: '0.00',
+                  isIOS: isIOS,
+                  isDarkMode: isDarkMode,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    color: isDarkMode ? Colors.white : Colors.black,
+                  ),
+                  suffix: _buildSuffixPill(_selectedCurrency, isDarkMode),
+                  onChanged: (_) => setState(() {}),
+                ),
+                if (_initialFinancialAccountId == null)
+                  _buildFieldHelpText(
+                    context.l10n.leaveBlankIfUnknownPurchaseCost,
+                    isDarkMode,
+                  ),
+                _buildAssetFundingPreviewCard(isDarkMode, isAr),
+              ],
             ],
 
             // Stocks & Crypto: Invested Amount, Live P&L Preview, and Update Reminder
@@ -3976,7 +4285,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
               Row(
                 children: [
                   Text(
-                    isAr ? 'إجمالي المبلغ المستثمر' : 'Total Amount Invested',
+                    context.l10n.totalAmountInvested,
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
@@ -3987,7 +4296,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    isAr ? '(اختياري)' : '(Optional)',
+                    context.l10n.optional,
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,
@@ -4017,17 +4326,13 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 onChanged: (_) => setState(() {}),
               ),
               _buildFieldHelpText(
-                isAr
-                    ? 'المبلغ الفعلي الذي قمت بإيداعه أو شرائه، لحساب صافي الأرباح والخسائر ونسبتها.'
-                    : 'Total principal invested or deposited, used to track profit/loss percentage.',
+                context.l10n.totalPrincipalInvestedOrDepositedUsed,
                 isDarkMode,
               ),
               _buildPnLPreviewBadge(isDarkMode, isAr),
               const SizedBox(height: 18),
               Text(
-                isAr
-                    ? 'كم مرة تريد تحديث قيمة المحفظة؟'
-                    : 'How often do you want to update it?',
+                context.l10n.howOftenDoYouWantTo,
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w700,
@@ -4044,7 +4349,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             if (type.id == 'investment') ...[
               const SizedBox(height: 18),
               Text(
-                isAr ? 'ملاحظة (اختياري)' : 'Note (optional)',
+                context.l10n.noteOptional3,
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w700,
@@ -4057,9 +4362,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
               _buildAdaptiveTextField(
                 controller: _noteController,
                 focusNode: _noteFocusNode,
-                placeholder: isAr
-                    ? 'مثال: رقم العقد، موقع العقار، تفاصيل إضافية...'
-                    : 'e.g. Contract ID, property location, details...',
+                placeholder: context.l10n.eGContractIdPropertyLocation,
                 isIOS: isIOS,
                 isDarkMode: isDarkMode,
                 keyboardType: TextInputType.text,
@@ -4097,10 +4400,16 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
 
             // ==========================================
             // ADDITIONAL ACCOUNT OPTIONS (TOGGLES)
-            // استبعاد من إجمالي الرصيد + سحوبات الـ ATM بتنزل هنا
-            // Omitted for Investment / Property per user specifications
+            // استبعاد من إجمالي الرصيد / صافي الثروة + مصدر الشراء المبدئي
             // ==========================================
-            if (type.id != 'investment') ...[
+            if (type.id == 'investment') ...[
+              const SizedBox(height: 18),
+              _buildPurchaseDateCard(isDarkMode, isAr),
+              const SizedBox(height: 18),
+              _buildMetalFundingSourceSelector(isDarkMode, isAr),
+              const SizedBox(height: 18),
+              _buildAccountOptionsSection(isDarkMode, isAr, type),
+            ] else ...[
               const SizedBox(height: 20),
               _buildAccountOptionsSection(isDarkMode, isAr, type),
             ],
@@ -4277,12 +4586,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                       const SizedBox(width: 5),
                       Text(
                         isAutoGuessed
-                            ? (isAr
-                                  ? 'تم اقتراح الأيقونة تلقائياً'
-                                  : 'Auto-selected icon')
-                            : (isAr
-                                  ? 'اضغط لتغيير الأيقونة'
-                                  : 'Tap to change icon'),
+                            ? (context.l10n.autoSelectedIcon)
+                            : (context.l10n.tapToChangeIcon),
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -4392,7 +4697,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          isAr ? 'البنك أو التطبيق' : 'Bank or App',
+          context.l10n.bankOrApp2,
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w700,
@@ -4437,9 +4742,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                       children: [
                         Text(
                           _selectedBank ??
-                              (isAr
-                                  ? 'اختر البنك أو المؤسسة'
-                                  : 'Select Bank or Issuer'),
+                              (context.l10n.selectBankOrIssuer),
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: _selectedBank != null
@@ -4458,10 +4761,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                         const SizedBox(height: 2),
                         Text(
                           _selectedBank != null
-                              ? (isAr ? 'اضغط لتغيير البنك' : 'Tap to change')
-                              : (isAr
-                                    ? 'مثل: الأهلي، مصر، CIB، QNB'
-                                    : 'e.g. CIB, NBE, Banque Misr'),
+                              ? (context.l10n.tapToChange)
+                              : (context.l10n.eGCibNbeBanqueMisr),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
@@ -4588,9 +4889,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       initialBank: _selectedBank,
     );
     if (selected != null && mounted) {
-      final isAr = Localizations.localeOf(context).languageCode == 'ar';
       final formattedName = _selectedTypeId == 'certificate'
-          ? (isAr ? 'شهادة $selected' : '$selected Certificate')
+          ? context.l10n.certificateNamed(selected)
           : selected;
       setState(() {
         _selectedBank = selected;
@@ -4620,7 +4920,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          isAr ? 'العملة' : 'Currency',
+          context.l10n.currency,
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w700,
@@ -4653,8 +4953,18 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                     context,
                     initialCurrency: _selectedCurrency,
                   );
-                  if (picked != null && mounted) {
-                    setState(() => _selectedCurrency = picked);
+                  if (picked != null && mounted && picked != _selectedCurrency) {
+                    setState(() {
+                      _selectedCurrency = picked;
+                      _metalQuotes = null;
+                    });
+                    _metalQuoteRevision.value++;
+                    if (_selectedTypeId == 'gold' || _selectedTypeId == 'silver') {
+                      _fetchLiveMetalQuotes();
+                      _loadHistoricalMetalPrice();
+                    } else if (_selectedTypeId == 'investment') {
+                      _syncAssetFundingFxRate();
+                    }
                   }
                 },
                 borderRadius: BorderRadius.circular(16),
@@ -4786,48 +5096,59 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
   // ==========================================
   // PRECIOUS METALS (GOLD & SILVER) HELPERS & SECTIONS
   // ==========================================
-  static const Map<String, double> _goldBasePricesEgp = {
-    '24': 4320.0,
-    '22': 3960.0,
-    '21': 3780.0,
-    '18': 3240.0,
-  };
-
-  static const Map<String, double> _silverBasePricesEgp = {
-    '999': 56.0,
-    '925': 51.8,
-    '900': 50.4,
-    '800': 44.8,
-  };
-
-  static const Map<String, double> _currencyToEgpRates = {
-    'EGP': 1.0,
-    'USD': 49.0,
-    'EUR': 53.0,
-    'GBP': 62.0,
-    'SAR': 13.06,
-    'AED': 13.34,
-    'KWD': 159.5,
-    'QAR': 13.45,
-    'BHD': 130.0,
-    'OMR': 127.3,
-    'JOD': 69.1,
-    'CAD': 35.5,
-    'AUD': 31.8,
-    'CHF': 56.5,
-    'JPY': 0.32,
-    'TRY': 1.42,
-  };
-
-  double _getTodayMetalPrice(String typeId, String karat, String currency) {
-    final rate = _currencyToEgpRates[currency.toUpperCase()] ?? 1.0;
-    final double baseEgp;
-    if (typeId == 'silver') {
-      baseEgp = _silverBasePricesEgp[karat] ?? 51.8;
-    } else {
-      baseEgp = _goldBasePricesEgp[karat] ?? 3780.0;
+  double? _getTodayMetalPrice(String typeId, String karat, String currency) {
+    if (_metalQuotes != null &&
+        _metalQuotes!.currency.toUpperCase() == currency.toUpperCase()) {
+      if (typeId == 'silver') {
+        final q = _metalQuotes!.silverByKarat[karat];
+        if (q != null && q > 0) return q;
+      } else {
+        final q = _metalQuotes!.goldByKarat[karat];
+        if (q != null && q > 0) return q;
+      }
     }
-    return baseEgp / rate;
+    return null;
+  }
+
+  bool get _metalPurchaseIsInPast =>
+      _metalPurchaseDate != null &&
+      DateUtils.dateOnly(_metalPurchaseDate!).isBefore(DateUtils.dateOnly(DateTime.now()));
+
+  double? _historicalMetalPricePerGram;
+  int _historicalMetalPriceRequestId = 0;
+
+  Future<void> _loadHistoricalMetalPrice() async {
+    final requestId = ++_historicalMetalPriceRequestId;
+    final date = _metalPurchaseDate;
+    setState(() => _historicalMetalPricePerGram = null);
+    if (!_metalPurchaseIsInPast || date == null) return;
+    final type = _selectedTypeId;
+    final karat = _selectedMetalKarat;
+    final currency = _selectedCurrency;
+    try {
+      final price = await AccountRepository().getHistoricalMetalPricePerGram(
+        metalType: type, karat: karat, currency: currency, date: date,
+      );
+      if (mounted && requestId == _historicalMetalPriceRequestId) {
+        setState(() => _historicalMetalPricePerGram = price);
+      }
+    } catch (_) {}
+  }
+
+  void _syncDefaultMetalPurchasePrice(double? marketPrice, double weight) {
+    if (_metalPurchasePriceWasEdited) return;
+    final suggestedPrice = _metalPurchaseIsInPast
+        ? _historicalMetalPricePerGram
+        : marketPrice;
+    final nextText = suggestedPrice != null && suggestedPrice > 0 && weight > 0
+        ? (suggestedPrice * weight).toStringAsFixed(2)
+        : '';
+    if (_metalPurchasePriceController.text != nextText) {
+      _metalPurchasePriceController.value = TextEditingValue(
+        text: nextText,
+        selection: TextSelection.collapsed(offset: nextText.length),
+      );
+    }
   }
 
   String _formatPriceNumber(double value, {int maxDecimals = 2}) {
@@ -4887,6 +5208,77 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     HapticFeedback.selectionClick();
     final now = DateTime.now();
     final initial = _metalPurchaseDate ?? now;
+    if (Platform.isIOS) {
+      final picked = await showCupertinoCalendarPicker(
+        context,
+        widgetRenderBox: _metalPurchaseDateButtonKey.currentContext?.findRenderObject() as RenderBox?,
+        initialDate: initial.isAfter(now) ? now : initial,
+        minimumDate: DateTime(2000, 1, 1),
+        maximumDate: DateUtils.dateOnly(now),
+        currentDate: DateUtils.dateOnly(now),
+        mainColor: isDarkMode ? Colors.white : const Color(0xFF17181C),
+        barrierColor: Colors.transparent,
+        dismissBehaviour: CalendarDismissBehavior.onOusideTapOrDateSelect,
+        containerDecoration: CalendarContainerDecoration(
+          backgroundColor: isDarkMode ? const Color(0xFF242428) : Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          backgroundType: CalendarBackgroundType.plainColor,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDarkMode ? 0.35 : 0.08),
+              blurRadius: 24,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        headerDecoration: CalendarHeaderDecoration(
+          mainColor: isDarkMode ? Colors.white : const Color(0xFF17181C),
+          monthDateStyle: TextStyle(
+            fontSize: 16.5,
+            fontWeight: FontWeight.w700,
+            color: isDarkMode ? Colors.white : Colors.black,
+          ),
+          monthDateArrowColor: isDarkMode ? Colors.white : Colors.black,
+          forwardButtonColor: isDarkMode ? Colors.white : Colors.black,
+          backwardButtonColor: isDarkMode ? Colors.white : Colors.black,
+        ),
+        weekdayDecoration: CalendarWeekdayDecoration(
+          textStyle: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: isDarkMode ? Colors.grey[400] : Colors.grey[500],
+          ),
+        ),
+        monthPickerDecoration: CalendarMonthPickerDecoration(
+          defaultDayStyle: CalendarMonthPickerDefaultDayStyle(
+            textStyle: TextStyle(fontSize: 18, color: isDarkMode ? Colors.white : Colors.black87),
+          ),
+          selectedDayStyle: CalendarMonthPickerSelectedDayStyle(
+            backgroundCircleColor: isDarkMode ? Colors.white : const Color(0xFF17181C),
+            textStyle: TextStyle(fontSize: 18, fontWeight: FontWeight.w700,
+                color: isDarkMode ? Colors.black : Colors.white),
+          ),
+          currentDayStyle: CalendarMonthPickerCurrentDayStyle(
+            textStyle: TextStyle(fontSize: 18, fontWeight: FontWeight.w700,
+                color: isDarkMode ? Colors.white : const Color(0xFF17181C)),
+          ),
+          selectedCurrentDayStyle: CalendarMonthPickerSelectedCurrentDayStyle(
+            backgroundCircleColor: isDarkMode ? Colors.white : const Color(0xFF17181C),
+            textStyle: TextStyle(fontSize: 18, fontWeight: FontWeight.w700,
+                color: isDarkMode ? Colors.black : Colors.white),
+          ),
+          disabledDayStyle: CalendarMonthPickerDisabledDayStyle(
+            textStyle: TextStyle(fontSize: 18,
+                color: isDarkMode ? Colors.grey[700] : Colors.grey[300]),
+          ),
+        ),
+      );
+      if (picked != null && mounted) {
+        setState(() => _metalPurchaseDate = picked);
+        _loadHistoricalMetalPrice();
+      }
+      return;
+    }
     final picked = await showDatePicker(
       context: context,
       initialDate: initial.isAfter(now) ? now : initial,
@@ -4916,6 +5308,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       setState(() {
         _metalPurchaseDate = picked;
       });
+      _loadHistoricalMetalPrice();
     }
   }
 
@@ -4943,17 +5336,17 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           _metalWeightController.text.trim().replaceAll(',', ''),
         ) ??
         0.0;
+    _syncDefaultMetalPurchasePrice(todayPrice, weight);
     final purchasePrice = double.tryParse(
       _metalPurchasePriceController.text.trim().replaceAll(',', ''),
     );
-    final estimatedTotal = weight * todayPrice;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // 1. الوزن بالجرام (Weight in Grams)
         Text(
-          isAr ? 'الوزن بالجرام' : 'Weight in Grams',
+          context.l10n.weightInGrams,
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w700,
@@ -4966,7 +5359,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         _buildAdaptiveTextField(
           controller: _metalWeightController,
           focusNode: _metalWeightFocusNode,
-          placeholder: isAr ? 'مثال: 50' : 'e.g. 50',
+          placeholder: context.l10n.eG50,
           isIOS: isIOS,
           isDarkMode: isDarkMode,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -4976,13 +5369,15 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             fontWeight: FontWeight.w900,
             color: isDarkMode ? Colors.white : Colors.black,
           ),
-          suffix: _buildSuffixPill(isAr ? 'جرام' : 'g', isDarkMode),
-          onChanged: (_) => setState(() {}),
+          suffix: _buildSuffixPill(context.l10n.g2, isDarkMode),
+          onChanged: (_) => setState(() {
+            if (!_metalPurchasePriceWasEdited) {
+              _syncDefaultMetalPurchasePrice(todayPrice, double.tryParse(_metalWeightController.text.trim().replaceAll(',', '')) ?? 0);
+            }
+          }),
         ),
         _buildFieldHelpText(
-          isAr
-              ? 'أدخل الوزن الإجمالي بالجرامات لحساب القيمة التقديرية بدقة.'
-              : 'Enter total weight in grams to calculate estimated value accurately.',
+          context.l10n.enterTotalWeightInGramsTo,
           isDarkMode,
         ),
         const SizedBox(height: 18),
@@ -4995,7 +5390,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         Row(
           children: [
             Text(
-              isAr ? 'سعر الشراء للجرام' : 'Purchase Price per Gram',
+              context.l10n.totalPurchasePrice,
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w700,
@@ -5006,7 +5401,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             ),
             const SizedBox(width: 6),
             Text(
-              isAr ? '(اختياري)' : '(Optional)',
+              context.l10n.optional,
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w500,
@@ -5021,18 +5416,21 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         _buildAdaptiveTextField(
           controller: _metalPurchasePriceController,
           focusNode: _metalPurchasePriceFocusNode,
-          placeholder: isAr ? 'مثال: 3,500' : 'e.g. 3,500',
+          placeholder: _metalPurchaseIsInPast
+              ? (context.l10n.enterWhatYouPaidOnThat)
+              : (context.l10n.totalForEnteredWeight),
           isIOS: isIOS,
           isDarkMode: isDarkMode,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           textInputAction: TextInputAction.done,
           suffix: _buildSuffixPill(_selectedCurrency, isDarkMode),
-          onChanged: (_) => setState(() {}),
+          onChanged: (_) {
+            _metalPurchasePriceWasEdited = true;
+            setState(() {});
+          },
         ),
         _buildFieldHelpText(
-          isAr
-              ? 'سعر الجرام وقت ما اشتريت لحساب الأرباح أو الخسائر التقديرية.'
-              : 'Price per gram when purchased to calculate your estimated return.',
+          context.l10n.totalPaidForTheEnteredWeight,
           isDarkMode,
         ),
         const SizedBox(height: 18),
@@ -5041,25 +5439,519 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         _buildPurchaseDateCard(isDarkMode, isAr),
         const SizedBox(height: 18),
 
-        // 5. سعر الجرام النهارده (Today's Live Market Price Card)
-        _buildTodayMarketPriceCard(isDarkMode, isAr, isGold, todayPrice),
-        const SizedBox(height: 12),
-
-        // 6. تحديث السعر تلقائياً (Auto-update Live Price Toggle)
-        _buildAutoUpdatePriceTile(isDarkMode, isAr),
-        const SizedBox(height: 18),
-
-        // 7. عرض القيمة التقديرية (Estimated Total Value Card)
+        // Show the result before the optional account settings.
         _buildMetalEstimatedValueCard(
           isDarkMode,
           isAr,
           weight,
           todayPrice,
-          estimatedTotal,
-          purchasePrice,
+          weight > 0 && purchasePrice != null ? purchasePrice / weight : null,
+        ),
+        const SizedBox(height: 20),
+        Text(
+          context.l10n.accountSettings,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: isDarkMode ? Colors.white : const Color(0xFF27272A),
+          ),
+        ),
+        const SizedBox(height: 10),
+        _buildAutoUpdatePriceTile(isDarkMode, isAr),
+        const SizedBox(height: 10),
+        _buildMetalFundingSourceSelector(isDarkMode, isAr),
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Widget _buildAssetFundingPreviewCard(bool isDarkMode, bool isAr) {
+    if (_initialFinancialAccountId == null) return const SizedBox.shrink();
+    final wallet = _availableFinancialAccounts
+        .where((a) => a.id == _initialFinancialAccountId)
+        .firstOrNull;
+    if (wallet == null) return const SizedBox.shrink();
+
+    final fromCurr = _selectedCurrency.trim().toUpperCase();
+    final toCurr = wallet.currency.trim().toUpperCase();
+    final bool needsFx = fromCurr != toCurr;
+    final paid = double.tryParse(
+      _assetPurchasePriceController.text.trim().replaceAll(',', ''),
+    );
+    final bool hasPaid = paid != null && paid > 0;
+    final positiveGreen = isDarkMode
+        ? const Color(0xFF10B981)
+        : const Color(0xFF059669);
+    final muted = isDarkMode ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
+
+    if (_isLoadingAssetFx) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: isDarkMode ? const Color(0xFF141418) : const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isDarkMode ? Colors.white10 : const Color(0xFFE4E4E7),
+            ),
+          ),
+          child: Row(
+            children: [
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CupertinoActivityIndicator(radius: 7),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                context.l10n.fetchingExchangeRate,
+                style: TextStyle(fontSize: 12, color: muted),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (needsFx && (_assetFxFailed || _assetFxRate == null || _assetFxRate! <= 0)) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: const Color(0xFFEF4444).withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: const Color(0xFFEF4444).withValues(alpha: 0.35),
+            ),
+          ),
+          child: Text(
+            context.l10n.exchangeRateUnavailableForConversion(fromCurr, toCurr),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFFEF4444),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (!hasPaid) return const SizedBox.shrink();
+
+    final rate = needsFx ? _assetFxRate! : 1.0;
+    final deduct = double.parse((paid * rate).toStringAsFixed(2));
+    final fmt = NumberFormat('#,##0.##', 'en_US');
+    final walletSym = getCurrencySymbol(wallet.currency, isAr: isAr);
+    final formattedDeduct = isAr
+        ? '${fmt.format(deduct)} $walletSym'
+        : '$walletSym ${fmt.format(deduct)}';
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: positiveGreen.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: positiveGreen.withValues(alpha: 0.28)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              context.l10n.willDeductAmountFromWallet(
+                formattedDeduct,
+                wallet.name,
+              ),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: positiveGreen,
+              ),
+            ),
+            if (needsFx) ...[
+              const SizedBox(height: 4),
+              Text(
+                '1 $fromCurr = ${rate.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '')} $toCurr',
+                style: TextStyle(fontSize: 11.5, color: muted),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMetalFundingSourceSelector(bool isDarkMode, bool isAr) {
+    final cardBgColor = isDarkMode ? const Color(0xFF141418) : Colors.white;
+    final borderColor = isDarkMode
+        ? Colors.white.withValues(alpha: 0.10)
+        : const Color(0xFFE4E4E7);
+
+    final selectedAcc = _availableFinancialAccounts.firstWhere(
+      (a) => a.id == _initialFinancialAccountId,
+      orElse: () => const AccountItem(
+        id: '',
+        name: '',
+        type: '',
+        balance: 0,
+        icon: Icons.money_off,
+      ),
+    );
+    final hasSelected = selectedAcc.id.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              context.l10n.paidFrom,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: isDarkMode
+                    ? const Color(0xFFE4E4E7)
+                    : const Color(0xFF27272A),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              context.l10n.optional,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: isDarkMode
+                    ? const Color(0xFF71717A)
+                    : const Color(0xFFA1A1AA),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _pickInitialFundingAccount(isDarkMode, isAr),
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: cardBgColor,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: borderColor, width: 1.0),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: (isDarkMode ? Colors.white : Colors.black)
+                          .withValues(alpha: 0.07),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      hasSelected ? selectedAcc.icon : Icons.money_off_rounded,
+                      size: 18,
+                      color: isDarkMode ? Colors.white : Colors.black,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          hasSelected
+                              ? selectedAcc.name
+                              : (context.l10n.notFromAnAccountDefault),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: isDarkMode ? Colors.white : Colors.black,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          hasSelected
+                              ? (context.l10n.purchaseCostWillBeDeductedFrom)
+                              : (context.l10n.quantityAddedWithoutChangingAnyCash),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: isDarkMode
+                                ? const Color(0xFF71717A)
+                                : const Color(0xFFA1A1AA),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    appForwardIconOf(context),
+                    size: 13,
+                    color: isDarkMode
+                        ? const Color(0xFF71717A)
+                        : const Color(0xFFA1A1AA),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        _buildFieldHelpText(
+          context.l10n.defaultIsExternalPurchaseNotTouching,
+          isDarkMode,
         ),
       ],
     );
+  }
+
+  Future<void> _pickInitialFundingAccount(bool isDarkMode, bool isAr) async {
+    HapticFeedback.selectionClick();
+    final isIOS = Platform.isIOS;
+    Widget buildSheet(BuildContext ctx) {
+        final textColor = isDarkMode ? Colors.white : const Color(0xFF17181C);
+        final mutedColor = isDarkMode ? const Color(0xFF9A9AA2) : const Color(0xFF777981);
+        final sheetColor = isDarkMode ? const Color(0xFF121214) : Colors.white;
+        final accounts = _availableFinancialAccounts;
+        final sheetHeight = (185.0 + accounts.length * 70.0)
+            .clamp(255.0, MediaQuery.sizeOf(ctx).height * 0.72);
+
+        Widget option({
+          required String title,
+          required String subtitle,
+          required IconData icon,
+          required bool selected,
+          required String id,
+        }) => InkWell(
+          onTap: () => Navigator.pop(ctx, id),
+          splashFactory: NoSplash.splashFactory,
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.pressed)) {
+              return isDarkMode
+                  ? Colors.white.withValues(alpha: 0.07)
+                  : Colors.black.withValues(alpha: 0.045);
+            }
+            return Colors.transparent;
+          }),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: isIOS ? 14 : 12, vertical: isIOS ? 10 : 12),
+            child: Row(
+              children: [
+                Container(
+                  width: isIOS ? 38 : 40,
+                  height: isIOS ? 38 : 40,
+                  decoration: BoxDecoration(
+                    color: isDarkMode ? Colors.white.withValues(alpha: 0.09) : const Color(0xFFF1F3F4),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, size: 20, color: textColor),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: textColor, fontSize: isIOS ? 15.5 : 15, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 3),
+                      Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: mutedColor, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                Container(
+                  width: 23,
+                  height: 23,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected ? textColor : Colors.transparent,
+                    border: Border.all(
+                      color: selected ? textColor : mutedColor.withValues(alpha: 0.35),
+                      width: 1.6,
+                    ),
+                  ),
+                  child: selected
+                      ? Icon(Icons.check_rounded, size: 17,
+                          color: isDarkMode ? const Color(0xFF1C1C1E) : Colors.white)
+                      : null,
+                ),
+              ],
+            ),
+          ),
+        );
+
+        final sheet = Column(
+            children: [
+              if (!isIOS) ...[
+                const SizedBox(height: 10),
+                Container(width: 36, height: 4,
+                    decoration: BoxDecoration(color: mutedColor.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(3))),
+              ],
+              Padding(
+                padding: EdgeInsets.fromLTRB(isIOS ? 22 : 20, 16, isIOS ? 22 : 20, isIOS ? 14 : 15),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(context.l10n.paidFrom,
+                          style: TextStyle(color: textColor, fontSize: isIOS ? 23 : 20, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 10),
+                      Text(
+                        context.l10n.chooseTheAccountYouPaidFrom,
+                        style: TextStyle(color: mutedColor, fontSize: isIOS ? 14 : 12, height: 1.35),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  controller: isIOS ? ScrollControllerProvider.of(ctx)?.controller : null,
+                  physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    if (isIOS) ...[
+                      if (accounts.isNotEmpty)
+                        Container(
+                          decoration: BoxDecoration(
+                            color: isDarkMode ? const Color(0xFF1D1D20) : const Color(0xFFF5F5F6),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Column(
+                            children: [
+                              for (var i = 0; i < accounts.length; i++) ...[
+                                if (i > 0)
+                                  Divider(
+                                    height: 1,
+                                    indent: isAr ? 14 : 64,
+                                    endIndent: isAr ? 64 : 14,
+                                    color: mutedColor.withValues(alpha: 0.14),
+                                  ),
+                                option(
+                                  title: accounts[i].name,
+                                  subtitle: accounts[i].currency,
+                                  icon: accounts[i].icon,
+                                  selected: _initialFinancialAccountId == accounts[i].id,
+                                  id: accounts[i].id,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      if (accounts.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                      ],
+                      Container(
+                        decoration: BoxDecoration(
+                          color: isDarkMode ? const Color(0xFF1D1D20) : const Color(0xFFF5F5F6),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: option(
+                          title: context.l10n.notFromAnAccount,
+                          subtitle: context.l10n.aGiftOrGoldYouAlready,
+                          icon: Icons.card_giftcard_rounded,
+                          selected: _initialFinancialAccountId == null,
+                          id: '',
+                        ),
+                      ),
+                    ] else if (accounts.isNotEmpty)
+                      Container(
+                        decoration: BoxDecoration(
+                          color: isIOS
+                              ? (isDarkMode ? const Color(0xFF1C1C1F) : const Color(0xFFF7F7F8))
+                              : (isDarkMode ? const Color(0xFF29292D) : Colors.white),
+                          borderRadius: BorderRadius.circular(isIOS ? 21 : 16),
+                          border: Border.all(color: mutedColor.withValues(alpha: isIOS ? 0.22 : 0.15)),
+                        ),
+                        child: Column(
+                          children: [
+                            for (var i = 0; i < accounts.length; i++) ...[
+                              if (i > 0) Divider(
+                                height: 1,
+                                indent: isAr ? 16 : 76,
+                                endIndent: isAr ? 76 : 16,
+                                color: mutedColor.withValues(alpha: 0.16),
+                              ),
+                              option(
+                                title: accounts[i].name,
+                                subtitle: accounts[i].currency,
+                                icon: accounts[i].icon,
+                                selected: _initialFinancialAccountId == accounts[i].id,
+                                id: accounts[i].id,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    if (!isIOS) const SizedBox(height: 16),
+                    if (!isIOS) Container(
+                      decoration: BoxDecoration(
+                        color: isIOS
+                            ? (isDarkMode ? const Color(0xFF1C1C1F) : const Color(0xFFF7F7F8))
+                            : (isDarkMode ? const Color(0xFF29292D) : Colors.white),
+                        borderRadius: BorderRadius.circular(isIOS ? 21 : 16),
+                        border: Border.all(color: mutedColor.withValues(alpha: isIOS ? 0.22 : 0.15)),
+                      ),
+                      child: option(
+                        title: context.l10n.notFromAnAccount,
+                        subtitle: context.l10n.aGiftOrGoldYouAlready,
+                        icon: Icons.card_giftcard_rounded,
+                        selected: _initialFinancialAccountId == null,
+                        id: '',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: MediaQuery.paddingOf(ctx).bottom + 8),
+            ],
+        );
+        return isIOS
+            ? Material(color: sheetColor, child: sheet)
+            : SizedBox(height: sheetHeight, child: sheet);
+    }
+
+    final selectedId = isIOS
+        ? await GlassModalSheet.present<String>(
+            context: context,
+            halfSize: 0.69,
+            fullSize: 0.87,
+            initialState: GlassSheetState.half,
+            platformViewBackdrop: false,
+            settings: LiquidGlassSettings(
+              thickness: 0,
+              blur: 0,
+              glassColor: isDarkMode ? const Color(0xFF121214) : Colors.white,
+              chromaticAberration: 0,
+              lightIntensity: 0,
+              ambientStrength: 0,
+              fresnelStrength: 0,
+              refractiveIndex: 1,
+              glowIntensity: 0,
+              shadowElevation: 0,
+            ),
+            builder: buildSheet,
+          )
+        : await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: isDarkMode ? const Color(0xFF1C1C1E) : const Color(0xFFF7F7F8),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      builder: buildSheet,
+    );
+    if (selectedId != null && mounted) {
+      setState(() => _initialFinancialAccountId = selectedId.isEmpty ? null : selectedId);
+      _syncAssetFundingFxRate();
+    }
   }
 
   Widget _buildKaratSegmentedTabs(
@@ -5085,7 +5977,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              isAr ? 'العيار' : 'Karat / Purity',
+              context.l10n.karatPurity2,
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w700,
@@ -5104,12 +5996,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
               ),
               child: Text(
                 isGold
-                    ? (isAr
-                          ? 'عيار $_selectedMetalKarat'
-                          : '$_selectedMetalKarat Karat')
-                    : (isAr
-                          ? 'فضة عيار $_selectedMetalKarat'
-                          : 'Silver $_selectedMetalKarat'),
+                    ? context.l10n.karatLabel(_selectedMetalKarat)
+                    : context.l10n.silverKaratLabel(_selectedMetalKarat),
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
@@ -5125,16 +6013,16 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             final isSelected = _selectedMetalKarat == k;
             String subtitle = '';
             if (isGold) {
-              subtitle = isAr ? 'عيار' : 'k';
+              subtitle = context.l10n.k;
             } else {
               if (k == '999') {
-                subtitle = isAr ? 'نقي' : 'Pure';
+                subtitle = context.l10n.pure;
               } else if (k == '925') {
-                subtitle = isAr ? 'استرليني' : 'Sterling';
+                subtitle = context.l10n.sterling;
               } else if (k == '900') {
-                subtitle = isAr ? 'عملات' : 'Coins';
+                subtitle = context.l10n.coins;
               } else {
-                subtitle = isAr ? 'شائع' : 'Common';
+                subtitle = context.l10n.common;
               }
             }
 
@@ -5148,7 +6036,13 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                   child: InkWell(
                     onTap: () {
                       HapticFeedback.selectionClick();
-                      setState(() => _selectedMetalKarat = k);
+                      setState(() {
+                        _selectedMetalKarat = k;
+                        if (!_metalPurchaseIsInPast) {
+                          _metalPurchasePriceWasEdited = false;
+                        }
+                      });
+                      _loadHistoricalMetalPrice();
                     },
                     borderRadius: BorderRadius.circular(12),
                     child: AnimatedContainer(
@@ -5219,13 +6113,65 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         ? Colors.white.withValues(alpha: 0.10)
         : const Color(0xFFE4E4E7);
 
+    if (Platform.isIOS) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.l10n.purchaseDate,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: isDarkMode ? Colors.white : const Color(0xFF27272A),
+            ),
+          ),
+          const SizedBox(height: 9),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: _metalPurchaseDateButtonKey,
+              onTap: () => _selectPurchaseDate(context, isDarkMode, isAr),
+              borderRadius: BorderRadius.circular(22),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                decoration: BoxDecoration(
+                  color: isDarkMode
+                      ? Colors.white.withValues(alpha: 0.11)
+                      : Colors.black.withValues(alpha: 0.065),
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(CupertinoIcons.calendar, size: 16,
+                        color: isDarkMode ? Colors.white : const Color(0xFF27272A)),
+                    const SizedBox(width: 8),
+                    Text(
+                      _metalPurchaseDate != null
+                          ? _formatMetalDate(_metalPurchaseDate!, isAr)
+                          : (context.l10n.today),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: isDarkMode ? Colors.white : const Color(0xFF17181C),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             Text(
-              isAr ? 'تاريخ الشراء' : 'Purchase Date',
+              context.l10n.purchaseDate2,
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w700,
@@ -5236,7 +6182,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             ),
             const SizedBox(width: 6),
             Text(
-              isAr ? '(اختياري)' : '(Optional)',
+              context.l10n.optional,
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w500,
@@ -5284,9 +6230,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                         Text(
                           _metalPurchaseDate != null
                               ? _formatMetalDate(_metalPurchaseDate!, isAr)
-                              : (isAr
-                                    ? 'اضغط لاختيار تاريخ الشراء'
-                                    : 'Tap to select purchase date'),
+                              : (context.l10n.tapToSelectPurchaseDate),
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: _metalPurchaseDate != null
@@ -5309,6 +6253,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                       onTap: () {
                         HapticFeedback.lightImpact();
                         setState(() => _metalPurchaseDate = null);
+                        _loadHistoricalMetalPrice();
                       },
                       child: Container(
                         padding: const EdgeInsets.all(4),
@@ -5340,135 +6285,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           ),
         ),
         _buildFieldHelpText(
-          isAr
-              ? 'تاريخ شرائك هيتعلم تلقائياً على الرسم البياني لمتابعة حركة السعر من وقتها.'
-              : 'Your purchase date will be marked on the chart to track performance since that day.',
+          context.l10n.yourPurchaseDateWillBeMarked,
           isDarkMode,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildTodayMarketPriceCard(
-    bool isDarkMode,
-    bool isAr,
-    bool isGold,
-    double todayPrice,
-  ) {
-    final cardBgColor = isDarkMode ? const Color(0xFF141418) : Colors.white;
-    final borderColor = isDarkMode
-        ? Colors.white.withValues(alpha: 0.10)
-        : const Color(0xFFE4E4E7);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              isAr ? 'سعر الجرام اليوم (السوق)' : 'Today\'s Market Price / g',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: isDarkMode
-                    ? const Color(0xFFE4E4E7)
-                    : const Color(0xFF27272A),
-              ),
-            ),
-            // Live Indicator badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-              decoration: BoxDecoration(
-                color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: const Color(0xFF10B981).withValues(alpha: 0.35),
-                  width: 0.8,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF10B981),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    isAr ? 'مباشر الآن' : 'Live Benchmark',
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF10B981),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            color: cardBgColor,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: borderColor, width: 1.0),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    _formatPriceNumber(todayPrice, maxDecimals: 2),
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -0.5,
-                      color: isDarkMode ? Colors.white : Colors.black,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '$_selectedCurrency / ${isAr ? 'جرام' : 'g'}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: isDarkMode
-                          ? const Color(0xFFA1A1AA)
-                          : const Color(0xFF71717A),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                isGold
-                    ? (isAr
-                          ? 'محدث تلقائياً لذهب عيار $_selectedMetalKarat بالـ $_selectedCurrency'
-                          : 'Updated for $_selectedMetalKarat Karat Gold in $_selectedCurrency')
-                    : (isAr
-                          ? 'محدث تلقائياً لفضة عيار $_selectedMetalKarat بالـ $_selectedCurrency'
-                          : 'Updated for $_selectedMetalKarat Silver in $_selectedCurrency'),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color: isDarkMode
-                      ? const Color(0xFF71717A)
-                      : const Color(0xFFA1A1AA),
-                ),
-              ),
-            ],
-          ),
         ),
       ],
     );
@@ -5488,10 +6306,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       ),
       child: _buildToggleOptionTile(
         icon: Icons.sync_rounded,
-        title: isAr ? 'تحديث السعر تلقائياً' : 'Auto-update Market Price',
-        subtitle: isAr
-            ? 'متابعة تغيرات أسعار السوق اليومية وتحديث قيمة رصيدك تلقائياً'
-            : 'Track daily market movements and keep your balance up to date',
+        title: context.l10n.autoUpdateMarketPrice,
+        subtitle: context.l10n.keepTheValueInSyncWith,
         value: _autoUpdateMetalPrice,
         isDarkMode: isDarkMode,
         onChanged: (val) => setState(() => _autoUpdateMetalPrice = val),
@@ -5503,8 +6319,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     bool isDarkMode,
     bool isAr,
     double weight,
-    double todayPrice,
-    double estimatedTotal,
+    double? todayPrice,
     double? purchasePrice,
   ) {
     final cardBgColor = isDarkMode ? const Color(0xFF141418) : Colors.white;
@@ -5516,16 +6331,27 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     final double? totalCost = hasPurchasePrice && weight > 0
         ? (weight * purchasePrice)
         : null;
-    final double? pnl = totalCost != null ? (estimatedTotal - totalCost) : null;
-    final double? pnlPct = totalCost != null && totalCost > 0
-        ? (pnl! / totalCost) * 100
+
+    final bool hasMarketPrice = todayPrice != null && todayPrice > 0;
+    final double? estimatedTotal = hasMarketPrice && weight > 0
+        ? (weight * todayPrice)
+        : null;
+
+    // Display value: market valuation if available, otherwise cost basis if available, otherwise 0
+    final double displayValue = estimatedTotal ?? (totalCost ?? 0.0);
+
+    final double? pnl = (estimatedTotal != null && totalCost != null)
+        ? (estimatedTotal - totalCost)
+        : null;
+    final double? pnlPct = (pnl != null && totalCost != null && totalCost > 0)
+        ? (pnl / totalCost) * 100
         : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          isAr ? 'عرض القيمة التقديرية' : 'Estimated Total Value',
+          context.l10n.currentValue2,
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w700,
@@ -5561,21 +6387,26 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.all(6),
+                        width: 7,
+                        height: 7,
                         decoration: BoxDecoration(
-                          color: (isDarkMode ? Colors.white : Colors.black)
-                              .withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(
-                          Icons.auto_awesome_rounded,
-                          size: 16,
-                          color: isDarkMode ? Colors.white : Colors.black,
+                          color: hasMarketPrice
+                              ? const Color(0xFF28856B)
+                              : const Color(0xFF92949A),
+                          shape: BoxShape.circle,
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 7),
                       Text(
-                        isAr ? 'صافي القيمة الحالية' : 'Net Current Value',
+                        _isLoadingMetalQuotes
+                            ? (context.l10n.updatingPrice)
+                            : hasMarketPrice
+                            ? (_metalQuotes?.isMetalLive(_selectedTypeId) == true
+                                  ? (context.l10n.liveMarketPrice)
+                                  : (context.l10n.lastSavedPrice))
+                            : (hasPurchasePrice
+                                  ? (context.l10n.atPurchaseCost)
+                                  : (context.l10n.priceUnavailable)),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -5588,7 +6419,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                   ),
                   if (weight > 0)
                     Text(
-                      '${_formatPriceNumber(weight, maxDecimals: 3)} ${isAr ? 'جرام' : 'g'}',
+                      '${_formatPriceNumber(weight, maxDecimals: 3)} ${context.l10n.g2}',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -5603,7 +6434,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 textBaseline: TextBaseline.alphabetic,
                 children: [
                   Text(
-                    _formatPriceNumber(estimatedTotal, maxDecimals: 2),
+                    _formatPriceNumber(displayValue, maxDecimals: 2),
                     style: TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.w900,
@@ -5624,10 +6455,43 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                   ),
                 ],
               ),
-              if (weight > 0) ...[
-                const SizedBox(height: 4),
+              const SizedBox(height: 4),
+              if (weight > 0 && hasMarketPrice)
                 Text(
-                  '${_formatPriceNumber(weight, maxDecimals: 3)} ${isAr ? 'جرام' : 'g'} × ${_formatPriceNumber(todayPrice, maxDecimals: 2)} $_selectedCurrency',
+                  '${_formatPriceNumber(weight, maxDecimals: 3)} ${context.l10n.g2} × ${_formatPriceNumber(todayPrice, maxDecimals: 2)} $_selectedCurrency (تقييم سوقي)',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: isDarkMode
+                        ? const Color(0xFF71717A)
+                        : const Color(0xFFA1A1AA),
+                  ),
+                )
+              else if (weight > 0 && hasPurchasePrice)
+                Text(
+                  context.l10n.calculatedFromActualPurchasePriceMarket,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: isDarkMode
+                        ? const Color(0xFFF59E0B)
+                        : const Color(0xFFD97706),
+                  ),
+                )
+              else if (weight > 0)
+                Text(
+                  context.l10n.marketValuationUnavailableEnterPurchasePrice,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: isDarkMode
+                        ? const Color(0xFF71717A)
+                        : const Color(0xFFA1A1AA),
+                  ),
+                )
+              else
+                Text(
+                  context.l10n.enterWeightInGramsToCalculate,
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
@@ -5636,23 +6500,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                         : const Color(0xFFA1A1AA),
                   ),
                 ),
-              ] else ...[
-                const SizedBox(height: 4),
-                Text(
-                  isAr
-                      ? 'أدخل الوزن بالجرام لحساب القيمة التقديرية'
-                      : 'Enter weight in grams to calculate value',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: isDarkMode
-                        ? const Color(0xFF71717A)
-                        : const Color(0xFFA1A1AA),
-                  ),
-                ),
-              ],
 
-              // Profit/Loss & Cost Breakdown if purchase price is present
+              // Profit/Loss & Cost Breakdown if purchase price is present and market price exists
               if (hasPurchasePrice &&
                   totalCost != null &&
                   pnl != null &&
@@ -5672,7 +6521,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isAr ? 'إجمالي تكلفة الشراء' : 'Total Purchase Cost',
+                          context.l10n.totalPurchaseCost,
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
@@ -5995,6 +6844,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         child: NeoTextField(
           controller: controller,
           focusNode: focusNode,
+          cursorColor: isDarkMode ? Colors.white : const Color(0xFF17181C),
           placeholder: placeholder,
           keyboardType: keyboardType,
           textInputAction: textInputAction,
@@ -6022,6 +6872,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     return TextField(
       controller: controller,
       focusNode: focusNode,
+      cursorColor: isDarkMode ? Colors.white : const Color(0xFF17181C),
       keyboardType: keyboardType,
       textInputAction: textInputAction,
       keyboardAppearance: isDarkMode ? Brightness.dark : Brightness.light,
@@ -6130,7 +6981,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        isAr ? 'حفظ الحساب' : 'Save Account',
+                        context.l10n.saveAccount,
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
@@ -6154,7 +7005,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     bool isAr,
     AccountTypeDefinition type,
   ) {
-    final isMetal = type.id == 'gold' || type.id == 'silver';
+    final isWealthAsset = type.id == 'gold' || type.id == 'silver' || type.id == 'investment';
     final cardBgColor = isDarkMode ? const Color(0xFF141418) : Colors.white;
     final borderColor = isDarkMode
         ? Colors.white.withValues(alpha: 0.10)
@@ -6164,7 +7015,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          isAr ? 'خيارات إضافية' : 'Additional Options',
+          context.l10n.additionalOptions,
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w700,
@@ -6194,20 +7045,12 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
               // 1. Exclude from Total / Net Worth
               _buildToggleOptionTile(
                 icon: Icons.visibility_off_outlined,
-                title: isMetal
-                    ? (isAr
-                          ? 'استبعاد من صافي الثروة'
-                          : 'Exclude from Net Worth')
-                    : (isAr
-                          ? 'استبعاد من إجمالي الرصيد'
-                          : 'Exclude from Total Balance'),
-                subtitle: isMetal
-                    ? (isAr
-                          ? 'إخفاء من الإجمالي، ومش هيتحسب ضمن صافي الثروة في الصفحة الرئيسية'
-                          : 'Balance won\'t count toward your net worth on the home screen')
-                    : (isAr
-                          ? 'رصيده ومعاملاته مش هيتحسبوا في صافي الثروة بالصفحة الرئيسية'
-                          : 'Balance & transactions won\'t count toward your net worth'),
+                title: isWealthAsset
+                    ? (context.l10n.excludeFromNetWorth)
+                    : (context.l10n.excludeFromTotalBalance),
+                subtitle: isWealthAsset
+                    ? (context.l10n.balanceWonTCountTowardYour)
+                    : (context.l10n.balanceTransactionsWonTCountToward),
                 value: _excludeFromTotal,
                 isDarkMode: isDarkMode,
                 onChanged: (val) => setState(() => _excludeFromTotal = val),
@@ -6225,12 +7068,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 ),
                 _buildToggleOptionTile(
                   icon: Icons.bolt_rounded,
-                  title: isAr
-                      ? 'إضافة عمولة إنستاباي تلقائياً'
-                      : 'Auto-add InstaPay transfer fee',
-                  subtitle: isAr
-                      ? 'إنستاباي بيخصم عمولة 0.1% بحد أقصى 20 جنيه.\n• لو بنكك بيضيف العمولة دي في مبلغ الرسالة تلقائياً: اقفل ده.\n• لو بنكك بيعرض المبلغ الأصلي بس: سيبه مفعّل عشان نضيف العمولة تلقائياً ويطابق اللي اتخصم فعلياً.'
-                      : 'InstaPay deducts a 0.1% fee (max 20 EGP).\n• If your bank includes this fee in the SMS amount, turn this off.\n• If your bank only shows the base transfer amount, leave this on so we auto-add the fee to match your actual deduction.',
+                  title: context.l10n.autoAddInstapayTransferFee,
+                  subtitle: context.l10n.instapayDeductsA01Fee,
                   value: _autoAddInstapayFee,
                   isDarkMode: isDarkMode,
                   onChanged: (val) => setState(() => _autoAddInstapayFee = val),
@@ -6249,12 +7088,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 ),
                 _buildToggleOptionTile(
                   icon: Icons.local_atm_rounded,
-                  title: isAr
-                      ? 'سحوبات الـ ATM بتنزل هنا'
-                      : 'Deposit ATM Withdrawals Here',
-                  subtitle: isAr
-                      ? 'رسائل سحب الكاش من البنك هتتحول تلقائياً للحساب ده لتفادي ازدواج المصاريف'
-                      : 'Cash withdrawals from bank will auto-transfer here to prevent double spending',
+                  title: context.l10n.depositAtmWithdrawalsHere,
+                  subtitle: context.l10n.cashWithdrawalsFromBankWillAuto,
                   value: _receiveAtmWithdrawals,
                   isDarkMode: isDarkMode,
                   onChanged: (val) =>
@@ -6399,8 +7234,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         child: GlassSwitch(
           value: value,
           useOwnLayer: true,
-          width: 58.0,
-          height: 30.0,
+          width: 68.0,
+          height: 32.0,
           activeColor:
               activeColor ??
               (isDarkMode

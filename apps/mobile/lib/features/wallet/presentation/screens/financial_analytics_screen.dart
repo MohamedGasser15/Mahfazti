@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
@@ -161,7 +162,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
       final accountsList = <AccountItem>[
         AccountItem(
           id: 'all',
-          name: isAr ? 'كل الحسابات' : 'All Accounts',
+          name: context.l10n.allAccounts3,
           type: 'all',
           balance: balance,
           income: income,
@@ -172,7 +173,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
         ),
         AccountItem(
           id: 'main',
-          name: isAr ? 'الحساب الرئيسي' : 'Main Account',
+          name: context.l10n.mainAccount,
           type: 'main',
           balance: balance,
           income: income,
@@ -212,7 +213,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
           ? _accounts.first
           : AccountItem(
               id: 'all',
-              name: isAr ? 'كل الحسابات' : 'All Accounts',
+              name: context.l10n.allAccounts3,
               type: 'all',
               balance: 0.0,
               income: 0.0,
@@ -293,7 +294,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
   String _formatMoney(double amount, {bool showSign = false}) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final symbol = _currencyCode == 'EGP'
-        ? (isAr ? 'ج.م' : 'EGP')
+        ? (context.l10n.egp)
         : getCurrencySymbol(_currencyCode, isAr: isAr);
     final formattedNumber = NumberFormat(
       '#,##0',
@@ -354,7 +355,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                 child: Opacity(
                   opacity: progress,
                   child: Text(
-                    isAr ? 'التحليلات' : 'Analytics',
+                    context.l10n.analytics3,
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
@@ -454,7 +455,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(4, 2, 4, 16),
                       child: Text(
-                        isAr ? 'التحليلات' : 'Analytics',
+                        context.l10n.analytics3,
                         style: TextStyle(
                           fontSize: 34,
                           fontWeight: FontWeight.w800,
@@ -476,7 +477,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
 
                   // 3. Money Flow Section Header (Clean Title as in reference image)
                   Text(
-                    isAr ? 'تدفق الأموال' : 'Money Flow',
+                    context.l10n.moneyFlow3,
                     style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
@@ -533,9 +534,9 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
 
     final selectedAcc = _selectedAccount;
     final accLabel = selectedAcc.isAll
-        ? (isAr ? 'كل الحسابات' : 'All Accounts')
+        ? (context.l10n.allAccounts3)
         : (selectedAcc.id == 'main'
-              ? (isAr ? 'الحساب الرئيسي' : 'Main Account')
+              ? (context.l10n.mainAccount)
               : (selectedAcc.bankName ?? selectedAcc.name));
 
     return Row(
@@ -659,7 +660,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
         children: [
           // "Spent" label
           Text(
-            isAr ? 'المصروفات' : 'Spent',
+            context.l10n.spent2,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w500,
@@ -746,7 +747,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isAr ? 'الدخل' : 'Income',
+                  context.l10n.income4,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
@@ -794,7 +795,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isAr ? 'صافي التدفق' : 'Net cashflow',
+                  context.l10n.netCashflow,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
@@ -818,8 +819,8 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                 const SizedBox(height: 4),
                 Text(
                   isSurplus
-                      ? (isAr ? 'إيجابي' : 'Positive')
-                      : (isAr ? 'سلبي' : 'Negative'),
+                      ? (context.l10n.positive)
+                      : (context.l10n.negative),
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -910,7 +911,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  isAr ? 'معدل الادخار' : 'Savings rate',
+                  context.l10n.savingsRate3,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
@@ -945,7 +946,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                     ),
                   ),
                   TextSpan(
-                    text: isAr ? 'مما كسبته' : 'of what you earned',
+                    text: context.l10n.ofWhatYouEarned,
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w500,
@@ -1215,7 +1216,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
 
               // Section Title: "Where it goes"
               Text(
-                isAr ? 'أين تذهب أموالك' : 'Where it goes',
+                context.l10n.whereItGoes,
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
@@ -1277,9 +1278,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                           padding: const EdgeInsets.symmetric(vertical: 20),
                           child: Center(
                             child: Text(
-                              isAr
-                                  ? 'لا توجد مصروفات مسجلة لهذه الفترة'
-                                  : 'No expenses recorded for this period',
+                              context.l10n.noExpensesRecordedForThisPeriod,
                               style: TextStyle(
                                 fontSize: 14,
                                 color: textSecondary,
@@ -1327,8 +1326,8 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
     required bool showByGroups,
     required ValueChanged<bool> onChanged,
   }) {
-    final categoriesLabel = isAr ? 'الفئات' : 'Categories';
-    final groupsLabel = isAr ? 'المجموعات' : 'Groups';
+    final categoriesLabel = context.l10n.categories;
+    final groupsLabel = context.l10n.groups;
     final isGlass = isIOS && PlatformInfo.isIOS26OrHigher();
 
     if (isGlass) {
@@ -1549,8 +1548,8 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
         result.add(
           SpendingCategoryItem(
             id: 'group_ungrouped',
-            nameAr: isAr ? 'غير مصنفة' : 'Ungrouped',
-            nameEn: isAr ? 'غير مصنفة' : 'Ungrouped',
+            nameAr: context.l10n.ungrouped,
+            nameEn: context.l10n.ungrouped,
             emoji: '',
             icon: CupertinoIcons.square_stack_3d_down_dottedline,
             color: isDarkMode
@@ -1657,7 +1656,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          isAr ? 'الميزانية الشهرية' : 'Monthly Budget',
+          context.l10n.monthlyBudget,
           style: TextStyle(
             fontSize: 22,
             fontWeight: FontWeight.w800,
@@ -1716,7 +1715,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isAr ? 'الميزانية الشهرية' : 'Monthly Budget',
+                    context.l10n.monthlyBudget,
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -1817,7 +1816,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        isAr ? 'تعديل' : 'Edit',
+                        context.l10n.edit,
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
@@ -1878,7 +1877,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            isAr ? 'لم تحدد ميزانية شهرية بعد' : 'No Monthly Budget Set',
+            context.l10n.noMonthlyBudgetSet,
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
@@ -1888,9 +1887,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            isAr
-                ? 'حدد سقفاً شهرياً للإنفاق لتتبع مصاريفك وتحقيق أهدافك'
-                : 'Set a monthly spending limit to control your cash flow',
+            context.l10n.setAMonthlySpendingLimitTo,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12.5,
@@ -1930,7 +1927,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                     const Icon(Icons.add_rounded, size: 20),
                     const SizedBox(width: 8),
                     Text(
-                      isAr ? 'تحديد ميزانية شهرية' : 'Set Monthly Budget',
+                      context.l10n.setMonthlyBudget2,
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
@@ -1953,9 +1950,9 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
     return _accounts.map((acc) {
       final isSelected = acc.id == _selectedAccountId;
       final accName = acc.isAll
-          ? (isAr ? 'كل الحسابات' : 'All Accounts')
+          ? (context.l10n.allAccounts3)
           : (acc.id == 'main'
-                ? (isAr ? 'الحساب الرئيسي' : 'Main Account')
+                ? (context.l10n.mainAccount)
                 : (acc.bankName ?? acc.name));
 
       String? sfSymbol;
@@ -2092,7 +2089,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                                 padding: EdgeInsets.zero,
                                 onPressed: () => Navigator.pop(ctx),
                                 child: Text(
-                                  isAr ? 'إلغاء' : 'Cancel',
+                                  context.l10n.cancel,
                                   style: TextStyle(
                                     fontSize: 16,
                                     color: textSecondary,
@@ -2102,7 +2099,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                                 ),
                               ),
                               Text(
-                                isAr ? 'تحديد الشهر' : 'Select Month',
+                                context.l10n.selectMonth2,
                                 style: TextStyle(
                                   fontSize: 16.5,
                                   fontWeight: FontWeight.w700,
@@ -2123,7 +2120,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                                         );
                                       },
                                 child: Text(
-                                  isAr ? 'تم' : 'Done',
+                                  context.l10n.done,
                                   style: TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w700,
@@ -2349,12 +2346,10 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
 
     final result = await NeoNativeAlert.inputShow(
       context: context,
-      title: isAr ? 'الميزانية الشهرية' : 'Monthly Budget',
-      message: isAr
-          ? 'أدخل سقف الإنفاق المستهدف لهذا الشهر:'
-          : 'Enter your target monthly spending limit:',
+      title: context.l10n.monthlyBudget,
+      message: context.l10n.enterYourTargetMonthlySpendingLimit,
       input: NeoAlertDialogInput(
-        placeholder: isAr ? 'المبلغ (مثال: 25000)' : 'Amount (e.g. 25000)',
+        placeholder: context.l10n.amountEG25000,
         initialValue: currentVal,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
       ),
@@ -2362,13 +2357,13 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
       tint: isDarkMode ? const Color(0xFFFFFFFF) : const Color(0xFF1C1C1E),
       actions: [
         DialogAction(
-          title: isAr ? 'إلغاء' : 'Cancel',
+          title: context.l10n.cancel,
           role: DialogActionRole.cancel,
           onPressed: () {},
         ),
         if (hasActiveBudget)
           DialogAction(
-            title: isAr ? 'حذف الميزانية' : 'Remove',
+            title: context.l10n.remove2,
             role: DialogActionRole.destructive,
             onPressed: () async {
               HapticFeedback.mediumImpact();
@@ -2383,13 +2378,13 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
               if (mounted) {
                 MessageService.showSuccess(
                   context: context,
-                  message: isAr ? 'تم حذف الميزانية' : 'Budget removed',
+                  message: context.l10n.budgetRemoved,
                 );
               }
             },
           ),
         DialogAction(
-          title: isAr ? 'حفظ' : 'Save',
+          title: context.l10n.save,
           role: DialogActionRole.standard,
           onPressed: () {},
         ),
@@ -2418,9 +2413,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
         if (mounted) {
           MessageService.showSuccess(
             context: context,
-            message: isAr
-                ? 'تم حفظ الميزانية الشهرية بنجاح'
-                : 'Monthly budget updated successfully',
+            message: context.l10n.monthlyBudgetUpdatedSuccessfully,
           );
         }
       }
@@ -2475,7 +2468,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
               ),
               const SizedBox(height: 16),
               Text(
-                isAr ? 'تعيين الميزانية الشهرية' : 'Set Monthly Budget',
+                context.l10n.setMonthlyBudget,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
@@ -2485,9 +2478,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                isAr
-                    ? 'أدخل المبلغ الإجمالي المستهدف للإنفاق هذا الشهر:'
-                    : 'Enter your target monthly spending limit:',
+                context.l10n.enterYourTargetMonthlySpendingLimit2,
                 style: TextStyle(
                   fontSize: 12.5,
                   color: isDarkMode
@@ -2578,14 +2569,12 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                         if (mounted) {
                           MessageService.showSuccess(
                             context: context,
-                            message: isAr
-                                ? 'تم حذف الميزانية'
-                                : 'Budget removed',
+                            message: context.l10n.budgetRemoved,
                           );
                         }
                       },
                       child: Text(
-                        isAr ? 'إلغاء الميزانية' : 'Remove',
+                        context.l10n.remove3,
                         style: const TextStyle(
                           color: Color(0xFFF43F5E),
                           fontWeight: FontWeight.w700,
@@ -2621,9 +2610,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                       if (mounted) {
                         MessageService.showSuccess(
                           context: context,
-                          message: isAr
-                              ? 'تم حفظ الميزانية الشهرية بنجاح'
-                              : 'Monthly budget updated successfully',
+                          message: context.l10n.monthlyBudgetUpdatedSuccessfully,
                         );
                       }
                     },
@@ -2639,7 +2626,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                       ),
                     ),
                     child: Text(
-                      isAr ? 'حفظ الميزانية' : 'Save Budget',
+                      context.l10n.saveBudget,
                       style: TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w800,

@@ -1,5 +1,7 @@
 import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
+
 class AppConstants {
   static const String appName = 'محفظتي';
   static const String appVersion = '1.0.0';
@@ -14,7 +16,13 @@ class AppConstants {
     }
   }
 
-  static const String baseUrl = 'https://mahfazati.runasp.net/';
+  /// Release builds use production; debug/profile builds use the local API.
+  static String get baseUrl {
+    if (kReleaseMode) return 'https://mahfazati.runasp.net/';
+    return Platform.isAndroid
+        ? 'http://10.0.2.2:5009/'
+        : 'http://localhost:5009/';
+  }
 
   /// When true, uses the mock backend engine.
   /// Set to false to use the live ASP.NET Core API!

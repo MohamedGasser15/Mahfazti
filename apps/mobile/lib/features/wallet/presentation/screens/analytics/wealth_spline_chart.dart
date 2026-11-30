@@ -46,9 +46,42 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
   @override
   Widget build(BuildContext context) {
     final rawPoints = widget.points;
-    final effectivePoints = rawPoints.length < 2
-        ? (rawPoints.isEmpty ? [0.0, 0.0] : [rawPoints.first, rawPoints.first])
-        : rawPoints;
+    final bool hasValidHistory = rawPoints.length >= 2 &&
+        !rawPoints.every((p) => p == 0.0);
+
+    if (!hasValidHistory) {
+      final isAr = Localizations.localeOf(context).languageCode == 'ar';
+      return SizedBox(
+        height: widget.height,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.ssid_chart_rounded,
+                size: 36,
+                color: (widget.isDark ? Colors.white : Colors.black)
+                    .withValues(alpha: 0.20),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                isAr
+                    ? 'لا توجد بيانات تاريخية كافية بعد'
+                    : 'No historical trend data yet',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: (widget.isDark ? Colors.white : Colors.black)
+                      .withValues(alpha: 0.40),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final effectivePoints = rawPoints;
 
     final spots = <FlSpot>[];
     for (var i = 0; i < effectivePoints.length; i++) {

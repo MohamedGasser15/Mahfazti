@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 
@@ -485,7 +486,7 @@ class _AskChatScreenState extends State<AskChatScreen> {
     final bottomClearance = 20.0 + math.max<double>(keyboardInset, 16.0);
 
     final greeting = widget.firstName == null
-        ? (isAr ? 'أهلاً 👋' : 'Hey there 👋')
+        ? (context.l10n.heyThere)
         : (isAr ? 'أهلاً ${widget.firstName}.' : 'Hey ${widget.firstName}.');
 
     return Scaffold(
@@ -715,9 +716,7 @@ class _AskChatScreenState extends State<AskChatScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                isAr
-                    ? 'اسألني أي حاجة عن فلوسك — أنا عارف مصاريفك وحساباتك وميزانيتك.'
-                    : 'Ask me anything about your money — I know your transactions, accounts, and budgets.',
+                context.l10n.askMeAnythingAboutYourMoney,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 15.5,
@@ -773,7 +772,7 @@ class _AskChatScreenState extends State<AskChatScreen> {
               Icon(Icons.auto_awesome_rounded, size: 14, color: textMuted),
               const SizedBox(width: 6),
               Text(
-                isAr ? 'جرّب تسأل كمان:' : 'Try next:',
+                context.l10n.tryNext,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -813,7 +812,7 @@ class _AskChatScreenState extends State<AskChatScreen> {
               ),
               const SizedBox(width: 12),
               Text(
-                isAr ? 'مفيد؟' : 'Helpful?',
+                context.l10n.helpful,
                 style: TextStyle(fontSize: 13, color: textMuted),
               ),
               const SizedBox(width: 8),
@@ -902,7 +901,7 @@ class _AskChatScreenState extends State<AskChatScreen> {
                 disabledBorder: InputBorder.none,
                 isCollapsed: true,
                 contentPadding: EdgeInsets.zero,
-                hintText: isAr ? 'اكتب أي حاجة...' : 'Say anything...',
+                hintText: context.l10n.sayAnything,
                 hintStyle: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w400,
