@@ -40,6 +40,9 @@ namespace Mahfazti.Core.Entities
         [Column(TypeName = "decimal(18,4)")]
         public decimal ExchangeRate { get; set; } = 1.0m;
 
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal? DestinationAmount { get; set; }
+
         [Required]
         [MaxLength(30)]
         public string Type { get; set; } = "Withdrawal"; // Deposit, Withdrawal, Transfer (or Income, Expense, Transfer)

@@ -26,7 +26,9 @@ namespace Mahfazti.Core.DTOs.Wallet
 
         public string Currency { get; set; } = "EGP";
 
-        public decimal ExchangeRate { get; set; } = 1.0m;
+        public decimal? ExchangeRate { get; set; }
+
+        public decimal? DestinationAmount { get; set; }
 
         public DateTime? TransactionDate { get; set; }
 
