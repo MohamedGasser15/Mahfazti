@@ -1,9 +1,12 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
+import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
 import 'package:my_wallet/l10n/app_localizations.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics/analytics_android_view.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics/analytics_controller.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics/analytics_ios_view.dart';
@@ -527,4 +530,636 @@ void main() {
 
     controller.dispose();
   });
+
+  testWidgets(
+    'Wealth multi-currency EGP wallet + USD asset unifies totals, breakdown, and allocations in EGP',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'wallet_custom_accounts': jsonEncode([
+          {
+            'id': '1',
+            'name': 'EGP Bank',
+            'type': 'bank',
+            'balance': 100000.0,
+            'currency': 'EGP',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+          {
+            'id': '2',
+            'name': 'USD Car',
+            'type': 'investment',
+            'propertyCategory': 'car',
+            'balance': 1000.0,
+            'pendingCapitalAdjustment': 500.0,
+            'currency': 'USD',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+        ]),
+      });
+
+      final controller = AnalyticsController(
+        repository: _FakeRepository(),
+        exchangeRateFetcher: (from, to) async => from == 'USD' ? 50.0 : 1.0,
+        wealthSummaryFetcher: () async => const TotalWealthSummaryModel(
+          netWorth: 175000.0,
+          totalLiquidBalance: 100000.0,
+          totalAssetsValue: 75000.0,
+          totalDebtsAndCredit: 0.0,
+          baseCurrency: 'EGP',
+          accountsCount: 2,
+          conversionStatus: 'complete',
+          unconvertedCurrencies: [],
+        ),
+      );
+
+      await _pump(
+        tester,
+        AnalyticsAndroidView(controller: controller),
+        size: const Size(412, 915),
+        rtl: false,
+        dark: false,
+      );
+
+      expect(controller.netWorth, 175000.0);
+      expect(controller.totalAssets, 175000.0);
+      expect(controller.spendable, 100000.0);
+      expect(controller.liquidCashTotal, 100000.0);
+      expect(controller.propertiesTotal, 75000.0);
+      expect(controller.hasUnconvertedCurrencies, isFalse);
+      expect(find.textContaining('175,000'), findsWidgets);
+      expect(find.textContaining('Partial total'), findsNothing);
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'Wealth screen flags partial status when exchange rate is unavailable without assuming 1:1',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'wallet_custom_accounts': jsonEncode([
+          {
+            'id': '1',
+            'name': 'EGP Bank',
+            'type': 'bank',
+            'balance': 10000.0,
+            'currency': 'EGP',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+          {
+            'id': '2',
+            'name': 'USD Car',
+            'type': 'investment',
+            'propertyCategory': 'car',
+            'balance': 500.0,
+            'currency': 'USD',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+        ]),
+      });
+
+      final controller = AnalyticsController(
+        repository: _FakeRepository(),
+        exchangeRateFetcher: (from, to) async => null,
+        wealthSummaryFetcher: () async => const TotalWealthSummaryModel(
+          netWorth: 10000.0,
+          totalLiquidBalance: 10000.0,
+          totalAssetsValue: 0.0,
+          totalDebtsAndCredit: 0.0,
+          baseCurrency: 'EGP',
+          accountsCount: 2,
+          conversionStatus: 'partial',
+          unconvertedCurrencies: ['USD'],
+        ),
+      );
+
+      await _pump(
+        tester,
+        AnalyticsAndroidView(controller: controller),
+        size: const Size(412, 915),
+        rtl: false,
+        dark: false,
+      );
+
+      expect(controller.netWorth, 10000.0);
+      expect(controller.totalAssets, 10000.0);
+      expect(controller.hasUnconvertedCurrencies, isTrue);
+      expect(controller.unconvertedCurrencies, ['USD']);
+      expect(
+        find.text('Partial total — rate unavailable for: USD'),
+        findsOneWidget,
+      );
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'Wealth screen uses wealthBaseCurrency (EGP) across rows, yield, and debts even when user currency preference is USD',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'selected_currency': 'USD',
+        'wallet_custom_accounts': jsonEncode([
+          {
+            'id': '1',
+            'name': 'EGP Cert',
+            'type': 'certificate',
+            'balance': 120000.0,
+            'currency': 'EGP',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+          {
+            'id': '2',
+            'name': 'USD Car',
+            'type': 'investment',
+            'propertyCategory': 'car',
+            'balance': 1500.0,
+            'currency': 'USD',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+          {
+            'id': '3',
+            'name': 'Credit Card',
+            'type': 'credit_card',
+            'balance': -5000.0,
+            'currency': 'EGP',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+        ]),
+      });
+      SharedPrefs.currencyNotifier.value = 'USD';
+      addTearDown(() {
+        SharedPrefs.currencyNotifier.value = 'EGP';
+      });
+
+      final controller = AnalyticsController(
+        repository: _FakeRepository(),
+        exchangeRateFetcher: (from, to) async => from == 'USD' ? 50.0 : 1.0,
+        wealthSummaryFetcher: () async => const TotalWealthSummaryModel(
+          netWorth: 190000.0,
+          totalLiquidBalance: 0.0,
+          totalAssetsValue: 195000.0,
+          totalDebtsAndCredit: 5000.0,
+          baseCurrency: 'EGP',
+          accountsCount: 3,
+          conversionStatus: 'complete',
+          unconvertedCurrencies: [],
+        ),
+      );
+
+      await _pump(
+        tester,
+        AnalyticsIosView(controller: controller),
+        size: const Size(393, 852),
+        rtl: false,
+        dark: false,
+      );
+
+      // User preference is USD, but Wealth screen displays EGP (E£) everywhere — never $
+      expect(find.text('E£ 190,000'), findsOneWidget);
+      expect(find.textContaining('1,500 USD'), findsOneWidget);
+      expect(find.text('E£ 75,000'), findsOneWidget);
+      expect(find.textContaining(r'$'), findsNothing);
+
+      // Switch to Assets tab -> estimated monthly yield is in E£ (120,000 * 0.24 / 12 = 2,400)
+      await tester.tap(find.text('Assets').first);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('E£ 2,400'), findsOneWidget);
+      expect(find.textContaining(r'$'), findsNothing);
+
+      // Switch to Debt tab -> debt row is in E£
+      await tester.tap(find.text('Debt').first);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('E£ 5,000'), findsWidgets);
+      expect(find.textContaining(r'$'), findsNothing);
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'Wealth screen stays consistent when backend converts USD but local exchange rate fails',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'wallet_custom_accounts': jsonEncode([
+          {
+            'id': '1',
+            'name': 'EGP Bank',
+            'type': 'bank',
+            'balance': 100000.0,
+            'currency': 'EGP',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+          {
+            'id': '2',
+            'name': 'USD Car',
+            'type': 'investment',
+            'propertyCategory': 'car',
+            'balance': 1500.0,
+            'currency': 'USD',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+        ]),
+      });
+
+      final controller = AnalyticsController(
+        repository: _FakeRepository(),
+        exchangeRateFetcher: (from, to) async => null,
+        wealthSummaryFetcher: () async => const TotalWealthSummaryModel(
+          netWorth: 175000.0,
+          totalLiquidBalance: 100000.0,
+          totalAssetsValue: 75000.0,
+          totalDebtsAndCredit: 0.0,
+          baseCurrency: 'EGP',
+          accountsCount: 2,
+          conversionStatus: 'complete',
+          unconvertedCurrencies: [],
+        ),
+      );
+
+      await _pump(
+        tester,
+        AnalyticsAndroidView(controller: controller),
+        size: const Size(412, 915),
+        rtl: false,
+        dark: false,
+      );
+
+      // Total must match the locally converted list (100,000), NOT 175,000 with USD missing from list
+      expect(controller.netWorth, 100000.0);
+      expect(controller.assetsList.length, 1);
+      expect(controller.hasUnconvertedCurrencies, isTrue);
+      expect(controller.unconvertedCurrencies, ['USD']);
+      expect(
+        find.text('Partial total — rate unavailable for: USD'),
+        findsOneWidget,
+      );
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'Wealth screen stays consistent when backend reports partial USD but local exchange rate succeeds',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'wallet_custom_accounts': jsonEncode([
+          {
+            'id': '1',
+            'name': 'EGP Bank',
+            'type': 'bank',
+            'balance': 10000.0,
+            'currency': 'EGP',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+          {
+            'id': '2',
+            'name': 'USD Car',
+            'type': 'investment',
+            'propertyCategory': 'car',
+            'balance': 500.0,
+            'currency': 'USD',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+        ]),
+      });
+
+      final controller = AnalyticsController(
+        repository: _FakeRepository(),
+        exchangeRateFetcher: (from, to) async => from == 'USD' ? 50.0 : 1.0,
+        wealthSummaryFetcher: () async => const TotalWealthSummaryModel(
+          netWorth: 10000.0,
+          totalLiquidBalance: 10000.0,
+          totalAssetsValue: 0.0,
+          totalDebtsAndCredit: 0.0,
+          baseCurrency: 'EGP',
+          accountsCount: 2,
+          conversionStatus: 'partial',
+          unconvertedCurrencies: ['USD'],
+        ),
+      );
+
+      await _pump(
+        tester,
+        AnalyticsAndroidView(controller: controller),
+        size: const Size(412, 915),
+        rtl: false,
+        dark: false,
+      );
+
+      // List must also exclude USD to match the partial backend total (10,000)
+      expect(controller.netWorth, 10000.0);
+      expect(controller.assetsList.length, 1);
+      expect(controller.hasUnconvertedCurrencies, isTrue);
+      expect(controller.unconvertedCurrencies, ['USD']);
+      expect(
+        find.text('Partial total — rate unavailable for: USD'),
+        findsOneWidget,
+      );
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'Wealth screen uses fresh backend accounts when local cache is stale (updated balance & deleted account)',
+    (tester) async {
+      // Stale local cache still has old USD Car (1000) and a deleted wallet (20,000)
+      SharedPreferences.setMockInitialValues({
+        'wallet_custom_accounts': jsonEncode([
+          {
+            'id': '1',
+            'name': 'EGP Bank',
+            'type': 'bank',
+            'balance': 100000.0,
+            'currency': 'EGP',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+          {
+            'id': '2',
+            'name': 'USD Car',
+            'type': 'investment',
+            'propertyCategory': 'car',
+            'balance': 1000.0,
+            'currency': 'USD',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+          {
+            'id': '99',
+            'name': 'Deleted Wallet',
+            'type': 'cash',
+            'balance': 20000.0,
+            'currency': 'EGP',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+        ]),
+      });
+
+      final controller = AnalyticsController(
+        repository: _FakeRepository(),
+        accountsFetcher: () async => const [
+          AccountItem(
+            id: '1',
+            name: 'EGP Bank',
+            type: 'bank',
+            balance: 100000.0,
+            currency: 'EGP',
+            icon: Icons.account_balance_rounded,
+          ),
+          AccountItem(
+            id: '2',
+            name: 'USD Car',
+            type: 'investment',
+            propertyCategory: 'car',
+            balance: 2000.0,
+            currency: 'USD',
+            icon: Icons.directions_car_rounded,
+          ),
+        ],
+        exchangeRateFetcher: (from, to) async => from == 'USD' ? 50.0 : 1.0,
+        wealthSummaryFetcher: () async => const TotalWealthSummaryModel(
+          netWorth: 200000.0,
+          totalLiquidBalance: 100000.0,
+          totalAssetsValue: 100000.0,
+          totalDebtsAndCredit: 0.0,
+          baseCurrency: 'EGP',
+          accountsCount: 2,
+          conversionStatus: 'complete',
+          unconvertedCurrencies: [],
+        ),
+      );
+
+      await _pump(
+        tester,
+        AnalyticsAndroidView(controller: controller),
+        size: const Size(412, 915),
+        rtl: false,
+        dark: false,
+      );
+
+      final listSum = controller.assetsList.fold<double>(
+        0.0,
+        (sum, item) => sum + item.balance,
+      );
+      expect(controller.netWorth, 200000.0);
+      expect(controller.totalAssets, 200000.0);
+      expect(listSum, controller.totalAssets);
+      expect(controller.assetsList.length, 2);
+      expect(controller.assetsList.any((a) => a.id == '99'), isFalse);
+      expect(controller.propertiesTotal, 100000.0);
+      expect(find.text('E£ 200,000'), findsOneWidget);
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'Wealth screen keeps total equal to list sum when offline fallback uses stale local cache',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'wallet_custom_accounts': jsonEncode([
+          {
+            'id': '1',
+            'name': 'EGP Bank',
+            'type': 'bank',
+            'balance': 100000.0,
+            'currency': 'EGP',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+          {
+            'id': '2',
+            'name': 'USD Car',
+            'type': 'investment',
+            'propertyCategory': 'car',
+            'balance': 1000.0,
+            'currency': 'USD',
+            'excludeFromTotal': false,
+            'status': 'active',
+          },
+        ]),
+      });
+
+      final controller = AnalyticsController(
+        repository: _FakeRepository(),
+        accountsFetcher: () async => throw Exception('offline'),
+        exchangeRateFetcher: (from, to) async => from == 'USD' ? 50.0 : 1.0,
+        wealthSummaryFetcher: () async => const TotalWealthSummaryModel(
+          netWorth: 200000.0,
+          totalLiquidBalance: 100000.0,
+          totalAssetsValue: 100000.0,
+          totalDebtsAndCredit: 0.0,
+          baseCurrency: 'EGP',
+          accountsCount: 2,
+          conversionStatus: 'complete',
+          unconvertedCurrencies: [],
+        ),
+      );
+
+      await _pump(
+        tester,
+        AnalyticsAndroidView(controller: controller),
+        size: const Size(412, 915),
+        rtl: false,
+        dark: false,
+      );
+
+      final listSum = controller.assetsList.fold<double>(
+        0.0,
+        (sum, item) => sum + item.balance,
+      );
+      expect(controller.totalAssets, 150000.0);
+      expect(listSum, controller.totalAssets);
+      expect(controller.netWorth, 150000.0);
+      expect(controller.isWealthFromCache, isTrue);
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'Wealth screen ignores stale wallet_override_balances when fresh backend accounts succeed',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'wallet_override_balances': jsonEncode({'1': 40000.0, '2': 500.0}),
+        'wallet_override_names': jsonEncode({'1': 'Stale Override Name'}),
+      });
+
+      final controller = AnalyticsController(
+        repository: _FakeRepository(),
+        accountsWithSourceFetcher: () async => (
+          accounts: const [
+            AccountItem(
+              id: '1',
+              name: 'EGP Bank',
+              type: 'bank',
+              balance: 100000.0,
+              currency: 'EGP',
+              icon: Icons.account_balance_rounded,
+            ),
+            AccountItem(
+              id: '2',
+              name: 'USD Car',
+              type: 'investment',
+              propertyCategory: 'car',
+              balance: 2000.0,
+              currency: 'USD',
+              icon: Icons.directions_car_rounded,
+            ),
+          ],
+          isFromCache: false,
+        ),
+        exchangeRateFetcher: (from, to) async => from == 'USD' ? 50.0 : 1.0,
+        wealthSummaryFetcher: () async => const TotalWealthSummaryModel(
+          netWorth: 200000.0,
+          totalLiquidBalance: 100000.0,
+          totalAssetsValue: 100000.0,
+          totalDebtsAndCredit: 0.0,
+          baseCurrency: 'EGP',
+          accountsCount: 2,
+          conversionStatus: 'complete',
+          unconvertedCurrencies: [],
+        ),
+      );
+
+      await _pump(
+        tester,
+        AnalyticsAndroidView(controller: controller),
+        size: const Size(412, 915),
+        rtl: false,
+        dark: false,
+      );
+
+      final listSum = controller.assetsList.fold<double>(
+        0.0,
+        (sum, item) => sum + item.balance,
+      );
+      expect(controller.netWorth, 200000.0);
+      expect(controller.totalAssets, 200000.0);
+      expect(listSum, controller.totalAssets);
+      expect(controller.isWealthFromCache, isFalse);
+      expect(controller.hasUnconvertedCurrencies, isFalse);
+      expect(find.text('E£ 200,000'), findsOneWidget);
+      expect(find.text('Stale Override Name'), findsNothing);
+      expect(
+        find.text('Showing cached data — offline fallback'),
+        findsNothing,
+      );
+
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'Wealth screen distinguishes silent cache fallback on network failure from partial FX status',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+
+      final controller = AnalyticsController(
+        repository: _FakeRepository(),
+        accountsWithSourceFetcher: () async => (
+          accounts: const [
+            AccountItem(
+              id: '1',
+              name: 'EGP Bank',
+              type: 'bank',
+              balance: 100000.0,
+              currency: 'EGP',
+              icon: Icons.account_balance_rounded,
+            ),
+            AccountItem(
+              id: '2',
+              name: 'USD Car',
+              type: 'investment',
+              propertyCategory: 'car',
+              balance: 1000.0,
+              currency: 'USD',
+              icon: Icons.directions_car_rounded,
+            ),
+          ],
+          isFromCache: true,
+        ),
+        exchangeRateFetcher: (from, to) async => from == 'USD' ? 50.0 : 1.0,
+        wealthSummaryFetcher: () async => null,
+      );
+
+      await _pump(
+        tester,
+        AnalyticsAndroidView(controller: controller),
+        size: const Size(412, 915),
+        rtl: false,
+        dark: false,
+      );
+
+      final listSum = controller.assetsList.fold<double>(
+        0.0,
+        (sum, item) => sum + item.balance,
+      );
+      expect(controller.totalAssets, 150000.0);
+      expect(listSum, controller.totalAssets);
+      expect(controller.isWealthFromCache, isTrue);
+      expect(controller.hasUnconvertedCurrencies, isFalse);
+      expect(
+        find.text('Showing cached data — offline fallback'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Partial total'), findsNothing);
+
+      controller.dispose();
+    },
+  );
 }

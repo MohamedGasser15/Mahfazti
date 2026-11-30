@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/ask_chat_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/ask_history_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/ask_tab.dart';
@@ -10,7 +11,9 @@ void main() {
   setUp(() => AskHistoryStore.items.clear());
 
   testWidgets('empty state shows identity block', (tester) async {
-    await tester.pumpWidget(const MaterialApp(
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: AskChatScreen(firstName: 'Mohamed'),
     ));
     await tester.pump();
@@ -25,7 +28,9 @@ void main() {
 
   testWidgets('ask chat screen displays user and assistant messages properly',
       (tester) async {
-    await tester.pumpWidget(const MaterialApp(
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: AskChatScreen(
         initialMessages: [
           AskMessage(text: 'How much did I spend?', isUser: true),
@@ -40,7 +45,9 @@ void main() {
   });
 
   testWidgets('AskTab renders greeting and suggestion pills', (tester) async {
-    await tester.pumpWidget(const MaterialApp(
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: AskTab(),
     ));
     await tester.pump();
@@ -51,7 +58,9 @@ void main() {
 
   testWidgets('history page shows beautiful empty state when no conversations',
       (tester) async {
-    await tester.pumpWidget(const MaterialApp(
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: AskHistoryScreen(isAr: false),
     ));
     await tester.pump();
@@ -67,7 +76,9 @@ void main() {
       const AskMessage(text: 'Not sure what you mean…', isUser: false),
     ]);
 
-    await tester.pumpWidget(const MaterialApp(
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: AskHistoryScreen(isAr: false),
     ));
     await tester.pump();
@@ -84,7 +95,9 @@ void main() {
       const AskMessage(text: 'Bob', isUser: true),
     ]);
 
-    await tester.pumpWidget(const MaterialApp(
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: AskHistoryScreen(isAr: false),
     ));
     await tester.pump();
@@ -97,7 +110,9 @@ void main() {
 
   testWidgets('ask chat screen renders markdown bold without literal stars',
       (tester) async {
-    await tester.pumpWidget(const MaterialApp(
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: AskChatScreen(
         initialMessages: [
           AskMessage(text: 'الرصيد: **1000 جنيه**', isUser: false),
@@ -122,9 +137,9 @@ void main() {
 
     // Re-enter chat screen without arguments
     await tester.pumpWidget(const MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       locale: Locale('ar'),
-      supportedLocales: [Locale('ar'), Locale('en')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: AskChatScreen(),
     ));
     await tester.pump();

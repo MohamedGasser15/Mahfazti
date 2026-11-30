@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/category_group_model.dart';
 import 'package:my_wallet/features/wallet/data/repositories/category_group_service.dart';
@@ -33,7 +34,8 @@ void main() {
       const MaterialApp(
         locale: Locale('en'),
         localizationsDelegates: [
-          GlobalMaterialLocalizations.delegate,
+          AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
@@ -85,7 +87,8 @@ void main() {
       const MaterialApp(
         locale: Locale('en'),
         localizationsDelegates: [
-          GlobalMaterialLocalizations.delegate,
+          AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],

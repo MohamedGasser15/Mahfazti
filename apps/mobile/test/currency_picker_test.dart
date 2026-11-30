@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/currency_picker_screen.dart';
@@ -10,6 +11,8 @@ void main() {
         (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
           home: CurrencyPickerScreen(initialCurrency: 'EGP'),
         ),
       );
@@ -33,6 +36,8 @@ void main() {
     testWidgets('filters currencies by query', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
           home: CurrencyPickerScreen(initialCurrency: 'USD'),
         ),
       );

@@ -1,15 +1,31 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/add_account_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+          (MethodCall methodCall) async => null,
+        );
+    await SharedPrefs.init();
+  });
   Widget buildTestWidget({bool isAr = true}) {
     return MaterialApp(
       locale: Locale(isAr ? 'ar' : 'en'),
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: const [
+        AppLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
@@ -43,15 +59,12 @@ void main() {
       expect(find.text('22'), findsOneWidget);
       expect(find.text('24'), findsOneWidget);
 
-      // Verify today's market price header & live benchmark badge
-      expect(find.text('سعر الجرام اليوم (السوق)'), findsOneWidget);
-      expect(find.text('مباشر الآن'), findsOneWidget);
+      // Verify current value card & status badge (unavailable when running offline widget test)
+      expect(find.text('القيمة الحالية'), findsOneWidget);
+      expect(find.text('السعر غير متاح'), findsOneWidget);
 
       // Verify auto-update toggle
       expect(find.text('تحديث السعر تلقائياً'), findsOneWidget);
-
-      // Verify estimated value card
-      expect(find.text('عرض القيمة التقديرية'), findsOneWidget);
 
       // Verify Exclude from Net Worth toggle
       await tester.drag(find.byType(ListView).first, const Offset(0, -600));
@@ -150,7 +163,8 @@ void main() {
         locale: const Locale('en'),
         supportedLocales: const [Locale('ar'), Locale('en')],
         localizationsDelegates: const [
-          GlobalMaterialLocalizations.delegate,
+          AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],

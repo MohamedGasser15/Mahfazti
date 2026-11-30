@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
 import 'package:my_wallet/features/wallet/data/repositories/bank_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/bank_picker_screen.dart';
 
@@ -65,6 +66,8 @@ void main() {
     testWidgets('renders search bar and unified banks list', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: BankPickerScreen(autoSync: false),
@@ -84,6 +87,8 @@ void main() {
     testWidgets('filters banks list when query is entered', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: BankPickerScreen(autoSync: false),
@@ -102,6 +107,8 @@ void main() {
     testWidgets('shows empty state when no bank matches query', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: BankPickerScreen(autoSync: false),
@@ -119,6 +126,8 @@ void main() {
     testWidgets('renders category chips and section headers', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: BankPickerScreen(autoSync: false),

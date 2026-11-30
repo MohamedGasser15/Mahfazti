@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/add_account_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 
@@ -10,6 +14,7 @@ void main() {
       locale: Locale(isAr ? 'ar' : 'en'),
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: const [
+        AppLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
@@ -84,7 +89,7 @@ void main() {
       // Verify What does it pay a year step
       expect(find.text('What does it pay a year?'), findsOneWidget);
       expect(
-        find.text('The yearly rate the fund shows. Mahfazti adds a day of it every night.'),
+        find.text('The yearly rate announced by the fund (an estimate only; no automatic daily yield is added. Valuation is updated manually based on statements).'),
         findsOneWidget,
       );
       expect(find.text('% a year'), findsOneWidget);
@@ -121,7 +126,7 @@ void main() {
       // Verify value change screen
       expect(find.text('هل تتغير قيمته تلقائياً؟'), findsOneWidget);
       expect(
-        find.text('يمكن لمحفظتي تعديل القيمة تدريجياً كل ليلة بناءً على تقديرك، وتسجيل القيمة الفعلية في أي وقت يُلغي التقدير.'),
+        find.text('الوضع الأساسي والموثوق لتغير قيمة الأصل هو التحديث اليدوي عند الحاجة. التقدير السنوي التلقائي مجرد نسبة استرشادية ولا يُعتد بها كسعر سوق حقيقي.'),
         findsOneWidget,
       );
 
@@ -277,5 +282,155 @@ void main() {
       expect(reconstructed.reminderFrequency, equals('3_months'));
       expect(reconstructed.note, equals('Purchased 2024'));
     });
+
+    testWidgets(
+      'Out-of-order FX responses: stale wallet rate is ignored after switching to second wallet',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        SharedPreferences.setMockInitialValues({
+          'wallet_custom_accounts': jsonEncode([
+            const AccountItem(
+              id: '10',
+              name: 'EGP Wallet',
+              type: 'cash',
+              balance: 100000.0,
+              currency: 'EGP',
+              icon: Icons.wallet,
+              isMain: true,
+            ).toJson(),
+            const AccountItem(
+              id: '20',
+              name: 'SAR Wallet',
+              type: 'bank',
+              balance: 50000.0,
+              currency: 'SAR',
+              icon: Icons.account_balance,
+            ).toJson(),
+          ]),
+        });
+
+        final egpCompleter = Completer<double?>();
+        final sarCompleter = Completer<double?>();
+        final eurSarCompleter = Completer<double?>();
+        final secondSarCompleter = Completer<double?>();
+        var usdToSarCalls = 0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            supportedLocales: const [Locale('ar'), Locale('en')],
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: AddAccountScreen(
+              currencyCode: 'USD',
+              fetchExchangeRate: (from, to) {
+                if (from == 'USD' && to == 'EGP') return egpCompleter.future;
+                if (from == 'USD' && to == 'SAR') {
+                  usdToSarCalls += 1;
+                  return usdToSarCalls == 1
+                      ? sarCompleter.future
+                      : secondSarCompleter.future;
+                }
+                if (from == 'EUR' && to == 'SAR') return eurSarCompleter.future;
+                return Future.value(1.0);
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Navigate: Property or investment -> Car -> No, I'll update it myself -> Continue
+        await tester.tap(find.text('Property or investment'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Car'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text("No, I'll update it myself"));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Continue'));
+        await tester.pumpAndSettle();
+
+        // Enter Paid amount = 1000
+        await tester.enterText(find.byType(TextField).at(2), '1000');
+        await tester.pumpAndSettle();
+
+        Future<void> pumpSheet() async {
+          for (var i = 0; i < 8; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+        }
+
+        // Scroll to Paid From and select Wallet 1 (EGP Wallet) -> starts USD->EGP request
+        final paidFromFinder = find.text('Not from an account (Default)');
+        await tester.ensureVisible(paidFromFinder);
+        await tester.tap(paidFromFinder);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('EGP Wallet').last);
+        await tester.tap(find.text('EGP Wallet').last);
+        await pumpSheet();
+
+        // Rapidly switch to Wallet 2 (SAR Wallet) BEFORE EGP response arrives
+        await tester.ensureVisible(find.text('EGP Wallet').first);
+        await tester.tap(find.text('EGP Wallet').first);
+        await pumpSheet();
+        await tester.ensureVisible(find.text('SAR Wallet').last);
+        await tester.tap(find.text('SAR Wallet').last);
+        await pumpSheet();
+
+        // Wallet 2 (SAR) arrives first with 3.75 -> preview shows SAR 3,750
+        sarCompleter.complete(3.75);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('3,750'), findsOneWidget);
+        expect(find.text('1 USD = 3.75 SAR'), findsOneWidget);
+
+        // Now stale Wallet 1 (EGP) arrives late with 50.0 -> MUST be ignored!
+        egpCompleter.complete(50.0);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('3,750'), findsOneWidget);
+        expect(find.text('1 USD = 3.75 SAR'), findsOneWidget);
+        expect(find.textContaining('50,000'), findsNothing);
+
+        // Now trigger a fresh USD->SAR request by re-selecting EGP then SAR,
+        // then change asset currency to EUR while USD->SAR is in flight.
+        await tester.ensureVisible(find.text('SAR Wallet').first);
+        await tester.tap(find.text('SAR Wallet').first);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('EGP Wallet').last);
+        await tester.tap(find.text('EGP Wallet').last);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('EGP Wallet').first);
+        await tester.tap(find.text('EGP Wallet').first);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('SAR Wallet').last);
+        await tester.tap(find.text('SAR Wallet').last);
+        await pumpSheet();
+
+        // Change asset currency from USD to EUR BEFORE second USD->SAR completes
+        final currencyPill = find.text('USD').first;
+        await tester.ensureVisible(currencyPill);
+        await tester.tap(currencyPill);
+        await pumpSheet();
+        await tester.ensureVisible(find.text('EUR').first);
+        await tester.tap(find.text('EUR').first);
+        await pumpSheet();
+
+        // EUR->SAR completes with 4.05, then stale USD->SAR arrives with 3.75 -> ignored!
+        eurSarCompleter.complete(4.05);
+        await tester.pumpAndSettle();
+        secondSarCompleter.complete(3.75);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('4,050'), findsOneWidget);
+        expect(find.text('1 EUR = 4.05 SAR'), findsOneWidget);
+        expect(find.text('1 USD = 3.75 SAR'), findsNothing);
+      },
+    );
   });
 }
