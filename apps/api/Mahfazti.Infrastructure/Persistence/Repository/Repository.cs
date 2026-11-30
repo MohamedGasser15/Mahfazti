@@ -420,6 +420,36 @@ namespace Mahfazti.Infrastructure.Persistence.Repository
                 throw;
             }
         }
+
+        public async Task<IAsyncDisposable?> BeginTransactionAsync(CancellationToken cancellationToken = default)
+        {
+            if (_db.Database.IsRelational())
+            {
+                return await _db.Database.BeginTransactionAsync(cancellationToken);
+            }
+            return new NoOpAsyncDisposable();
+        }
+
+        public async Task CommitTransactionAsync(CancellationToken cancellationToken = default)
+        {
+            if (_db.Database.CurrentTransaction != null)
+            {
+                await _db.Database.CommitTransactionAsync(cancellationToken);
+            }
+        }
+
+        public async Task RollbackTransactionAsync(CancellationToken cancellationToken = default)
+        {
+            if (_db.Database.CurrentTransaction != null)
+            {
+                await _db.Database.RollbackTransactionAsync(cancellationToken);
+            }
+        }
+
+        private sealed class NoOpAsyncDisposable : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
         #endregion
     }
     #endregion

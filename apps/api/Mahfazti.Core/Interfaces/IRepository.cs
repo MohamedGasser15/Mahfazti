@@ -27,5 +27,8 @@ namespace Mahfazti.Core.Interfaces
         Task DeleteRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default);
         Task UpdateAsync(T entity, CancellationToken cancellationToken = default);
         Task SaveAsync(CancellationToken cancellationToken = default);
+        Task<IAsyncDisposable?> BeginTransactionAsync(CancellationToken cancellationToken = default);
+        Task CommitTransactionAsync(CancellationToken cancellationToken = default);
+        Task RollbackTransactionAsync(CancellationToken cancellationToken = default);
     }
 }

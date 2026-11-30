@@ -70,6 +70,9 @@ namespace Mahfazti.Core.Entities
         public decimal? MinPaymentPercentage { get; set; }
 
         // E-Wallets specific
+        [MaxLength(60)]
+        public string? EWalletProvider { get; set; }
+
         public bool AutoAddInstapayFee { get; set; } = false;
 
         // Metals (Gold / Silver) specific
@@ -86,6 +89,11 @@ namespace Mahfazti.Core.Entities
 
         public bool AutoUpdateMetalPrice { get; set; } = true;
 
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal? ManualSellingPricePerGram { get; set; }
+
+        public bool UseManualSellingPrice { get; set; } = false;
+
         // Investments & Assets specific
         [MaxLength(40)]
         public string? PropertyCategory { get; set; } // fund, apartment, car, business, stocksCrypto, somethingElse
@@ -96,10 +104,40 @@ namespace Mahfazti.Core.Entities
         [Column(TypeName = "decimal(18,2)")]
         public decimal? TotalInvestedAmount { get; set; }
 
+        /// <summary>
+        /// Net capital transferred into (+) or out of (-) this asset since the last manual valuation.
+        /// Included in Net Worth so pure capital transfers neither create nor hide value while
+        /// Account.Balance remains the explicit market valuation. Reset to 0 upon Valuation.
+        /// </summary>
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal PendingCapitalAdjustment { get; set; } = 0m;
+
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal? PurchasePrice { get; set; }
+
+        public bool HasExplicitPurchasePrice { get; set; } = false;
+
+        public DateTime? PurchaseDate { get; set; }
+
+        public DateTime? LastValuationDate { get; set; }
+
         [Column(TypeName = "decimal(5,2)")]
         public decimal? AnnualYieldRate { get; set; }
 
         public bool AutoEstimateValue { get; set; } = false;
+
+        [Column(TypeName = "decimal(5,2)")]
+        public decimal? EstimateRateYearly { get; set; }
+
+        [MaxLength(4)]
+        public string? EstimateDirection { get; set; }
+
+        [MaxLength(12)]
+        public string? ReminderFrequency { get; set; }
+
+        public DateTime? AssetReminderConfiguredAt { get; set; }
+
+        public DateTime? LastAssetReminderSentAt { get; set; }
 
         // Savings / Goals specific
         [Column(TypeName = "decimal(18,2)")]
@@ -107,6 +145,17 @@ namespace Mahfazti.Core.Entities
 
         [MaxLength(500)]
         public string? Note { get; set; }
+
+        [Required]
+        [MaxLength(20)]
+        public string Status { get; set; } = "active"; // active, sold, removed
+
+        public DateTime? ArchivedAt { get; set; }
+
+        public DateTime? SoldDate { get; set; }
+
+        [Column(TypeName = "decimal(18,2)")]
+        public decimal? SoldPrice { get; set; }
 
         public bool IsDeleted { get; set; } = false;
 
@@ -118,5 +167,7 @@ namespace Mahfazti.Core.Entities
         public virtual ICollection<WalletTransaction> Transactions { get; set; } = new List<WalletTransaction>();
         public virtual ICollection<WalletTransaction> TransfersIn { get; set; } = new List<WalletTransaction>();
         public virtual ICollection<UserRecurringBill> RecurringBills { get; set; } = new List<UserRecurringBill>();
+        public virtual ICollection<AccountMetalTransaction> MetalTransactions { get; set; } = new List<AccountMetalTransaction>();
+        public virtual ICollection<AccountAssetTransaction> AssetTransactions { get; set; } = new List<AccountAssetTransaction>();
     }
 }

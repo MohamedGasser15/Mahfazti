@@ -31,6 +31,7 @@ namespace Mahfazti.Core.DTOs.Accounts
         public decimal? MinPaymentPercentage { get; set; }
 
         // E-Wallets
+        public string? EWalletProvider { get; set; }
         public bool AutoAddInstapayFee { get; set; }
 
         // Metals (Gold / Silver)
@@ -39,17 +40,38 @@ namespace Mahfazti.Core.DTOs.Accounts
         public decimal? MetalPurchasePricePerGram { get; set; }
         public DateTime? MetalPurchaseDate { get; set; }
         public bool AutoUpdateMetalPrice { get; set; }
+        public bool UseManualSellingPrice { get; set; }
+        public decimal? ManualSellingPricePerGram { get; set; }
+        public decimal? MetalCurrentValue { get; set; }
+        public decimal? MetalTotalCostBasis { get; set; }
+        public decimal? MetalUnrealizedPnL { get; set; }
+        public DateTime? MetalPriceUpdatedAt { get; set; }
+        public bool? MetalIsPriceLive { get; set; }
 
         // Investments
         public string? PropertyCategory { get; set; }
         public string? InvestmentPlatform { get; set; }
         public decimal? TotalInvestedAmount { get; set; }
+        public decimal PendingCapitalAdjustment { get; set; }
+        public decimal? PurchasePrice { get; set; }
+        public bool HasExplicitPurchasePrice { get; set; }
+        public DateTime? PurchaseDate { get; set; }
+        public DateTime? LastValuationDate { get; set; }
         public decimal? AnnualYieldRate { get; set; }
         public bool AutoEstimateValue { get; set; }
+        public decimal? EstimateRateYearly { get; set; }
+        public string? EstimateDirection { get; set; }
+        public string? ReminderFrequency { get; set; }
 
         // Savings Goal
         public decimal? TargetSavingsGoal { get; set; }
         public string? Note { get; set; }
+
+        // Lifecycle
+        public string Status { get; set; } = "active";
+        public DateTime? ArchivedAt { get; set; }
+        public DateTime? SoldDate { get; set; }
+        public decimal? SoldPrice { get; set; }
 
         public DateTime CreatedAt { get; set; }
     }
@@ -75,6 +97,7 @@ namespace Mahfazti.Core.DTOs.Accounts
         public int? DueDay { get; set; }
         public decimal? MinPaymentPercentage { get; set; }
 
+        public string? EWalletProvider { get; set; }
         public bool AutoAddInstapayFee { get; set; }
 
         public string? MetalKarat { get; set; }
@@ -82,15 +105,27 @@ namespace Mahfazti.Core.DTOs.Accounts
         public decimal? MetalPurchasePricePerGram { get; set; }
         public DateTime? MetalPurchaseDate { get; set; }
         public bool AutoUpdateMetalPrice { get; set; } = true;
+        public bool UseManualSellingPrice { get; set; }
+        public decimal? ManualSellingPricePerGram { get; set; }
+        public int? InitialFinancialAccountId { get; set; }
 
         public string? PropertyCategory { get; set; }
         public string? InvestmentPlatform { get; set; }
         public decimal? TotalInvestedAmount { get; set; }
+        public decimal PendingCapitalAdjustment { get; set; }
+        public decimal? PurchasePrice { get; set; }
+        public bool HasExplicitPurchasePrice { get; set; }
+        public DateTime? PurchaseDate { get; set; }
+        public DateTime? LastValuationDate { get; set; }
         public decimal? AnnualYieldRate { get; set; }
         public bool AutoEstimateValue { get; set; }
+        public decimal? EstimateRateYearly { get; set; }
+        public string? EstimateDirection { get; set; }
+        public string? ReminderFrequency { get; set; }
 
         public decimal? TargetSavingsGoal { get; set; }
         public string? Note { get; set; }
+        public decimal? ExchangeRate { get; set; }
     }
 
     public class UpdateAccountDto : CreateAccountDto
@@ -105,5 +140,7 @@ namespace Mahfazti.Core.DTOs.Accounts
         public decimal TotalDebtsAndCredit { get; set; }
         public string BaseCurrency { get; set; } = "EGP";
         public int AccountsCount { get; set; }
+        public string ConversionStatus { get; set; } = "complete";
+        public List<string> UnconvertedCurrencies { get; set; } = new();
     }
 }
