@@ -137,6 +137,7 @@ class WalletRepository {
     int? recurringBillId,
     String? tags,
     bool isRecurring = false,
+    String? recurringInterval,
   }) async {
     if (_useMock) {
       return MockBackendEngine.instance.addTransaction(
@@ -182,6 +183,10 @@ class WalletRepository {
       }
       if (tags != null) {
         body['tags'] = tags;
+      }
+      body['isRecurring'] = isRecurring;
+      if (recurringInterval != null) {
+        body['recurringInterval'] = recurringInterval;
       }
       if (transactionDate != null) {
         body['transactionDate'] = transactionDate.toUtc().toIso8601String();
