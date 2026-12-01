@@ -29,6 +29,17 @@ namespace Mahfazti.Infrastructure.Data
         public DbSet<AccountMetalTransaction> AccountMetalTransactions { get; set; }
         public DbSet<AccountMetalValuationSnapshot> AccountMetalValuationSnapshots { get; set; }
         public DbSet<AccountAssetTransaction> AccountAssetTransactions { get; set; }
+        public DbSet<CreditCardStatement> CreditCardStatements { get; set; }
+        public DbSet<CreditCardInstallmentPlan> CreditCardInstallmentPlans { get; set; }
+        public DbSet<CreditCardInstallmentItem> CreditCardInstallmentItems { get; set; }
+        public DbSet<CertificatePayout> CertificatePayouts { get; set; }
+        public DbSet<PortfolioPosition> PortfolioPositions { get; set; }
+        public DbSet<PortfolioTransaction> PortfolioTransactions { get; set; }
+        public DbSet<DailyExchangeRateHistory> DailyExchangeRateHistories { get; set; }
+        public DbSet<MarketQuoteCache> MarketQuoteCaches { get; set; }
+        public DbSet<MarketHistoryPointCache> MarketHistoryPointCaches { get; set; }
+        public DbSet<MarketSearchCache> MarketSearchCaches { get; set; }
+        public DbSet<MarketProviderQuotaState> MarketProviderQuotaStates { get; set; }
 
         public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options)
         {
@@ -60,6 +71,8 @@ namespace Mahfazti.Infrastructure.Data
             builder.Entity<AccountMetalTransaction>().HasQueryFilter(m => !m.IsDeleted);
             builder.Entity<AccountMetalValuationSnapshot>().HasQueryFilter(s => !s.Account!.IsDeleted);
             builder.Entity<AccountAssetTransaction>().HasQueryFilter(m => !m.IsDeleted);
+            builder.Entity<PortfolioPosition>().HasQueryFilter(p => !p.IsDeleted);
+            builder.Entity<PortfolioTransaction>().HasQueryFilter(t => !t.IsDeleted);
 
             // Make PhoneNumber unique
             builder.Entity<ApplicationUser>()
@@ -212,6 +225,107 @@ namespace Mahfazti.Infrastructure.Data
             builder.Entity<UserBudget>()
                 .Property(ub => ub.MonthlyBudget)
                 .HasColumnType("decimal(18,2)");
+
+            builder.Entity<CreditCardStatement>()
+                .HasOne(s => s.Account)
+                .WithMany()
+                .HasForeignKey(s => s.AccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<CreditCardInstallmentPlan>()
+                .HasOne(p => p.Account)
+                .WithMany()
+                .HasForeignKey(p => p.AccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<CreditCardInstallmentPlan>()
+                .HasOne(p => p.LinkedPurchaseTransaction)
+                .WithMany()
+                .HasForeignKey(p => p.LinkedPurchaseTransactionId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            builder.Entity<CreditCardInstallmentItem>()
+                .HasOne(i => i.Plan)
+                .WithMany(p => p.Items)
+                .HasForeignKey(i => i.PlanId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<CertificatePayout>()
+                .HasOne(p => p.CertificateAccount)
+                .WithMany()
+                .HasForeignKey(p => p.CertificateAccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<CertificatePayout>()
+                .HasOne(p => p.DepositAccount)
+                .WithMany()
+                .HasForeignKey(p => p.DepositAccountId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<CertificatePayout>()
+                .HasOne(p => p.WalletTransaction)
+                .WithMany()
+                .HasForeignKey(p => p.WalletTransactionId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<CertificatePayout>()
+                .HasIndex(p => new { p.CertificateAccountId, p.ScheduledDate })
+                .IsUnique()
+                .HasFilter("[IsDeleted] = 0");
+
+            // Portfolio Positions & Transactions
+            builder.Entity<PortfolioPosition>()
+                .HasOne(p => p.PortfolioAccount)
+                .WithMany()
+                .HasForeignKey(p => p.PortfolioAccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<PortfolioPosition>()
+                .HasIndex(p => new { p.PortfolioAccountId, p.Symbol });
+
+            builder.Entity<PortfolioTransaction>()
+                .HasOne(t => t.PortfolioAccount)
+                .WithMany()
+                .HasForeignKey(t => t.PortfolioAccountId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<PortfolioTransaction>()
+                .HasOne(t => t.Position)
+                .WithMany(p => p.Transactions)
+                .HasForeignKey(t => t.PositionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<PortfolioTransaction>()
+                .HasOne(t => t.FundingAccount)
+                .WithMany()
+                .HasForeignKey(t => t.FundingAccountId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<PortfolioTransaction>()
+                .HasOne(t => t.WalletTransaction)
+                .WithMany()
+                .HasForeignKey(t => t.WalletTransactionId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<DailyExchangeRateHistory>()
+                .HasIndex(h => new { h.CurrencyCode, h.RateDate })
+                .IsUnique();
+
+            builder.Entity<MarketQuoteCache>()
+                .HasIndex(q => q.CacheKey)
+                .IsUnique();
+
+            builder.Entity<MarketHistoryPointCache>()
+                .HasIndex(h => new { h.SeriesKey, h.PointDateUtc })
+                .IsUnique();
+
+            builder.Entity<MarketSearchCache>()
+                .HasIndex(s => s.CacheKey)
+                .IsUnique();
+
+            builder.Entity<MarketProviderQuotaState>()
+                .HasIndex(q => q.Provider)
+                .IsUnique();
         }
     }
 }

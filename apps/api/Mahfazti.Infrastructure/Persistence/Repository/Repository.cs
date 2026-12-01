@@ -425,6 +425,10 @@ namespace Mahfazti.Infrastructure.Persistence.Repository
         {
             if (_db.Database.IsRelational())
             {
+                if (_db.Database.CurrentTransaction != null)
+                {
+                    return null;
+                }
                 return await _db.Database.BeginTransactionAsync(cancellationToken);
             }
             return new NoOpAsyncDisposable();

@@ -176,6 +176,7 @@ builder.Services.AddInfrastructureRepositories();
 builder.Services.AddScoped<IFirebaseNotificationService, FirebaseNotificationService>();
 builder.Services.AddHostedService<ExchangeRateSyncBackgroundService>();
 builder.Services.AddHostedService<MetalValuationSnapshotBackgroundService>();
+builder.Services.AddHostedService<Mahfazti.Infrastructure.BackgroundJobs.CertificatePayoutBackgroundService>();
 builder.Services.AddHostedService<AssetValuationReminderBackgroundService>();
 
 // =======================

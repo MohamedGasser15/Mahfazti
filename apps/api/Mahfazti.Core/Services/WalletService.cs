@@ -18,19 +18,28 @@ namespace Mahfazti.Core.Services
         private readonly IRepository<Account> _accountRepository;
         private readonly ILogger<WalletService> _logger;
         private readonly IRepository<AccountAssetTransaction>? _assetTxRepo;
+        private readonly IPreciousMetalsService? _metalsService;
+        private readonly ICreditCardInstallmentReconciler? _ccReconciler;
+        private readonly IRepository<PortfolioTransaction>? _portfolioTxRepo;
 
         public WalletService(
             IRepository<WalletTransaction> transactionRepository,
             IRepository<Category> categoryRepository,
             IRepository<Account> accountRepository,
             ILogger<WalletService> logger,
-            IRepository<AccountAssetTransaction>? assetTxRepo = null)
+            IRepository<AccountAssetTransaction>? assetTxRepo = null,
+            IPreciousMetalsService? metalsService = null,
+            ICreditCardInstallmentReconciler? ccReconciler = null,
+            IRepository<PortfolioTransaction>? portfolioTxRepo = null)
         {
             _transactionRepository = transactionRepository;
             _categoryRepository = categoryRepository;
             _accountRepository = accountRepository;
             _logger = logger;
             _assetTxRepo = assetTxRepo;
+            _metalsService = metalsService;
+            _ccReconciler = ccReconciler;
+            _portfolioTxRepo = portfolioTxRepo;
         }
 
         public async Task<WalletHomeDataDto> GetHomeDataAsync(
@@ -48,7 +57,7 @@ namespace Mahfazti.Core.Services
                 var start = fromDate ?? new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
                 var end = toDate ?? new DateTime(start.Year, start.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(1).AddTicks(-1);
 
-                var totalBalance = await GetHomeTotalBalanceAsync(userId, accountId);
+                var homeBalance = await GetHomeBalanceSummaryAsync(userId, accountId);
 
                 Expression<Func<WalletTransaction, bool>> filter = t =>
                     t.UserId == userId && !t.IsDeleted &&
@@ -73,21 +82,25 @@ namespace Mahfazti.Core.Services
 
                 var periodDeposits = allMatching
                     .Where(t => (IsType(t.Type, "Deposit") || IsType(t.Type, "Income") || (IsType(t.Type, "Transfer") && accountId.HasValue && t.ToAccountId == accountId))
-                                && (t.Tags == null || (!t.Tags.Contains("asset_sale") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("asset_liquidation"))))
+                                && (t.Tags == null || (!t.Tags.Contains("asset_sale") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("asset_liquidation") && !t.Tags.Contains("balance_adjustment"))))
                     .Sum(t => t.Amount);
 
                 var periodWithdrawals = allMatching
                     .Where(t => (IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense") || (IsType(t.Type, "Transfer") && accountId.HasValue && t.AccountId == accountId))
-                                && (t.Tags == null || (!t.Tags.Contains("asset_purchase") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer"))))
+                                && (t.Tags == null || (!t.Tags.Contains("asset_purchase") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("balance_adjustment"))))
                     .Sum(t => t.Amount + t.TransferFee);
 
                 return new WalletHomeDataDto
                 {
                     Balance = new WalletBalanceDto
                     {
-                        TotalBalance = totalBalance,
+                        TotalBalance = homeBalance.TotalBalance,
                         TotalDeposits = periodDeposits,
-                        TotalWithdrawals = periodWithdrawals
+                        TotalWithdrawals = periodWithdrawals,
+                        BaseCurrency = homeBalance.BaseCurrency,
+                        ConversionStatus = homeBalance.ConversionStatus,
+                        UnconvertedCurrencies = homeBalance.UnconvertedCurrencies,
+                        BalancesByCurrency = homeBalance.BalancesByCurrency
                     },
                     RecentTransactions = recentTransactions.Select(MapToDto).ToList(),
                     TotalTransactionCount = totalCount
@@ -100,14 +113,26 @@ namespace Mahfazti.Core.Services
             }
         }
 
-        private async Task<decimal> GetHomeTotalBalanceAsync(string userId, int? accountId)
+        private async Task<(decimal TotalBalance, string BaseCurrency, string ConversionStatus, List<string> UnconvertedCurrencies, Dictionary<string, decimal> BalancesByCurrency)> GetHomeBalanceSummaryAsync(string userId, int? accountId)
         {
+            const string baseCurrency = "EGP";
             if (accountId.HasValue)
             {
                 var account = await _accountRepository.GetAsync(
                     a => a.Id == accountId.Value && a.UserId == userId && !a.IsDeleted,
                     isTracking: false);
-                if (account != null) return account.Balance;
+                if (account != null)
+                {
+                    var accCurr = string.IsNullOrWhiteSpace(account.Currency)
+                        ? baseCurrency
+                        : account.Currency.Trim().ToUpperInvariant();
+                    return (
+                        account.Balance,
+                        accCurr,
+                        "complete",
+                        new List<string>(),
+                        new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase) { [accCurr] = account.Balance });
+                }
             }
 
             var accounts = (await _accountRepository.GetAllAsync(
@@ -115,21 +140,31 @@ namespace Mahfazti.Core.Services
                 isTracking: false)) ?? new List<Account>();
 
             if (accounts.Count == 0)
-                return (await GetBalanceAsync(userId, accountId)).TotalBalance;
+            {
+                var fallback = await GetBalanceAsync(userId, accountId);
+                return (
+                    fallback.TotalBalance,
+                    fallback.BaseCurrency,
+                    fallback.ConversionStatus,
+                    fallback.UnconvertedCurrencies,
+                    fallback.BalancesByCurrency);
+            }
 
             var financialAccounts = accounts.Where(a =>
                 !string.Equals(a.Type, "gold", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(a.Type, "silver", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(a.Type, "investment", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(a.Type, "certificate", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(a.Type, "portfolio", StringComparison.OrdinalIgnoreCase) &&
                 string.IsNullOrEmpty(a.PropertyCategory));
 
-            return financialAccounts
-                       .Where(a => !string.Equals(a.Type, "credit_card", StringComparison.OrdinalIgnoreCase))
-                       .Sum(a => a.Balance)
-                   - financialAccounts
-                       .Where(a => string.Equals(a.Type, "credit_card", StringComparison.OrdinalIgnoreCase))
-                       .Sum(a => Math.Abs(a.Balance));
+            var summary = await ComputeSpendableBalanceSummaryAsync(financialAccounts, baseCurrency);
+            return (
+                summary.TotalBalance,
+                baseCurrency,
+                summary.ConversionStatus,
+                summary.UnconvertedCurrencies,
+                summary.BalancesByCurrency);
         }
 
         public async Task<WalletBalanceDto> GetBalanceAsync(string userId, int? accountId = null)
@@ -169,17 +204,27 @@ namespace Mahfazti.Core.Services
                 )) ?? new List<Account>();
 
                 decimal totalBalance = 0m;
+                string baseCurrency = "EGP";
+                string conversionStatus = "complete";
+                var unconvertedCurrencies = new List<string>();
+                var balancesByCurrency = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+
                 var financialAccounts = accounts.Where(a =>
                     !string.Equals(a.Type, "gold", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(a.Type, "silver", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(a.Type, "investment", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(a.Type, "certificate", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(a.Type, "portfolio", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(a.Type, "portfolio", StringComparison.OrdinalIgnoreCase) &&
                     string.IsNullOrEmpty(a.PropertyCategory)).ToList();
 
                 if (financialAccounts.Any())
                 {
-                    totalBalance = financialAccounts.Where(a => a.Type != "credit_card").Sum(a => a.Balance)
-                                 - financialAccounts.Where(a => a.Type == "credit_card").Sum(a => Math.Abs(a.Balance));
+                    var spendableSummary = await ComputeSpendableBalanceSummaryAsync(financialAccounts, baseCurrency);
+                    totalBalance = spendableSummary.TotalBalance;
+                    conversionStatus = spendableSummary.ConversionStatus;
+                    unconvertedCurrencies = spendableSummary.UnconvertedCurrencies;
+                    balancesByCurrency = spendableSummary.BalancesByCurrency;
                 }
 
                 var allTx = (await _transactionRepository.GetAllAsync(
@@ -187,8 +232,8 @@ namespace Mahfazti.Core.Services
                     isTracking: false
                 )) ?? new List<WalletTransaction>();
 
-                var totalDep = allTx.Where(t => (IsType(t.Type, "Deposit") || IsType(t.Type, "Income")) && (t.Tags == null || (!t.Tags.Contains("asset_sale") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("asset_liquidation")))).Sum(t => t.Amount);
-                var totalWth = allTx.Where(t => (IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense")) && (t.Tags == null || (!t.Tags.Contains("asset_purchase") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer")))).Sum(t => t.Amount + t.TransferFee);
+                var totalDep = allTx.Where(t => (IsType(t.Type, "Deposit") || IsType(t.Type, "Income")) && (t.Tags == null || (!t.Tags.Contains("asset_sale") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("asset_liquidation") && !t.Tags.Contains("balance_adjustment")))).Sum(t => t.Amount);
+                var totalWth = allTx.Where(t => (IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense")) && (t.Tags == null || (!t.Tags.Contains("asset_purchase") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("balance_adjustment")))).Sum(t => t.Amount + t.TransferFee);
 
                 if (!accounts.Any())
                 {
@@ -199,7 +244,11 @@ namespace Mahfazti.Core.Services
                 {
                     TotalDeposits = totalDep,
                     TotalWithdrawals = totalWth,
-                    TotalBalance = totalBalance
+                    TotalBalance = totalBalance,
+                    BaseCurrency = baseCurrency,
+                    ConversionStatus = conversionStatus,
+                    UnconvertedCurrencies = unconvertedCurrencies,
+                    BalancesByCurrency = balancesByCurrency
                 };
             }
             catch (Exception ex)
@@ -288,6 +337,8 @@ namespace Mahfazti.Core.Services
 
         public async Task<WalletTransactionDto> AddTransactionAsync(string userId, AddTransactionDto dto)
         {
+            await EnsureNoPortfolioAccountsAsync(userId, dto.AccountId, dto.ToAccountId);
+
             var category = dto.CategoryId.HasValue
                 ? await _categoryRepository.GetAsync(c => c.Id == dto.CategoryId.Value, isTracking: false)
                 : null;
@@ -306,7 +357,8 @@ namespace Mahfazti.Core.Services
                 Amount = dto.Amount,
                 TransferFee = dto.TransferFee,
                 Currency = string.IsNullOrWhiteSpace(dto.Currency) ? "EGP" : dto.Currency.ToUpperInvariant(),
-                ExchangeRate = dto.ExchangeRate > 0 ? dto.ExchangeRate : 1.0m,
+                ExchangeRate = (dto.ExchangeRate.HasValue && dto.ExchangeRate.Value > 0m) ? dto.ExchangeRate.Value : 1.0m,
+                DestinationAmount = dto.DestinationAmount,
                 Type = dto.Type,
                 CategoryId = dto.CategoryId,
                 TransactionDate = dto.TransactionDate ?? DateTime.UtcNow,
@@ -319,40 +371,33 @@ namespace Mahfazti.Core.Services
                 CreatedAt = DateTime.UtcNow
             };
 
-            // Update account balance
-            if (dto.AccountId.HasValue)
+            // Update account balance and persist transaction atomically
+            await ExecuteInAccountTransactionAsync(async () =>
             {
-                var account = await _accountRepository.GetAsync(a => a.Id == dto.AccountId.Value && a.UserId == userId, isTracking: true);
-                if (account != null)
+                if (dto.AccountId.HasValue)
                 {
-                    if (dto.Type.Equals("Withdrawal", StringComparison.OrdinalIgnoreCase) || dto.Type.Equals("Expense", StringComparison.OrdinalIgnoreCase))
+                    var account = await _accountRepository.GetAsync(a => a.Id == dto.AccountId.Value && a.UserId == userId, isTracking: true);
+                    if (account != null)
                     {
-                        account.Balance -= (dto.Amount + dto.TransferFee);
+                        await ApplyTransactionBalanceImpactAsync(
+                            userId,
+                            account,
+                            dto.Type,
+                            dto.Amount,
+                            dto.TransferFee,
+                            dto.ToAccountId,
+                            sign: 1,
+                            exchangeRate: (dto.ExchangeRate.HasValue && dto.ExchangeRate.Value > 0m) ? dto.ExchangeRate.Value : 1.0m,
+                            explicitDestinationAmount: dto.DestinationAmount);
+                        account.UpdatedAt = DateTime.UtcNow;
+                        await _accountRepository.UpdateAsync(account);
                     }
-                    else if (dto.Type.Equals("Deposit", StringComparison.OrdinalIgnoreCase) || dto.Type.Equals("Income", StringComparison.OrdinalIgnoreCase))
-                    {
-                        account.Balance += dto.Amount;
-                    }
-                    else if (dto.Type.Equals("Transfer", StringComparison.OrdinalIgnoreCase))
-                    {
-                        account.Balance -= (dto.Amount + dto.TransferFee);
-                        if (dto.ToAccountId.HasValue)
-                        {
-                            var toAccount = await _accountRepository.GetAsync(a => a.Id == dto.ToAccountId.Value && a.UserId == userId, isTracking: true);
-                            if (toAccount != null)
-                            {
-                                toAccount.Balance += dto.Amount;
-                                await _accountRepository.UpdateAsync(toAccount);
-                            }
-                        }
-                    }
-                    account.UpdatedAt = DateTime.UtcNow;
-                    await _accountRepository.UpdateAsync(account);
                 }
-            }
 
-            await _transactionRepository.CreateAsync(transaction);
-            await _transactionRepository.SaveAsync();
+                await _transactionRepository.CreateAsync(transaction);
+                await _transactionRepository.SaveAsync();
+                await ReconcileAffectedCreditCardsAsync(userId, dto.AccountId, dto.ToAccountId);
+            });
 
             var created = await _transactionRepository.GetAsync(
                 filter: t => t.Id == transaction.Id,
@@ -361,6 +406,39 @@ namespace Mahfazti.Core.Services
             );
 
             return MapToDto(created ?? transaction);
+        }
+
+        private const string PortfolioTransferGuardMessage =
+            "Portfolio deposits, withdrawals, buys, and sells must be managed from the portfolio details screen so portfolio cash, holdings, and history stay in sync.";
+
+        private async Task EnsureNoPortfolioLinkAsync(int walletTransactionId, string userId)
+        {
+            if (_portfolioTxRepo == null) return;
+            var linkedPortfolioTx = await _portfolioTxRepo.GetAsync(
+                p => p.WalletTransactionId == walletTransactionId && p.UserId == userId && !p.IsDeleted,
+                isTracking: false);
+            if (linkedPortfolioTx != null)
+            {
+                throw new InvalidOperationException(PortfolioTransferGuardMessage);
+            }
+        }
+
+        private async Task EnsureNoPortfolioAccountsAsync(string userId, params int?[] accountIds)
+        {
+            var ids = accountIds
+                .Where(id => id.HasValue)
+                .Select(id => id!.Value)
+                .Distinct()
+                .ToList();
+            if (ids.Count == 0) return;
+
+            var linked = await _accountRepository.GetAllAsync(
+                a => a.UserId == userId && ids.Contains(a.Id),
+                isTracking: false);
+            if (linked.Any(a => string.Equals(a.Type, "portfolio", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException(PortfolioTransferGuardMessage);
+            }
         }
 
         public async Task<WalletTransactionDto> UpdateTransactionAsync(int id, string userId, AddTransactionDto dto)
@@ -373,84 +451,225 @@ namespace Mahfazti.Core.Services
             if (transaction == null)
                 throw new KeyNotFoundException("Transaction not found");
 
-            // Revert old account impact
-            if (transaction.AccountId.HasValue)
+            await EnsureNoPortfolioLinkAsync(transaction.Id, userId);
+            await EnsureNoPortfolioAccountsAsync(
+                userId,
+                transaction.AccountId,
+                transaction.ToAccountId,
+                dto.AccountId,
+                dto.ToAccountId);
+
+            var pendingAccounts = new Dictionary<int, (Account Account, decimal PendingBalance)>();
+
+            async Task StageImpactAsync(
+                int? accId,
+                string txType,
+                decimal txAmount,
+                decimal txFee,
+                int? destAccId,
+                int sign,
+                decimal exchangeRate,
+                decimal? explicitDestinationAmount)
             {
-                var oldAccount = await _accountRepository.GetAsync(a => a.Id == transaction.AccountId.Value && a.UserId == userId, isTracking: true);
-                if (oldAccount != null)
+                if (!accId.HasValue) return;
+
+                if (!pendingAccounts.TryGetValue(accId.Value, out var srcEntry))
                 {
-                    if (transaction.Type.Equals("Withdrawal", StringComparison.OrdinalIgnoreCase) || transaction.Type.Equals("Expense", StringComparison.OrdinalIgnoreCase))
-                        oldAccount.Balance += (transaction.Amount + transaction.TransferFee);
-                    else if (transaction.Type.Equals("Deposit", StringComparison.OrdinalIgnoreCase) || transaction.Type.Equals("Income", StringComparison.OrdinalIgnoreCase))
-                        oldAccount.Balance -= transaction.Amount;
-                    else if (transaction.Type.Equals("Transfer", StringComparison.OrdinalIgnoreCase))
+                    var loaded = await _accountRepository.GetAsync(a => a.Id == accId.Value && a.UserId == userId, isTracking: true);
+                    if (loaded == null) return;
+                    srcEntry = (loaded, loaded.Balance);
+                    pendingAccounts[accId.Value] = srcEntry;
+                }
+
+                if (txType.Equals("Withdrawal", StringComparison.OrdinalIgnoreCase) || txType.Equals("Expense", StringComparison.OrdinalIgnoreCase))
+                {
+                    var delta = -sign * (txAmount + txFee);
+                    pendingAccounts[accId.Value] = (
+                        srcEntry.Account,
+                        srcEntry.PendingBalance + (IsCreditCardAccount(srcEntry.Account) ? -delta : delta));
+                }
+                else if (txType.Equals("Deposit", StringComparison.OrdinalIgnoreCase) || txType.Equals("Income", StringComparison.OrdinalIgnoreCase))
+                {
+                    var delta = sign * txAmount;
+                    pendingAccounts[accId.Value] = (
+                        srcEntry.Account,
+                        srcEntry.PendingBalance + (IsCreditCardAccount(srcEntry.Account) ? -delta : delta));
+                }
+                else if (txType.Equals("Transfer", StringComparison.OrdinalIgnoreCase))
+                {
+                    var srcDelta = -sign * (txAmount + txFee);
+                    pendingAccounts[accId.Value] = (
+                        srcEntry.Account,
+                        srcEntry.PendingBalance + (IsCreditCardAccount(srcEntry.Account) ? -srcDelta : srcDelta));
+
+                    if (destAccId.HasValue)
                     {
-                        oldAccount.Balance += (transaction.Amount + transaction.TransferFee);
-                        if (transaction.ToAccountId.HasValue)
+                        if (!pendingAccounts.TryGetValue(destAccId.Value, out var destEntry))
                         {
-                            var oldTo = await _accountRepository.GetAsync(a => a.Id == transaction.ToAccountId.Value && a.UserId == userId, isTracking: true);
-                            if (oldTo != null)
+                            var loadedDest = await _accountRepository.GetAsync(a => a.Id == destAccId.Value && a.UserId == userId, isTracking: true);
+                            if (loadedDest != null)
                             {
-                                oldTo.Balance -= transaction.Amount;
-                                await _accountRepository.UpdateAsync(oldTo);
+                                destEntry = (loadedDest, loadedDest.Balance);
+                                pendingAccounts[destAccId.Value] = destEntry;
                             }
                         }
+
+                        if (pendingAccounts.TryGetValue(destAccId.Value, out destEntry))
+                        {
+                            var destAmount = ResolveTransferDestinationAmount(
+                                srcEntry.Account,
+                                destEntry.Account,
+                                txAmount,
+                                exchangeRate,
+                                explicitDestinationAmount);
+                            var destDelta = sign * destAmount;
+                            pendingAccounts[destAccId.Value] = (
+                                destEntry.Account,
+                                destEntry.PendingBalance + (IsCreditCardAccount(destEntry.Account) ? -destDelta : destDelta));
+                        }
                     }
-                    await _accountRepository.UpdateAsync(oldAccount);
                 }
+            }
+
+            var oldAccountId = transaction.AccountId;
+            var oldToAccountId = transaction.ToAccountId;
+            var isCreditCardRepayment =
+                !string.IsNullOrWhiteSpace(transaction.Tags) &&
+                transaction.Tags.Contains("cc_repayment", StringComparison.OrdinalIgnoreCase);
+
+            var effectiveType = isCreditCardRepayment ? transaction.Type : dto.Type;
+            var effectiveAccountId = dto.AccountId ?? (isCreditCardRepayment ? transaction.AccountId : null);
+            var effectiveToAccountId = dto.ToAccountId ?? (isCreditCardRepayment ? transaction.ToAccountId : null);
+            var effectiveCurrency = isCreditCardRepayment
+                ? (string.IsNullOrWhiteSpace(transaction.Currency) ? "EGP" : transaction.Currency.ToUpperInvariant())
+                : (string.IsNullOrWhiteSpace(dto.Currency) ? "EGP" : dto.Currency.ToUpperInvariant());
+            var effectiveTags = string.IsNullOrWhiteSpace(dto.Tags) && isCreditCardRepayment
+                ? transaction.Tags
+                : dto.Tags;
+
+            if (dto.ExchangeRate.HasValue && dto.ExchangeRate.Value <= 0m)
+            {
+                throw new ArgumentException("Exchange rate must be greater than zero.");
+            }
+            if (dto.DestinationAmount.HasValue && dto.DestinationAmount.Value <= 0m)
+            {
+                throw new ArgumentException("Destination amount must be greater than zero.");
+            }
+
+            var effectiveExchangeRate = dto.ExchangeRate.HasValue
+                ? dto.ExchangeRate.Value
+                : (isCreditCardRepayment && transaction.ExchangeRate > 0m
+                    ? transaction.ExchangeRate
+                    : 1.0m);
+
+            decimal? effectiveDestinationAmount = dto.DestinationAmount.HasValue
+                ? Math.Round(dto.DestinationAmount.Value, 2, MidpointRounding.AwayFromZero)
+                : null;
+
+            if (isCreditCardRepayment)
+            {
+                string? srcCurrency = null;
+                string? destCurrency = null;
+                if (effectiveAccountId.HasValue)
+                {
+                    var srcAcc = await _accountRepository.GetAsync(a => a.Id == effectiveAccountId.Value && a.UserId == userId, isTracking: false);
+                    srcCurrency = srcAcc?.Currency;
+                }
+                if (effectiveToAccountId.HasValue)
+                {
+                    var destAcc = await _accountRepository.GetAsync(a => a.Id == effectiveToAccountId.Value && a.UserId == userId, isTracking: false);
+                    destCurrency = destAcc?.Currency;
+                }
+
+                var isSameCurrency = !string.IsNullOrWhiteSpace(srcCurrency) &&
+                                     !string.IsNullOrWhiteSpace(destCurrency) &&
+                                     string.Equals(srcCurrency, destCurrency, StringComparison.OrdinalIgnoreCase);
+
+                var roundedSource = Math.Round(dto.Amount, 2, MidpointRounding.AwayFromZero);
+                var expectedDest = isSameCurrency || effectiveExchangeRate <= 0m
+                    ? roundedSource
+                    : Math.Round(dto.Amount / effectiveExchangeRate, 2, MidpointRounding.AwayFromZero);
+
+                if (effectiveDestinationAmount.HasValue)
+                {
+                    if (isSameCurrency && Math.Abs(effectiveDestinationAmount.Value - roundedSource) > 0.01m)
+                    {
+                        throw new ArgumentException("Destination amount must match payment amount for same-currency repayments.");
+                    }
+                    if (!isSameCurrency && Math.Abs(effectiveDestinationAmount.Value - expectedDest) > 0.02m)
+                    {
+                        throw new ArgumentException("Destination amount conflicts with the transaction exchange rate.");
+                    }
+                }
+                else
+                {
+                    effectiveDestinationAmount = expectedDest;
+                }
+            }
+
+            // Stage reversal of old impact and application of new impact without mutating entities yet
+            await StageImpactAsync(
+                transaction.AccountId,
+                transaction.Type,
+                transaction.Amount,
+                transaction.TransferFee,
+                transaction.ToAccountId,
+                sign: -1,
+                exchangeRate: transaction.ExchangeRate,
+                explicitDestinationAmount: transaction.DestinationAmount);
+
+            await StageImpactAsync(
+                effectiveAccountId,
+                effectiveType,
+                dto.Amount,
+                dto.TransferFee,
+                effectiveToAccountId,
+                sign: 1,
+                exchangeRate: effectiveExchangeRate,
+                explicitDestinationAmount: effectiveDestinationAmount);
+
+            // Validate every affected account before mutating any entity or calling UpdateAsync/SaveAsync
+            foreach (var entry in pendingAccounts.Values)
+            {
+                EnsureCreditCardDebtValid(entry.Account, entry.PendingBalance);
             }
 
             var category = dto.CategoryId.HasValue
                 ? await _categoryRepository.GetAsync(c => c.Id == dto.CategoryId.Value, isTracking: false)
                 : null;
 
-            transaction.Title = !string.IsNullOrWhiteSpace(dto.Title) ? dto.Title.Trim() : GenerateTitle(dto.Type, category);
+            transaction.Title = !string.IsNullOrWhiteSpace(dto.Title) ? dto.Title.Trim() : GenerateTitle(effectiveType, category);
             transaction.Description = dto.Description;
             transaction.Amount = dto.Amount;
             transaction.TransferFee = dto.TransferFee;
-            transaction.Type = dto.Type;
+            transaction.Type = effectiveType;
             transaction.CategoryId = dto.CategoryId;
-            transaction.AccountId = dto.AccountId;
-            transaction.ToAccountId = dto.ToAccountId;
-            transaction.Currency = string.IsNullOrWhiteSpace(dto.Currency) ? "EGP" : dto.Currency.ToUpperInvariant();
-            transaction.ExchangeRate = dto.ExchangeRate > 0 ? dto.ExchangeRate : 1.0m;
+            transaction.AccountId = effectiveAccountId;
+            transaction.ToAccountId = effectiveToAccountId;
+            transaction.Currency = effectiveCurrency;
+            transaction.ExchangeRate = effectiveExchangeRate;
+            transaction.DestinationAmount = effectiveDestinationAmount;
             transaction.ReceiptImageUrl = dto.ReceiptImageUrl;
-            transaction.Tags = dto.Tags;
+            transaction.Tags = effectiveTags;
             if (dto.TransactionDate.HasValue)
             {
                 transaction.TransactionDate = dto.TransactionDate.Value;
             }
             transaction.UpdatedAt = DateTime.UtcNow;
 
-            // Apply new account impact
-            if (dto.AccountId.HasValue)
+            await ExecuteInAccountTransactionAsync(async () =>
             {
-                var newAccount = await _accountRepository.GetAsync(a => a.Id == dto.AccountId.Value && a.UserId == userId, isTracking: true);
-                if (newAccount != null)
+                foreach (var entry in pendingAccounts.Values)
                 {
-                    if (dto.Type.Equals("Withdrawal", StringComparison.OrdinalIgnoreCase) || dto.Type.Equals("Expense", StringComparison.OrdinalIgnoreCase))
-                        newAccount.Balance -= (dto.Amount + dto.TransferFee);
-                    else if (dto.Type.Equals("Deposit", StringComparison.OrdinalIgnoreCase) || dto.Type.Equals("Income", StringComparison.OrdinalIgnoreCase))
-                        newAccount.Balance += dto.Amount;
-                    else if (dto.Type.Equals("Transfer", StringComparison.OrdinalIgnoreCase))
-                    {
-                        newAccount.Balance -= (dto.Amount + dto.TransferFee);
-                        if (dto.ToAccountId.HasValue)
-                        {
-                            var toAcc = await _accountRepository.GetAsync(a => a.Id == dto.ToAccountId.Value && a.UserId == userId, isTracking: true);
-                            if (toAcc != null)
-                            {
-                                toAcc.Balance += dto.Amount;
-                                await _accountRepository.UpdateAsync(toAcc);
-                            }
-                        }
-                    }
-                    await _accountRepository.UpdateAsync(newAccount);
+                    entry.Account.Balance = entry.PendingBalance;
+                    await _accountRepository.UpdateAsync(entry.Account);
                 }
-            }
 
-            await _transactionRepository.UpdateAsync(transaction);
-            await _transactionRepository.SaveAsync();
+                await _transactionRepository.UpdateAsync(transaction);
+                await _transactionRepository.SaveAsync();
+                await ReconcileAffectedCreditCardsAsync(userId, transaction.AccountId, transaction.ToAccountId);
+                await ReconcileAffectedCreditCardsAsync(userId, oldAccountId, oldToAccountId, effectiveAccountId, effectiveToAccountId);
+            });
 
             var updated = await _transactionRepository.GetAsync(
                 filter: t => t.Id == transaction.Id,
@@ -469,14 +688,16 @@ namespace Mahfazti.Core.Services
             if (fromAccount == null || toAccount == null)
                 throw new InvalidOperationException("Source or destination account was not found.");
 
-            fromAccount.Balance -= (dto.Amount + dto.TransferFee);
-            toAccount.Balance += dto.Amount;
+            if (string.Equals(fromAccount.Type, "portfolio", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(toAccount.Type, "portfolio", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(PortfolioTransferGuardMessage);
+            }
 
-            fromAccount.UpdatedAt = DateTime.UtcNow;
-            toAccount.UpdatedAt = DateTime.UtcNow;
-
-            await _accountRepository.UpdateAsync(fromAccount);
-            await _accountRepository.UpdateAsync(toAccount);
+            var nextFromBalance = CalculateNextBalance(fromAccount, -(dto.Amount + dto.TransferFee));
+            var nextToBalance = CalculateNextBalance(toAccount, dto.Amount);
+            EnsureCreditCardDebtValid(fromAccount, nextFromBalance);
+            EnsureCreditCardDebtValid(toAccount, nextToBalance);
 
             var title = !string.IsNullOrWhiteSpace(dto.Title)
                 ? dto.Title.Trim()
@@ -497,8 +718,21 @@ namespace Mahfazti.Core.Services
                 CreatedAt = DateTime.UtcNow
             };
 
-            await _transactionRepository.CreateAsync(tx);
-            await _transactionRepository.SaveAsync();
+            await ExecuteInAccountTransactionAsync(async () =>
+            {
+                fromAccount.Balance = nextFromBalance;
+                toAccount.Balance = nextToBalance;
+
+                fromAccount.UpdatedAt = DateTime.UtcNow;
+                toAccount.UpdatedAt = DateTime.UtcNow;
+
+                await _accountRepository.UpdateAsync(fromAccount);
+                await _accountRepository.UpdateAsync(toAccount);
+
+                await _transactionRepository.CreateAsync(tx);
+                await _transactionRepository.SaveAsync();
+                await ReconcileAffectedCreditCardsAsync(userId, dto.FromAccountId, dto.ToAccountId);
+            });
 
             var created = await _transactionRepository.GetAsync(t => t.Id == tx.Id, includeProperties: "Account,ToAccount", isTracking: false);
             return MapToDto(created!);
@@ -513,6 +747,9 @@ namespace Mahfazti.Core.Services
 
             if (transaction == null)
                 return false;
+
+            await EnsureNoPortfolioLinkAsync(transaction.Id, userId);
+            await EnsureNoPortfolioAccountsAsync(userId, transaction.AccountId, transaction.ToAccountId);
 
             bool hasSaleTag = transaction.Tags != null &&
                 (transaction.Tags.Contains("asset_sale", StringComparison.OrdinalIgnoreCase) ||
@@ -774,56 +1011,53 @@ namespace Mahfazti.Core.Services
                 }
             }
 
-            // Revert balance impact for standard transactions
-            if (transaction.AccountId.HasValue)
+            await ExecuteInAccountTransactionAsync(async () =>
             {
-                var account = await _accountRepository.GetAsync(a => a.Id == transaction.AccountId.Value && a.UserId == userId, isTracking: true);
-                if (account != null)
+                // Revert balance impact for standard transactions
+                if (transaction.AccountId.HasValue)
                 {
-                    if (transaction.Type.Equals("Withdrawal", StringComparison.OrdinalIgnoreCase) || transaction.Type.Equals("Expense", StringComparison.OrdinalIgnoreCase))
-                        account.Balance += (transaction.Amount + transaction.TransferFee);
-                    else if (transaction.Type.Equals("Deposit", StringComparison.OrdinalIgnoreCase) || transaction.Type.Equals("Income", StringComparison.OrdinalIgnoreCase))
-                        account.Balance -= transaction.Amount;
-                    else if (transaction.Type.Equals("Transfer", StringComparison.OrdinalIgnoreCase))
+                    var account = await _accountRepository.GetAsync(a => a.Id == transaction.AccountId.Value && a.UserId == userId, isTracking: true);
+                    if (account != null)
                     {
-                        account.Balance += (transaction.Amount + transaction.TransferFee);
-                        if (transaction.ToAccountId.HasValue)
-                        {
-                            var toAcc = await _accountRepository.GetAsync(a => a.Id == transaction.ToAccountId.Value && a.UserId == userId, isTracking: true);
-                            if (toAcc != null)
-                            {
-                                toAcc.Balance -= transaction.Amount;
-                                await _accountRepository.UpdateAsync(toAcc);
-                            }
-                        }
+                        await ApplyTransactionBalanceImpactAsync(
+                            userId,
+                            account,
+                            transaction.Type,
+                            transaction.Amount,
+                            transaction.TransferFee,
+                            transaction.ToAccountId,
+                            sign: -1,
+                            exchangeRate: transaction.ExchangeRate,
+                            explicitDestinationAmount: transaction.DestinationAmount);
+                        await _accountRepository.UpdateAsync(account);
                     }
-                    await _accountRepository.UpdateAsync(account);
                 }
-            }
 
-            transaction.IsDeleted = true;
-            transaction.UpdatedAt = DateTime.UtcNow;
+                transaction.IsDeleted = true;
+                transaction.UpdatedAt = DateTime.UtcNow;
 
-            await _transactionRepository.UpdateAsync(transaction);
-            await _transactionRepository.SaveAsync();
+                await _transactionRepository.UpdateAsync(transaction);
+                await _transactionRepository.SaveAsync();
+                await ReconcileAffectedCreditCardsAsync(userId, transaction.AccountId, transaction.ToAccountId);
 
-            if (_assetTxRepo != null &&
-                transaction.Tags != null &&
-                (transaction.Tags.Contains("asset_income", StringComparison.OrdinalIgnoreCase) ||
-                 transaction.Tags.Contains("asset_expense", StringComparison.OrdinalIgnoreCase)))
-            {
-                var linkedAssetTx = await _assetTxRepo.GetAsync(
-                    a => a.LinkedWalletTransactionId == id && a.UserId == userId && !a.IsDeleted,
-                    isTracking: true
-                );
-                if (linkedAssetTx != null)
+                if (_assetTxRepo != null &&
+                    transaction.Tags != null &&
+                    (transaction.Tags.Contains("asset_income", StringComparison.OrdinalIgnoreCase) ||
+                     transaction.Tags.Contains("asset_expense", StringComparison.OrdinalIgnoreCase)))
                 {
-                    linkedAssetTx.IsDeleted = true;
-                    linkedAssetTx.UpdatedAt = DateTime.UtcNow;
-                    await _assetTxRepo.UpdateAsync(linkedAssetTx);
-                    await _assetTxRepo.SaveAsync();
+                    var linkedAssetTx = await _assetTxRepo.GetAsync(
+                        a => a.LinkedWalletTransactionId == id && a.UserId == userId && !a.IsDeleted,
+                        isTracking: true
+                    );
+                    if (linkedAssetTx != null)
+                    {
+                        linkedAssetTx.IsDeleted = true;
+                        linkedAssetTx.UpdatedAt = DateTime.UtcNow;
+                        await _assetTxRepo.UpdateAsync(linkedAssetTx);
+                        await _assetTxRepo.SaveAsync();
+                    }
                 }
-            }
+            });
 
             return true;
         }
@@ -878,8 +1112,8 @@ namespace Mahfazti.Core.Services
                 .OrderByDescending(g => g.Total)
                 .ToList();
 
-            var totalIncome = transactions.Where(t => IsType(t.Type, "Deposit") || IsType(t.Type, "Income")).Sum(t => t.Amount);
-            var totalExpenses = transactions.Where(t => IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense")).Sum(t => t.Amount + t.TransferFee);
+            var totalIncome = transactions.Where(t => (IsType(t.Type, "Deposit") || IsType(t.Type, "Income")) && (t.Tags == null || !t.Tags.Contains("balance_adjustment"))).Sum(t => t.Amount);
+            var totalExpenses = transactions.Where(t => (IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense")) && (t.Tags == null || !t.Tags.Contains("balance_adjustment"))).Sum(t => t.Amount + t.TransferFee);
 
             return new
             {
@@ -919,6 +1153,7 @@ namespace Mahfazti.Core.Services
                 TransferFee = entity.TransferFee,
                 Currency = entity.Currency,
                 ExchangeRate = entity.ExchangeRate,
+                DestinationAmount = entity.DestinationAmount,
                 Type = entity.Type,
                 CategoryId = entity.CategoryId,
                 CategoryNameAr = entity.Category?.NameAr,
@@ -933,6 +1168,188 @@ namespace Mahfazti.Core.Services
                 CreatedAt = entity.CreatedAt,
                 UpdatedAt = entity.UpdatedAt
             };
+        }
+
+        private static bool IsCreditCardAccount(Account? account) =>
+            account != null && string.Equals(account.Type, "credit_card", StringComparison.OrdinalIgnoreCase);
+
+        private async Task ReconcileAffectedCreditCardsAsync(string userId, params int?[] accountIds)
+        {
+            if (_ccReconciler == null) return;
+            foreach (var id in accountIds.Where(x => x.HasValue).Select(x => x!.Value).Distinct())
+            {
+                await _ccReconciler.ReconcileAsync(userId, id);
+            }
+        }
+
+        private static decimal CalculateNextBalance(Account account, decimal standardDelta)
+        {
+            return account.Balance + (IsCreditCardAccount(account) ? -standardDelta : standardDelta);
+        }
+
+        private async Task ExecuteInAccountTransactionAsync(Func<Task> action)
+        {
+            var dbTx = await _accountRepository.BeginTransactionAsync();
+            try
+            {
+                await action();
+                if (dbTx != null)
+                {
+                    await _accountRepository.CommitTransactionAsync();
+                }
+            }
+            catch
+            {
+                if (dbTx != null)
+                {
+                    await _accountRepository.RollbackTransactionAsync();
+                }
+                throw;
+            }
+            finally
+            {
+                if (dbTx != null)
+                {
+                    await dbTx.DisposeAsync();
+                }
+            }
+        }
+
+        private async Task<(decimal TotalBalance, string ConversionStatus, List<string> UnconvertedCurrencies, Dictionary<string, decimal> BalancesByCurrency)> ComputeSpendableBalanceSummaryAsync(
+            IEnumerable<Account> financialAccounts,
+            string baseCurrency = "EGP")
+        {
+            var byCurrency = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+            foreach (var acc in financialAccounts.Where(a => !IsCreditCardAccount(a)))
+            {
+                var curr = string.IsNullOrWhiteSpace(acc.Currency)
+                    ? baseCurrency
+                    : acc.Currency.Trim().ToUpperInvariant();
+                byCurrency[curr] = byCurrency.TryGetValue(curr, out var existing)
+                    ? existing + acc.Balance
+                    : acc.Balance;
+            }
+
+            decimal total = 0m;
+            var unconverted = new List<string>();
+
+            foreach (var kvp in byCurrency)
+            {
+                if (string.Equals(kvp.Key, baseCurrency, StringComparison.OrdinalIgnoreCase))
+                {
+                    total += kvp.Value;
+                }
+                else
+                {
+                    var rate = _metalsService != null
+                        ? await _metalsService.GetExchangeRateAsync(kvp.Key, baseCurrency)
+                        : null;
+                    if (rate.HasValue && rate.Value > 0m)
+                    {
+                        total += Math.Round(kvp.Value * rate.Value, 2);
+                    }
+                    else
+                    {
+                        unconverted.Add(kvp.Key);
+                    }
+                }
+            }
+
+            return (
+                total,
+                unconverted.Count == 0 ? "complete" : "partial",
+                unconverted,
+                byCurrency);
+        }
+
+        private static void EnsureCreditCardDebtValid(Account account, decimal nextBalance)
+        {
+            if (IsCreditCardAccount(account) && nextBalance < 0m)
+            {
+                throw new InvalidOperationException(
+                    $"Credit card repayment exceeds current debt ({account.Balance:0.##} {account.Currency}).");
+            }
+        }
+
+        /// <summary>
+        /// Applies a standard-account signed delta (+ for inflow/asset increase, - for outflow/asset decrease).
+        /// For credit_card accounts, Balance stores positive debt owed, so the sign is inverted.
+        /// </summary>
+        private static void ApplyStandardBalanceDelta(Account account, decimal standardDelta)
+        {
+            var nextBalance = CalculateNextBalance(account, standardDelta);
+            EnsureCreditCardDebtValid(account, nextBalance);
+            account.Balance = nextBalance;
+        }
+
+        private static decimal ResolveTransferDestinationAmount(
+            Account source,
+            Account destination,
+            decimal sourceAmount,
+            decimal exchangeRate,
+            decimal? explicitDestinationAmount = null)
+        {
+            if (explicitDestinationAmount.HasValue && explicitDestinationAmount.Value > 0m)
+            {
+                return explicitDestinationAmount.Value;
+            }
+            if (string.Equals(source.Currency, destination.Currency, StringComparison.OrdinalIgnoreCase) ||
+                exchangeRate <= 0m)
+            {
+                return sourceAmount;
+            }
+            return Math.Round(sourceAmount / exchangeRate, 2);
+        }
+
+        private async Task ApplyTransactionBalanceImpactAsync(
+            string userId,
+            Account account,
+            string type,
+            decimal amount,
+            decimal transferFee,
+            int? toAccountId,
+            int sign,
+            decimal exchangeRate = 1.0m,
+            decimal? explicitDestinationAmount = null)
+        {
+            if (type.Equals("Withdrawal", StringComparison.OrdinalIgnoreCase) || type.Equals("Expense", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyStandardBalanceDelta(account, -sign * (amount + transferFee));
+            }
+            else if (type.Equals("Deposit", StringComparison.OrdinalIgnoreCase) || type.Equals("Income", StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyStandardBalanceDelta(account, sign * amount);
+            }
+            else if (type.Equals("Transfer", StringComparison.OrdinalIgnoreCase))
+            {
+                var nextFromBalance = CalculateNextBalance(account, -sign * (amount + transferFee));
+                EnsureCreditCardDebtValid(account, nextFromBalance);
+
+                Account? toAccount = null;
+                decimal? nextToBalance = null;
+                if (toAccountId.HasValue)
+                {
+                    toAccount = await _accountRepository.GetAsync(a => a.Id == toAccountId.Value && a.UserId == userId, isTracking: true);
+                    if (toAccount != null)
+                    {
+                        var destAmount = ResolveTransferDestinationAmount(
+                            account,
+                            toAccount,
+                            amount,
+                            exchangeRate,
+                            explicitDestinationAmount);
+                        nextToBalance = CalculateNextBalance(toAccount, sign * destAmount);
+                        EnsureCreditCardDebtValid(toAccount, nextToBalance.Value);
+                    }
+                }
+
+                account.Balance = nextFromBalance;
+                if (toAccount != null && nextToBalance.HasValue)
+                {
+                    toAccount.Balance = nextToBalance.Value;
+                    await _accountRepository.UpdateAsync(toAccount);
+                }
+            }
         }
     }
 

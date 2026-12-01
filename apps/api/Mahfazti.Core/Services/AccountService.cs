@@ -19,6 +19,8 @@ namespace Mahfazti.Core.Services
         private readonly IRepository<WalletTransaction>? _walletTxRepo;
         private readonly IPreciousMetalsService? _metalsService;
         private readonly IMetalHistoricalDataService? _historicalMetalsService;
+        private readonly IRepository<PortfolioPosition>? _portfolioPositionRepo;
+        private readonly IRepository<Currency>? _currencyRepo;
         private readonly ILogger<AccountService> _logger;
 
         public AccountService(
@@ -30,7 +32,9 @@ namespace Mahfazti.Core.Services
             IPreciousMetalsService metalsService,
             ILogger<AccountService> logger,
             IRepository<AccountMetalValuationSnapshot>? metalSnapshotRepo = null,
-            IMetalHistoricalDataService? historicalMetalsService = null)
+            IMetalHistoricalDataService? historicalMetalsService = null,
+            IRepository<PortfolioPosition>? portfolioPositionRepo = null,
+            IRepository<Currency>? currencyRepo = null)
         {
             _accountRepo = accountRepo;
             _institutionRepo = institutionRepo;
@@ -40,6 +44,8 @@ namespace Mahfazti.Core.Services
             _walletTxRepo = walletTxRepo;
             _metalsService = metalsService;
             _historicalMetalsService = historicalMetalsService;
+            _portfolioPositionRepo = portfolioPositionRepo;
+            _currencyRepo = currencyRepo;
             _logger = logger;
         }
 
@@ -79,13 +85,30 @@ namespace Mahfazti.Core.Services
                 );
 
                 var dtoList = new List<AccountDto>();
+                var hasPortfolios = accounts.Any(a => string.Equals(a.Type, "portfolio", StringComparison.OrdinalIgnoreCase));
+                var portfolioPositionsByAccount = new Dictionary<int, List<PortfolioPosition>>();
+                if (hasPortfolios && _portfolioPositionRepo != null)
+                {
+                    var allPositions = await _portfolioPositionRepo.GetAllAsync(
+                        p => p.UserId == userId && !p.IsDeleted && (p.Quantity > 0 || (p.IsQuantityUnknown && p.ManualMarketValue > 0)));
+                    portfolioPositionsByAccount = allPositions
+                        .GroupBy(p => p.PortfolioAccountId)
+                        .ToDictionary(g => g.Key, g => g.ToList());
+                }
+
                 foreach (var acc in accounts)
                 {
                     if (IsMetalAccount(acc.Type) && IsActiveAccount(acc))
                     {
                         await RefreshMetalAccountValuationAsync(acc);
                     }
-                    dtoList.Add(MapToDto(acc));
+                    var dto = MapToDto(acc);
+                    if (string.Equals(acc.Type, "portfolio", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var posList = portfolioPositionsByAccount.GetValueOrDefault(acc.Id) ?? new List<PortfolioPosition>();
+                        await EnrichPortfolioAccountDtoAsync(dto, acc, posList);
+                    }
+                    dtoList.Add(dto);
                 }
 
                 await _accountRepo.SaveAsync();
@@ -159,12 +182,24 @@ namespace Mahfazti.Core.Services
                 await _accountRepo.SaveAsync();
             }
 
-            return MapToDto(account);
+            var resultDto = MapToDto(account);
+            if (string.Equals(account.Type, "portfolio", StringComparison.OrdinalIgnoreCase) && _portfolioPositionRepo != null)
+            {
+                var posList = await _portfolioPositionRepo.GetAllAsync(
+                    p => p.UserId == userId && p.PortfolioAccountId == account.Id && !p.IsDeleted && (p.Quantity > 0 || (p.IsQuantityUnknown && p.ManualMarketValue > 0)));
+                await EnrichPortfolioAccountDtoAsync(resultDto, account, posList);
+            }
+            return resultDto;
         }
 
         public async Task<AccountDto> CreateAccountAsync(string userId, CreateAccountDto dto)
         {
             ValidateValuationPreferences(dto);
+            ValidateCreditCardInputs(dto.Type, dto.Balance, dto.CreditLimit);
+            var validatedDefaultPaymentAccountId = await ValidateDefaultPaymentAccountAsync(
+                userId,
+                dto.Type,
+                dto.DefaultPaymentAccountId);
             var dbTx = await _accountRepo.BeginTransactionAsync();
             try
             {
@@ -208,6 +243,7 @@ namespace Mahfazti.Core.Services
                     BillingDay = dto.BillingDay,
                     DueDay = dto.DueDay,
                     MinPaymentPercentage = dto.MinPaymentPercentage,
+                    DefaultPaymentAccountId = validatedDefaultPaymentAccountId,
                     EWalletProvider = eWalletProvider,
                     AutoAddInstapayFee = dto.AutoAddInstapayFee,
                     MetalKarat = dto.MetalKarat,
@@ -533,6 +569,23 @@ namespace Mahfazti.Core.Services
 
             if (entity == null) return null;
 
+            if (string.Equals(entity.Type, "credit_card", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(dto.Type, "credit_card", StringComparison.OrdinalIgnoreCase))
+            {
+                ValidateCreditCardInputs(dto.Type, entity.Balance, dto.CreditLimit);
+                if (dto.Balance != entity.Balance)
+                {
+                    throw new InvalidOperationException(
+                        "Credit card debt cannot be modified directly through account edit; record a transaction or repayment instead.");
+                }
+            }
+
+            var validatedDefaultPaymentAccountId = await ValidateDefaultPaymentAccountAsync(
+                userId,
+                dto.Type,
+                dto.DefaultPaymentAccountId,
+                selfAccountId: id);
+
             await EnsureDefaultAccountAsync(userId);
 
             if (dto.IsMain && !entity.IsMain)
@@ -553,7 +606,8 @@ namespace Mahfazti.Core.Services
             entity.Name = dto.Name.Trim();
             entity.Type = dto.Type.ToLowerInvariant();
             entity.Currency = string.IsNullOrWhiteSpace(dto.Currency) ? "EGP" : dto.Currency.ToUpperInvariant();
-            if (!IsMetalAccount(entity.Type))
+            if (!IsMetalAccount(entity.Type) &&
+                !string.Equals(entity.Type, "credit_card", StringComparison.OrdinalIgnoreCase))
             {
                 entity.Balance = dto.Balance;
             }
@@ -569,6 +623,7 @@ namespace Mahfazti.Core.Services
             entity.BillingDay = dto.BillingDay;
             entity.DueDay = dto.DueDay;
             entity.MinPaymentPercentage = dto.MinPaymentPercentage;
+            entity.DefaultPaymentAccountId = validatedDefaultPaymentAccountId;
             entity.EWalletProvider = eWalletProvider;
             entity.AutoAddInstapayFee = dto.AutoAddInstapayFee;
             entity.MetalKarat = dto.MetalKarat;
@@ -661,7 +716,7 @@ namespace Mahfazti.Core.Services
             const string baseCurrency = "EGP";
             var accounts = await _accountRepo.GetAllAsync(
                 filter: a => a.UserId == userId && !a.IsDeleted && !a.ExcludeFromTotal &&
-                             (string.IsNullOrWhiteSpace(a.Status) || a.Status == "active"),
+                             (string.IsNullOrWhiteSpace(a.Status) || a.Status == "active" || (a.Type == "portfolio" && a.Status == "archived")),
                 isTracking: true
             );
 
@@ -686,19 +741,19 @@ namespace Mahfazti.Core.Services
                     return cachedRate;
                 }
 
-                decimal? fetchedRate = null;
-                if (_metalsService != null)
-                {
-                    var rate = await _metalsService.GetExchangeRateAsync(normalized, baseCurrency);
-                    if (rate.HasValue && rate.Value > 0)
-                    {
-                        fetchedRate = rate.Value;
-                    }
-                }
+                decimal? fetchedRate = await ResolveCurrencyPairRateAsync(normalized, baseCurrency);
 
                 rateCache[normalized] = fetchedRate;
                 return fetchedRate;
             }
+
+            var allPortfolioPositions = _portfolioPositionRepo != null
+                ? await _portfolioPositionRepo.GetAllAsync(
+                    p => p.UserId == userId && !p.IsDeleted && (p.Quantity > 0 || (p.IsQuantityUnknown && p.ManualMarketValue > 0)))
+                : new List<PortfolioPosition>();
+            var portfolioPositionsByAccount = allPortfolioPositions
+                .GroupBy(p => p.PortfolioAccountId)
+                .ToDictionary(g => g.Key, g => g.ToList());
 
             foreach (var acc in accounts)
             {
@@ -711,6 +766,49 @@ namespace Mahfazti.Core.Services
                 var accCurrency = string.IsNullOrWhiteSpace(acc.Currency)
                     ? baseCurrency
                     : acc.Currency.Trim().ToUpperInvariant();
+                if (type == "portfolio")
+                {
+                    // Convert portfolio cash in acc.Currency -> baseCurrency
+                    var cashRate = await ResolveRateToBaseAsync(accCurrency);
+                    if (cashRate.HasValue && cashRate.Value > 0)
+                    {
+                        assets += Math.Round(acc.Balance * cashRate.Value, 2, MidpointRounding.AwayFromZero);
+                    }
+                    else if (acc.Balance != 0 && !unconvertedCurrencies.Contains(accCurrency, StringComparer.OrdinalIgnoreCase))
+                    {
+                        unconvertedCurrencies.Add(accCurrency);
+                    }
+
+                    // Convert each position independently from its own p.Currency -> baseCurrency
+                    if (portfolioPositionsByAccount.TryGetValue(acc.Id, out var posList))
+                    {
+                        foreach (var pos in posList)
+                        {
+                            var posCurr = string.IsNullOrWhiteSpace(pos.Currency)
+                                ? accCurrency
+                                : pos.Currency.Trim().ToUpperInvariant();
+                            var nativeVal = ComputePositionNativeMarketValue(pos);
+                            if (!nativeVal.HasValue)
+                            {
+                                var tag = $"{pos.Symbol} (unpriced)";
+                                if (!unconvertedCurrencies.Contains(tag, StringComparer.OrdinalIgnoreCase))
+                                    unconvertedCurrencies.Add(tag);
+                                continue;
+                            }
+                            var posRate = await ResolveRateToBaseAsync(posCurr);
+                            if (posRate.HasValue && posRate.Value > 0)
+                            {
+                                assets += Math.Round(nativeVal.Value * posRate.Value, 2, MidpointRounding.AwayFromZero);
+                            }
+                            else if (!unconvertedCurrencies.Contains(posCurr, StringComparer.OrdinalIgnoreCase))
+                            {
+                                unconvertedCurrencies.Add(posCurr);
+                            }
+                        }
+                    }
+                    continue;
+                }
+
                 var rateToBase = await ResolveRateToBaseAsync(accCurrency);
                 if (!rateToBase.HasValue || rateToBase.Value <= 0)
                 {
@@ -723,7 +821,7 @@ namespace Mahfazti.Core.Services
 
                 var rawValue = type switch
                 {
-                    "credit_card" => Math.Abs(acc.Balance),
+                    "credit_card" => acc.Balance,
                     "investment" or "certificate" => Math.Max(0m, acc.Balance + acc.PendingCapitalAdjustment),
                     _ => acc.Balance
                 };
@@ -1532,7 +1630,14 @@ namespace Mahfazti.Core.Services
             await _accountRepo.UpdateAsync(account);
             await _accountRepo.SaveAsync();
 
-            return MapToDto(account);
+            var resultDto = MapToDto(account);
+            if (string.Equals(account.Type, "portfolio", StringComparison.OrdinalIgnoreCase) && _portfolioPositionRepo != null)
+            {
+                var posList = await _portfolioPositionRepo.GetAllAsync(
+                    p => p.UserId == userId && p.PortfolioAccountId == account.Id && !p.IsDeleted && (p.Quantity > 0 || (p.IsQuantityUnknown && p.ManualMarketValue > 0)));
+                await EnrichPortfolioAccountDtoAsync(resultDto, account, posList);
+            }
+            return resultDto;
         }
 
         public async Task<MetalPriceQuotesDto> GetLiveMetalQuotesAsync(string currency)
@@ -1554,11 +1659,29 @@ namespace Mahfazti.Core.Services
         {
             if (string.IsNullOrWhiteSpace(fromCurrency) || string.IsNullOrWhiteSpace(toCurrency))
                 return null;
-            if (string.Equals(fromCurrency.Trim(), toCurrency.Trim(), StringComparison.OrdinalIgnoreCase))
+            var from = fromCurrency.Trim().ToUpperInvariant();
+            var to = toCurrency.Trim().ToUpperInvariant();
+            if (from == to)
                 return 1.0m;
-            if (_metalsService == null)
+
+            if (_metalsService != null)
+            {
+                var liveRate = await _metalsService.GetExchangeRateAsync(from, to);
+                if (liveRate.HasValue && liveRate.Value > 0)
+                    return liveRate;
+            }
+
+            if (_currencyRepo == null)
                 return null;
-            return await _metalsService.GetExchangeRateAsync(fromCurrency, toCurrency);
+
+            var currencies = await _currencyRepo.GetAllAsync(c => c.Code == from || c.Code == to);
+            var fromRateToEgp = from == "EGP" ? 1.0m : currencies
+                .FirstOrDefault(c => string.Equals(c.Code, from, StringComparison.OrdinalIgnoreCase))?.ExchangeRateToEgp;
+            var toRateToEgp = to == "EGP" ? 1.0m : currencies
+                .FirstOrDefault(c => string.Equals(c.Code, to, StringComparison.OrdinalIgnoreCase))?.ExchangeRateToEgp;
+            if (fromRateToEgp > 0 && toRateToEgp > 0)
+                return fromRateToEgp.Value / toRateToEgp.Value;
+            return null;
         }
 
         public async Task<AssetAccountDetailsDto?> GetAssetAccountDetailsAsync(int accountId, string userId)
@@ -1682,6 +1805,49 @@ namespace Mahfazti.Core.Services
                     CreatedAt = t.CreatedAt
                 }).ToList()
             };
+        }
+
+        private async Task<int?> ValidateDefaultPaymentAccountAsync(
+            string userId,
+            string? accountType,
+            int? defaultPaymentAccountId,
+            int? selfAccountId = null)
+        {
+            if (!defaultPaymentAccountId.HasValue)
+                return null;
+
+            if (!string.Equals(accountType?.Trim(), "credit_card", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            if (selfAccountId.HasValue && defaultPaymentAccountId.Value == selfAccountId.Value)
+                throw new ArgumentException("A credit card cannot be its own default payment account.");
+
+            var paymentAccount = await _accountRepo.GetAsync(
+                a => a.Id == defaultPaymentAccountId.Value && a.UserId == userId && !a.IsDeleted,
+                isTracking: false);
+
+            if (paymentAccount == null)
+                throw new ArgumentException("Default payment account was not found.");
+
+            if (!CreditCardService.IsLiquidPaymentAccount(paymentAccount))
+                throw new ArgumentException("Default payment account must be an active liquid financial account (cash, bank, or e-wallet).");
+
+            return paymentAccount.Id;
+        }
+
+        private static void ValidateCreditCardInputs(string? type, decimal balance, decimal? creditLimit)
+        {
+            if (!string.Equals(type?.Trim(), "credit_card", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            if (creditLimit.HasValue && creditLimit.Value < 0m)
+                throw new ArgumentException("Credit limit cannot be negative.");
+
+            if (balance < 0m)
+                throw new ArgumentException("Available credit cannot exceed credit limit.");
+
+            if (creditLimit.HasValue && balance > creditLimit.Value)
+                throw new ArgumentException("Credit card debt cannot exceed credit limit.");
         }
 
         private static void ValidateValuationPreferences(CreateAccountDto dto)
@@ -3098,11 +3264,105 @@ namespace Mahfazti.Core.Services
             return false;
         }
 
+        private async Task EnrichPortfolioAccountDtoAsync(AccountDto dto, Account acc, List<PortfolioPosition> posList)
+        {
+            decimal convertedPosVal = 0m;
+            var unconverted = new List<string>();
+            bool hasUnpriced = false;
+            foreach (var p in posList)
+            {
+                var nativeVal = ComputePositionNativeMarketValue(p);
+                if (!nativeVal.HasValue)
+                {
+                    hasUnpriced = true;
+                    continue;
+                }
+                var fx = await ResolveCurrencyPairRateAsync(p.Currency, acc.Currency);
+                if (fx.HasValue && fx.Value > 0)
+                {
+                    convertedPosVal += Math.Round(nativeVal.Value * fx.Value, 2, MidpointRounding.AwayFromZero);
+                }
+                else if (!unconverted.Contains(p.Currency, StringComparer.OrdinalIgnoreCase))
+                {
+                    unconverted.Add(p.Currency.ToUpperInvariant());
+                }
+            }
+
+            dto.PortfolioCashBalance = Math.Round(acc.Balance, 2);
+            dto.PortfolioPositionsValue = Math.Round(convertedPosVal, 2);
+            dto.PortfolioValuationStatus = (!hasUnpriced && unconverted.Count == 0) ? "complete" : "partial";
+            dto.PortfolioUnconvertedCurrencies = unconverted;
+            dto.Balance = Math.Round(acc.Balance + convertedPosVal, 2);
+        }
+
+        private static decimal? ComputePositionNativeMarketValue(PortfolioPosition p)
+        {
+            if (p.IsDeleted) return 0m;
+            if (p.IsQuantityUnknown)
+            {
+                return p.ManualMarketValue.HasValue && p.ManualMarketValue.Value > 0
+                    ? Math.Round(p.ManualMarketValue.Value, 2, MidpointRounding.AwayFromZero)
+                    : null;
+            }
+            if (p.Quantity <= 0) return 0m;
+
+            var marketUpdated = p.MarketPriceUpdatedAt ?? (p.CurrentPrice.HasValue && p.PriceStatus != "manual" ? p.PriceUpdatedAt : null);
+            var manualUpdated = p.ManualValuationUpdatedAt ?? (p.PriceStatus == "manual" ? p.PriceUpdatedAt : null);
+
+            if (p.CurrentPrice.HasValue && (!p.ManualUnitPrice.HasValue || (marketUpdated.HasValue && (!manualUpdated.HasValue || marketUpdated.Value >= manualUpdated.Value))))
+            {
+                return Math.Round(p.Quantity * p.CurrentPrice.Value, 2, MidpointRounding.AwayFromZero);
+            }
+            if (p.ManualUnitPrice.HasValue)
+            {
+                return Math.Round(p.Quantity * p.ManualUnitPrice.Value, 2, MidpointRounding.AwayFromZero);
+            }
+            if (p.ManualMarketValue.HasValue)
+            {
+                return Math.Round(p.ManualMarketValue.Value, 2, MidpointRounding.AwayFromZero);
+            }
+            if (p.HasKnownCostBasis && p.AverageCostPerUnit.HasValue)
+            {
+                return Math.Round(p.Quantity * p.AverageCostPerUnit.Value, 2, MidpointRounding.AwayFromZero);
+            }
+            return null;
+        }
+
+        private async Task<decimal?> ResolveCurrencyPairRateAsync(string? fromCurrency, string? toCurrency)
+        {
+            var from = string.IsNullOrWhiteSpace(fromCurrency) ? "EGP" : fromCurrency.Trim().ToUpperInvariant();
+            var to = string.IsNullOrWhiteSpace(toCurrency) ? "EGP" : toCurrency.Trim().ToUpperInvariant();
+            if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) return 1.0m;
+
+            if (_currencyRepo != null)
+            {
+                var currencies = await _currencyRepo.GetAllAsync(c => c.Code == from || c.Code == to);
+                var fromEntity = currencies.FirstOrDefault(c => string.Equals(c.Code, from, StringComparison.OrdinalIgnoreCase));
+                var toEntity = currencies.FirstOrDefault(c => string.Equals(c.Code, to, StringComparison.OrdinalIgnoreCase));
+
+                decimal? fromToEgp = from == "EGP" ? 1.0m : (fromEntity?.ExchangeRateToEgp > 0 ? fromEntity.ExchangeRateToEgp : null);
+                decimal? toToEgp = to == "EGP" ? 1.0m : (toEntity?.ExchangeRateToEgp > 0 ? toEntity.ExchangeRateToEgp : null);
+
+                if (fromToEgp.HasValue && toToEgp.HasValue)
+                {
+                    return Math.Round(fromToEgp.Value / toToEgp.Value, 6, MidpointRounding.AwayFromZero);
+                }
+            }
+
+            if (_metalsService != null)
+            {
+                var rate = await _metalsService.GetExchangeRateAsync(from, to);
+                if (rate.HasValue && rate.Value > 0) return rate.Value;
+            }
+
+            return null;
+        }
+
         private static bool IsFinancialAccount(Account? account)
         {
             if (account == null) return false;
             if (IsMetalAccount(account.Type)) return false;
-            if (account.Type == "investment" || account.Type == "certificate") return false;
+            if (account.Type == "investment" || account.Type == "certificate" || account.Type == "portfolio") return false;
             if (!string.IsNullOrEmpty(account.PropertyCategory)) return false;
             return true;
         }
@@ -3132,6 +3392,8 @@ namespace Mahfazti.Core.Services
                 BillingDay = a.BillingDay,
                 DueDay = a.DueDay,
                 MinPaymentPercentage = a.MinPaymentPercentage,
+                CreditBalanceConfirmed = a.CreditBalanceConfirmed,
+                DefaultPaymentAccountId = a.DefaultPaymentAccountId,
                 EWalletProvider = a.EWalletProvider,
                 AutoAddInstapayFee = a.AutoAddInstapayFee,
                 MetalKarat = a.MetalKarat,
@@ -3157,6 +3419,11 @@ namespace Mahfazti.Core.Services
                 ReminderFrequency = a.ReminderFrequency,
                 TargetSavingsGoal = a.TargetSavingsGoal,
                 Note = a.Note,
+                CertificatePayoutFrequency = a.CertificatePayoutFrequency,
+                CertificateDepositAccountId = a.CertificateDepositAccountId,
+                CertificateAutoAddIncome = a.CertificateAutoAddIncome,
+                CertificateSubscriptionActive = a.CertificateSubscriptionActive,
+                CertificateNextPayoutDate = a.CertificateNextPayoutDate,
                 Status = string.IsNullOrWhiteSpace(a.Status) ? "active" : a.Status,
                 ArchivedAt = a.ArchivedAt,
                 SoldDate = a.SoldDate,

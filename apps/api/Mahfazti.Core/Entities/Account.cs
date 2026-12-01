@@ -69,6 +69,10 @@ namespace Mahfazti.Core.Entities
         [Column(TypeName = "decimal(5,2)")]
         public decimal? MinPaymentPercentage { get; set; }
 
+        public bool CreditBalanceConfirmed { get; set; } = true;
+
+        public int? DefaultPaymentAccountId { get; set; }
+
         // E-Wallets specific
         [MaxLength(60)]
         public string? EWalletProvider { get; set; }
@@ -142,6 +146,18 @@ namespace Mahfazti.Core.Entities
         // Savings / Goals specific
         [Column(TypeName = "decimal(18,2)")]
         public decimal? TargetSavingsGoal { get; set; }
+
+        // Bank Certificates & Deposits specific
+        [MaxLength(20)]
+        public string? CertificatePayoutFrequency { get; set; } // monthly, quarterly, semi_annual, annual
+
+        public int? CertificateDepositAccountId { get; set; }
+
+        public bool CertificateAutoAddIncome { get; set; } = false;
+
+        public bool CertificateSubscriptionActive { get; set; } = false;
+
+        public DateTime? CertificateNextPayoutDate { get; set; }
 
         [MaxLength(500)]
         public string? Note { get; set; }

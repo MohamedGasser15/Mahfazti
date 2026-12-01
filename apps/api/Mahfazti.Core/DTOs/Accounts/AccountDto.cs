@@ -29,6 +29,8 @@ namespace Mahfazti.Core.DTOs.Accounts
         public int? BillingDay { get; set; }
         public int? DueDay { get; set; }
         public decimal? MinPaymentPercentage { get; set; }
+        public bool CreditBalanceConfirmed { get; set; } = true;
+        public int? DefaultPaymentAccountId { get; set; }
 
         // E-Wallets
         public string? EWalletProvider { get; set; }
@@ -67,6 +69,19 @@ namespace Mahfazti.Core.DTOs.Accounts
         public decimal? TargetSavingsGoal { get; set; }
         public string? Note { get; set; }
 
+        // Bank Certificates & Deposits
+        public string? CertificatePayoutFrequency { get; set; }
+        public int? CertificateDepositAccountId { get; set; }
+        public bool CertificateAutoAddIncome { get; set; }
+        public bool CertificateSubscriptionActive { get; set; }
+        public DateTime? CertificateNextPayoutDate { get; set; }
+
+        // Investment Portfolios
+        public decimal? PortfolioCashBalance { get; set; }
+        public decimal? PortfolioPositionsValue { get; set; }
+        public string? PortfolioValuationStatus { get; set; }
+        public List<string>? PortfolioUnconvertedCurrencies { get; set; }
+
         // Lifecycle
         public string Status { get; set; } = "active";
         public DateTime? ArchivedAt { get; set; }
@@ -96,6 +111,8 @@ namespace Mahfazti.Core.DTOs.Accounts
         public int? BillingDay { get; set; }
         public int? DueDay { get; set; }
         public decimal? MinPaymentPercentage { get; set; }
+        public bool CreditBalanceConfirmed { get; set; } = true;
+        public int? DefaultPaymentAccountId { get; set; }
 
         public string? EWalletProvider { get; set; }
         public bool AutoAddInstapayFee { get; set; }

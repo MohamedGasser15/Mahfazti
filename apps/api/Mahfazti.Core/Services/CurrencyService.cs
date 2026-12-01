@@ -15,15 +15,18 @@ namespace Mahfazti.Core.Services
         private readonly IRepository<Currency> _currencyRepository;
         private readonly IExchangeRateService _exchangeRateService;
         private readonly ILogger<CurrencyService> _logger;
+        private readonly IRepository<DailyExchangeRateHistory>? _dailyHistoryRepository;
 
         public CurrencyService(
             IRepository<Currency> currencyRepository,
             IExchangeRateService exchangeRateService,
-            ILogger<CurrencyService> logger)
+            ILogger<CurrencyService> logger,
+            IRepository<DailyExchangeRateHistory>? dailyHistoryRepository = null)
         {
             _currencyRepository = currencyRepository;
             _exchangeRateService = exchangeRateService;
             _logger = logger;
+            _dailyHistoryRepository = dailyHistoryRepository;
         }
 
         public async Task<ApiResponse<List<CurrencyDto>>> GetAllCurrenciesAsync(bool includeInactive = true)
@@ -267,6 +270,38 @@ namespace Mahfazti.Core.Services
                 }
 
                 await _currencyRepository.SaveAsync();
+
+                if (_dailyHistoryRepository != null)
+                {
+                    var rateDate = now.Date;
+                    var existingToday = (await _dailyHistoryRepository.GetAllAsync(
+                        h => h.RateDate == rateDate,
+                        isTracking: true))?.ToDictionary(h => h.CurrencyCode, StringComparer.OrdinalIgnoreCase)
+                        ?? new Dictionary<string, DailyExchangeRateHistory>(StringComparer.OrdinalIgnoreCase);
+
+                    foreach (var currency in existingCurrencies)
+                    {
+                        if (currency.ExchangeRateToEgp <= 0) continue;
+                        if (existingToday.TryGetValue(currency.Code, out var existingRow))
+                        {
+                            existingRow.ExchangeRateToEgp = currency.ExchangeRateToEgp;
+                            existingRow.Source = "live_sync";
+                        }
+                        else
+                        {
+                            await _dailyHistoryRepository.CreateAsync(new DailyExchangeRateHistory
+                            {
+                                CurrencyCode = currency.Code.ToUpperInvariant(),
+                                ExchangeRateToEgp = currency.ExchangeRateToEgp,
+                                RateDate = rateDate,
+                                Source = "live_sync",
+                                CreatedAt = now
+                            });
+                        }
+                    }
+
+                    await _dailyHistoryRepository.SaveAsync();
+                }
 
                 _logger.LogInformation("Successfully synced live exchange rates for {Count} currencies.", updatedCount);
 

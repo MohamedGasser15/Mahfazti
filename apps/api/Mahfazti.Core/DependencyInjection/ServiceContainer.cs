@@ -23,6 +23,11 @@ namespace Mahfazti.Core.DependencyInjection
             services.AddScoped<IAuthService, AuthService>();
             services.AddScoped<IAccountService, AccountService>();
             services.AddScoped<IWalletService, WalletService>();
+            services.AddScoped<ICreditCardInstallmentReconciler, CreditCardInstallmentReconciler>();
+            services.AddScoped<ICreditCardService, CreditCardService>();
+            services.AddScoped<ICertificateService, CertificateService>();
+            services.AddSingleton<IMarketDataService, MarketDataService>();
+            services.AddScoped<IPortfolioService, PortfolioService>();
             services.AddScoped<IBudgetService, BudgetService>();
             services.AddScoped<ICategoryService, CategoryService>();
             services.AddScoped<ICategoryGroupService, CategoryGroupService>();
