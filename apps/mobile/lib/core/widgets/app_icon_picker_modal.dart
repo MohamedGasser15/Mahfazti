@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_search_field.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
@@ -3146,86 +3147,14 @@ class _AppIconModalContentState extends State<AppIconModalContent>
 
               const SizedBox(height: 12),
 
-              // Clean iOS Search Bar
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Container(
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: widget.isDarkMode
-                        ? (widget.isGlass
-                              ? Colors.white.withValues(alpha: 0.08)
-                              : const Color(0xFF28282E))
-                        : (widget.isGlass
-                              ? Colors.black.withValues(alpha: 0.05)
-                              : const Color(0xFFF2F2F7)),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: widget.isDarkMode
-                          ? Colors.white.withValues(alpha: 0.08)
-                          : Colors.black.withValues(alpha: 0.05),
-                      width: 1,
-                    ),
-                  ),
-                  child: TextField(
-                    controller: _searchController,
-                    focusNode: widget.focusNode,
-                    keyboardAppearance: widget.isDarkMode
-                        ? Brightness.dark
-                        : Brightness.light,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      color: widget.isDarkMode ? Colors.white : Colors.black,
-                    ),
-                    cursorColor: widget.isDarkMode
-                        ? Colors.white
-                        : Colors.black,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 9),
-                      border: InputBorder.none,
-                      prefixIcon: Icon(
-                        Icons.search_rounded,
-                        size: 18,
-                        color: widget.isDarkMode
-                            ? const Color(0xFFA1A1AA)
-                            : const Color(0xFF71717A),
-                      ),
-                      prefixIconConstraints: const BoxConstraints(
-                        minWidth: 36,
-                        minHeight: 36,
-                      ),
-                      suffixIcon: _searchController.text.isNotEmpty
-                          ? GestureDetector(
-                              onTap: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                              child: Icon(
-                                Icons.close_rounded,
-                                size: 16,
-                                color: widget.isDarkMode
-                                    ? const Color(0xFFA1A1AA)
-                                    : const Color(0xFF71717A),
-                              ),
-                            )
-                          : null,
-                      suffixIconConstraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 36,
-                      ),
-                      hintText: context.l10n.searchIcons,
-                      hintStyle: TextStyle(
-                        fontSize: 13,
-                        color: widget.isDarkMode
-                            ? const Color(0xFF71717A)
-                            : const Color(0xFFA1A1AA),
-                      ),
-                    ),
-                    onChanged: (val) {
-                      setState(() => _searchQuery = val.trim());
-                    },
-                  ),
+                child: AppAdaptiveSearchField(
+                  controller: _searchController,
+                  focusNode: widget.focusNode,
+                  placeholder: context.l10n.searchIcons,
+                  onChanged: (value) =>
+                      setState(() => _searchQuery = value.trim()),
                 ),
               ),
 

@@ -35,6 +35,29 @@ class ApiEndpoints {
   static String assetTransactionDelete(String id, int txId) => 'api/accounts/$id/assets/transactions/$txId';
   static String assetDeleteWithOption(String id) => 'api/accounts/$id/assets/delete-with-option';
 
+  // Credit Cards
+  static String creditCardDetails(String id) => 'api/credit-cards/$id/details';
+  static String creditCardStatements(String id) => 'api/credit-cards/$id/statements';
+  static String creditCardInstallments(String id) => 'api/credit-cards/$id/installments';
+  static String creditCardInstallmentById(String id, int planId) => 'api/credit-cards/$id/installments/$planId';
+  static String creditCardPay(String id) => 'api/credit-cards/$id/pay';
+  static String creditCardAdjustAvailable(String id) => 'api/credit-cards/$id/adjust-available-credit';
+  static String creditCardSplitBalance(String id) => 'api/credit-cards/$id/split-balance';
+  static String creditCardDefaultPaymentAccount(String id) => 'api/credit-cards/$id/default-payment-account';
+  static const String creditCardUpcoming = 'api/credit-cards/upcoming';
+
+  // Bank Certificates & Deposits
+  static const String certificatePreview = 'api/certificates/preview';
+  static const String certificates = 'api/certificates';
+  static String certificateDetails(String id) => 'api/certificates/$id/details';
+  static String certificateById(String id) => 'api/certificates/$id';
+  static String certificatePayouts(String id) => 'api/certificates/$id/payouts';
+  static String certificatePayoutById(String id, int payoutId) =>
+      'api/certificates/$id/payouts/$payoutId';
+  static String certificateSubscription(String id) =>
+      'api/certificates/$id/subscription';
+  static const String certificateUpcoming = 'api/certificates/upcoming';
+
   // Wallet & Transactions
   static const String walletHome = 'api/wallet/home';
   static const String walletBalance = 'api/wallet/balance';
@@ -81,4 +104,25 @@ class ApiEndpoints {
   static const String registerFcmToken = 'api/Profile/fcm-token';
   static const String setCurrency = 'api/profile/currency';
   static const String setLanguage = 'api/profile/language';
+
+  // Investment Portfolios (Stocks & Crypto)
+  static const String portfolios = 'api/portfolios';
+  static const String portfolioMarketSearch = 'api/portfolios/market/search';
+  static const String portfolioMarketQuote = 'api/portfolios/market/quote';
+  static const String portfolioMigrateLegacy = 'api/portfolios/migrate-legacy';
+  static String portfolioDetails(int id, {bool refreshQuotes = false}) =>
+      'api/portfolios/$id?refreshQuotes=$refreshQuotes';
+  static String portfolioTopUp(int id) => 'api/portfolios/$id/top-up';
+  static String portfolioWithdraw(int id) => 'api/portfolios/$id/withdraw';
+  static String portfolioBuy(int id) => 'api/portfolios/$id/buy';
+  static String portfolioSell(int id) => 'api/portfolios/$id/sell';
+  static String portfolioTransaction(int id, int txId) =>
+      'api/portfolios/$id/transactions/$txId';
+  static String portfolioPositionValuation(int id, int posId) =>
+      'api/portfolios/$id/positions/$posId/valuation';
+  static String portfolioConfirmQuantity(int id, int posId) =>
+      'api/portfolios/$id/positions/$posId/confirm-quantity';
+  static String portfolioLifecycle(int id) => 'api/portfolios/$id/lifecycle';
+  static String portfolioPositionHistory(int id, int posId, {int days = 30}) =>
+      'api/portfolios/$id/positions/$posId/history?days=$days';
 }

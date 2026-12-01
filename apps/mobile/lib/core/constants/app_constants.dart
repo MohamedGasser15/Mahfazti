@@ -18,6 +18,8 @@ class AppConstants {
 
   /// Release builds use production; debug/profile builds use the local API.
   static String get baseUrl {
+    const override = String.fromEnvironment('API_BASE_URL');
+    if (override.isNotEmpty) return override;
     if (kReleaseMode) return 'https://mahfazati.runasp.net/';
     return Platform.isAndroid
         ? 'http://10.0.2.2:5009/'

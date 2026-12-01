@@ -1,5 +1,6 @@
 // core/widgets/custom_text_field.dart
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_text_field.dart';
 
 class CustomTextField extends StatelessWidget {
   final TextEditingController controller;
@@ -46,7 +47,8 @@ class CustomTextField extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        TextFormField(
+        AppAdaptiveTextField(
+          isFormField: true,
           controller: controller,
           keyboardType: keyboardType,
           keyboardAppearance: isDark ? Brightness.dark : Brightness.light,
