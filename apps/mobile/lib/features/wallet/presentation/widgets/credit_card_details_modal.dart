@@ -1,0 +1,3640 @@
+import 'dart:io' show Platform;
+import 'dart:ui' as ui;
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:neo_cupertino/neo_cupertino.dart';
+import 'package:my_wallet/core/services/message_service.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
+import 'package:my_wallet/core/widgets/app_back_button.dart';
+import 'package:my_wallet/features/wallet/data/models/credit_card_models.dart';
+import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
+import 'package:my_wallet/features/wallet/data/repositories/credit_card_repository.dart';
+import 'package:my_wallet/features/wallet/presentation/screens/home_tab.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
+
+void _disposeControllersAfterTransition(
+  List<TextEditingController> controllers,
+) {
+  Future<void>.delayed(const Duration(milliseconds: 500), () {
+    for (final c in controllers) {
+      c.dispose();
+    }
+  });
+}
+
+class CreditCardDetailsModal {
+  static Future<void> show(
+    BuildContext context, {
+    required AccountItem cardAccount,
+    required List<AccountItem> availableSpendableAccounts,
+    CreditCardRepository? repository,
+    VoidCallback? onUpdated,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final repo = repository ?? CreditCardRepository();
+    if (Platform.isIOS) {
+      return GlassModalSheet.show<void>(
+        context: context,
+        useRootNavigator: true,
+        platformViewBackdrop: false,
+        halfSize: 0.68,
+        fullSize: 0.93,
+        initialState: GlassSheetState.full,
+        topBorderRadius: 38,
+        fullTopBorderRadius: 38,
+        bottomMargin: 0,
+        bottomBorderRadius: 0,
+        fullBottomBorderRadius: 0,
+        showDragIndicator: true,
+        dragIndicatorColor: isDark
+            ? Colors.white.withValues(alpha: 0.35)
+            : const Color(0x33000000),
+        barrierColor:
+            isDark ? const Color(0x80000000) : const Color(0x33000000),
+        interactionScale: 1.0,
+        stretch: 0,
+        enableInteractionGlow: false,
+        enableSaturationGlow: false,
+        fillThreshold: 1.0,
+        expandedColor: const Color(0xFFF7F8F8),
+        expandedDarkColor: const Color(0xFF16161A),
+        quality: GlassQuality.minimal,
+        settings: LiquidGlassSettings(
+          thickness: 0,
+          blur: 0,
+          glassColor:
+              isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8),
+          chromaticAberration: 0,
+          lightIntensity: 0,
+          ambientStrength: 0,
+          fresnelStrength: 0,
+          refractiveIndex: 1,
+          saturation: 1,
+          glowIntensity: 0,
+          shadowElevation: 0,
+          whitenStrength: 0,
+          bodyMode: GlassBodyMode.clear,
+        ),
+        builder: (sheetCtx) => Material(
+          type: MaterialType.transparency,
+          child: DefaultTextStyle(
+            style: Theme.of(sheetCtx)
+                .textTheme
+                .bodyMedium!
+                .copyWith(decoration: TextDecoration.none),
+            child: _CreditCardDetailsSheet(
+              cardAccount: cardAccount,
+              availableSpendableAccounts: availableSpendableAccounts,
+              repository: repo,
+              onUpdated: onUpdated,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => _CreditCardDetailsSheet(
+        cardAccount: cardAccount,
+        availableSpendableAccounts: availableSpendableAccounts,
+        repository: repo,
+        onUpdated: onUpdated,
+      ),
+    );
+  }
+
+  static Future<T?> _showStackedSheet<T>({
+    required BuildContext context,
+    required Widget Function(BuildContext sheetCtx) builder,
+    double halfSize = 0.66,
+    double fullSize = 0.89,
+    GlassSheetState initialState = GlassSheetState.half,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isIOS = Platform.isIOS;
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    if (isIOS) {
+      return GlassModalSheet.show<T>(
+        context: context,
+        useRootNavigator: true,
+        platformViewBackdrop: false,
+        halfSize: halfSize,
+        fullSize: fullSize,
+        initialState: initialState,
+        topBorderRadius: 38,
+        fullTopBorderRadius: 38,
+        bottomMargin: 0,
+        bottomBorderRadius: 0,
+        fullBottomBorderRadius: 0,
+        showDragIndicator: true,
+        dragIndicatorColor: isDark
+            ? Colors.white.withValues(alpha: 0.35)
+            : const Color(0x33000000),
+        barrierColor:
+            isDark ? const Color(0x80000000) : const Color(0x33000000),
+        interactionScale: 1.0,
+        stretch: 0,
+        enableInteractionGlow: false,
+        enableSaturationGlow: false,
+        fillThreshold: 1.0,
+        expandedColor: const Color(0xFFF7F8F8),
+        expandedDarkColor: const Color(0xFF16161A),
+        quality: GlassQuality.minimal,
+        settings: LiquidGlassSettings(
+          thickness: 0,
+          blur: 0,
+          glassColor:
+              isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8),
+          chromaticAberration: 0,
+          lightIntensity: 0,
+          ambientStrength: 0,
+          fresnelStrength: 0,
+          refractiveIndex: 1,
+          saturation: 1,
+          glowIntensity: 0,
+          shadowElevation: 0,
+          whitenStrength: 0,
+          bodyMode: GlassBodyMode.clear,
+        ),
+        builder: (sheetCtx) => Directionality(
+          textDirection: isAr ? ui.TextDirection.rtl : ui.TextDirection.ltr,
+          child: Material(
+            type: MaterialType.transparency,
+            child: DefaultTextStyle(
+              style: Theme.of(sheetCtx)
+                  .textTheme
+                  .bodyMedium!
+                  .copyWith(decoration: TextDecoration.none),
+              child: Padding(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
+                ),
+                child: SingleChildScrollView(
+                  child: builder(sheetCtx),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor:
+          isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (sheetCtx) => Directionality(
+        textDirection: isAr ? ui.TextDirection.rtl : ui.TextDirection.ltr,
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
+          ),
+          child: SingleChildScrollView(
+            child: builder(sheetCtx),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Widget _buildSheetShell({
+    required BuildContext sheetCtx,
+    required String title,
+    String? subtitle,
+    required Widget body,
+    String? primaryLabel,
+    bool submitting = false,
+    VoidCallback? onPrimary,
+    Key? primaryKey,
+    VoidCallback? onSecondary,
+    String? secondaryLabel,
+    bool wrapInCard = true,
+  }) {
+    final isDark = Theme.of(sheetCtx).brightness == Brightness.dark;
+    final isIOS = Platform.isIOS;
+    final cardColor = isDark ? const Color(0xFF1F1F23) : Colors.white;
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.black.withValues(alpha: 0.05);
+    final mutedColor =
+        isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
+    final bottomPad = MediaQuery.paddingOf(sheetCtx).bottom + 20;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, isIOS ? 18 : 14, 16, bottomPad),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    color: isDark ? Colors.white : Colors.black,
+                  ),
+                ),
+              ),
+              if (isIOS)
+                GlassButton(
+                  key: const ValueKey('cc_sheet_close_btn'),
+                  width: 36,
+                  height: 36,
+                  shape: const LiquidOval(),
+                  useOwnLayer: true,
+                  quality: GlassQuality.premium,
+                  settings: isDark
+                      ? LiquidGlassSettings.ios27Dark
+                      : LiquidGlassSettings.ios27Light,
+                  onTap: () {
+                    if (!submitting) Navigator.pop(sheetCtx);
+                  },
+                  icon: Icon(
+                    CupertinoIcons.xmark,
+                    size: 17,
+                    color: isDark ? Colors.white : const Color(0xFF09090B),
+                  ),
+                )
+              else
+                IconButton(
+                  key: const ValueKey('cc_sheet_close_btn'),
+                  onPressed: submitting ? null : () => Navigator.pop(sheetCtx),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    color: isDark ? Colors.white : Colors.black,
+                  ),
+                ),
+            ],
+          ),
+          if (subtitle != null && subtitle.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              style: TextStyle(fontSize: 13, color: mutedColor),
+            ),
+          ],
+          const SizedBox(height: 16),
+          if (wrapInCard)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: cardColor,
+                borderRadius: BorderRadius.circular(20),
+                border: isIOS ? Border.all(color: borderColor) : null,
+              ),
+              child: body,
+            )
+          else
+            body,
+          if (primaryLabel != null && onPrimary != null) ...[
+            const SizedBox(height: 16),
+            if (onSecondary != null && secondaryLabel != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 48,
+                      child: OutlinedButton(
+                        onPressed: submitting ? null : onSecondary,
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                        ),
+                        child: Text(
+                          secondaryLabel,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: SizedBox(
+                      height: 48,
+                      child: FilledButton(
+                        key: primaryKey,
+                        onPressed: submitting ? null : onPrimary,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: isDark ? Colors.white : Colors.black,
+                          foregroundColor: isDark ? Colors.black : Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                        ),
+                        child: submitting
+                            ? const CupertinoActivityIndicator()
+                            : Text(
+                                primaryLabel,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              SizedBox(
+                height: 48,
+                child: FilledButton(
+                  key: primaryKey,
+                  onPressed: submitting ? null : onPrimary,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: isDark ? Colors.white : Colors.black,
+                    foregroundColor: isDark ? Colors.black : Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                  ),
+                  child: submitting
+                      ? const CupertinoActivityIndicator()
+                      : Text(
+                          primaryLabel,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static Future<void> showSplitExistingBalanceSheet(
+    BuildContext context, {
+    required AccountItem cardAccount,
+    CreditCardRepository? repository,
+    VoidCallback? onCompleted,
+  }) async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final repo = repository ?? CreditCardRepository();
+    final stmtCtrl = TextEditingController();
+    final instTitleCtrl = TextEditingController();
+    final instTotalCtrl = TextEditingController();
+    final instMonthsCtrl = TextEditingController(text: '6');
+    bool saving = false;
+
+    await _showStackedSheet<void>(
+      context: context,
+      halfSize: 0.78,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final isIOS = Platform.isIOS;
+          final cardColor = isDark ? const Color(0xFF1F1F23) : Colors.white;
+          final borderColor = isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.05);
+          final mutedColor =
+              isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
+          final fill = isDark ? const Color(0xFF2C2C2E) : const Color(0xFFF2F2F7);
+          final fmt = NumberFormat('#,##0.##', 'en_US');
+          final parsedStmt =
+              double.tryParse(stmtCtrl.text.trim().replaceAll(',', '')) ?? 0.0;
+          final parsedInst =
+              double.tryParse(instTotalCtrl.text.trim().replaceAll(',', '')) ??
+              0.0;
+          final remainingGeneral =
+              (cardAccount.balance - parsedStmt - parsedInst).clamp(
+                0.0,
+                double.infinity,
+              );
+
+          Widget staticLabeledInput({
+            required String label,
+            required TextEditingController controller,
+            TextInputType? keyboardType,
+            List<TextInputFormatter>? inputFormatters,
+            String? suffixText,
+            String? hintText,
+          }) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: mutedColor,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Container(
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: fill,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  alignment: Alignment.center,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: controller,
+                          keyboardType: keyboardType,
+                          inputFormatters: inputFormatters,
+                          textDirection:
+                              keyboardType != null ? ui.TextDirection.ltr : null,
+                          textAlign: keyboardType != null
+                              ? (isAr ? TextAlign.right : TextAlign.left)
+                              : TextAlign.start,
+                          onChanged: (_) => setModalState(() {}),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white : Colors.black,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                          decoration: InputDecoration(
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            errorBorder: InputBorder.none,
+                            focusedErrorBorder: InputBorder.none,
+                            disabledBorder: InputBorder.none,
+                            filled: false,
+                            isDense: true,
+                            contentPadding: EdgeInsets.zero,
+                            hintText: hintText,
+                            hintStyle: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                              color: mutedColor.withValues(alpha: 0.7),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (suffixText != null && suffixText.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          suffixText,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: mutedColor,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            );
+          }
+
+          return _buildSheetShell(
+            sheetCtx: sheetCtx,
+            title: isAr
+                ? 'تقسيم الرصيد القائم للبطاقة'
+                : 'Split your existing card balance',
+            subtitle: isAr
+                ? 'الدين الحالي ${fmt.format(cardAccount.balance)} ${cardAccount.currency} · اربط فاتورة أو أقساط قائمة بدون مصروف وهمي.'
+                : 'Debt ${fmt.format(cardAccount.balance)} ${cardAccount.currency} · Tag bill or installments without fake expenses.',
+            submitting: saving,
+            wrapInCard: false,
+            secondaryLabel: isAr ? 'تخطي' : 'Skip',
+            onSecondary: () => Navigator.pop(sheetCtx),
+            primaryLabel: isAr ? 'حفظ التقسيم' : 'Save Split',
+            onPrimary: () async {
+              final stmtAmt = MoneyFormatter.parse(stmtCtrl.text);
+              final instTitle = instTitleCtrl.text.trim();
+              final instAmt = MoneyFormatter.parse(instTotalCtrl.text);
+              final months = int.tryParse(instMonthsCtrl.text.trim()) ?? 6;
+
+              setModalState(() => saving = true);
+              try {
+                await repo.splitExistingBalance(
+                  accountId: cardAccount.id,
+                  previousStatementAmount: stmtAmt,
+                  installmentPlans:
+                      (instTitle.isNotEmpty &&
+                          instAmt != null &&
+                          instAmt > 0)
+                      ? [
+                          {
+                            'title': instTitle,
+                            'totalAmount': instAmt,
+                            'installmentCount': months.clamp(1, 120),
+                            'startDate': DateTime.now()
+                                .toUtc()
+                                .toIso8601String(),
+                            'mode': 'already_included',
+                          },
+                        ]
+                      : null,
+                );
+                if (sheetCtx.mounted) {
+                  Navigator.pop(sheetCtx);
+                }
+                onCompleted?.call();
+              } catch (e) {
+                if (sheetCtx.mounted) {
+                  MessageService.showError(
+                    context: sheetCtx,
+                    message: e.toString().replaceFirst('Exception: ', ''),
+                  );
+                }
+              } finally {
+                if (sheetCtx.mounted) {
+                  setModalState(() => saving = false);
+                }
+              }
+            },
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 1. Previous Statement Card
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(20),
+                    border: isIOS ? Border.all(color: borderColor) : null,
+                  ),
+                  child: staticLabeledInput(
+                    label: isAr
+                        ? 'مبلغ فاتورة سابقة (اختياري)'
+                        : 'Previous statement bill (optional)',
+                    hintText: '0.00',
+                    controller: stmtCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: const [MoneyInputFormatter()],
+                    suffixText: cardAccount.currency,
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // 2. Existing Installment Card
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(20),
+                    border: isIOS ? Border.all(color: borderColor) : null,
+                  ),
+                  child: Column(
+                    children: [
+                      staticLabeledInput(
+                        label: isAr
+                            ? 'قسط قائم — الوصف (اختياري)'
+                            : 'Existing installment — Title (optional)',
+                        hintText: isAr
+                            ? 'مثال: لابتوب، موبايل...'
+                            : 'e.g. MacBook Air, Phone...',
+                        controller: instTitleCtrl,
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: staticLabeledInput(
+                              label: isAr ? 'المبلغ' : 'Amount',
+                              hintText: '0.00',
+                              controller: instTotalCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              inputFormatters: const [MoneyInputFormatter()],
+                              suffixText: cardAccount.currency,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          SizedBox(
+                            width: 110,
+                            child: staticLabeledInput(
+                              label: isAr ? 'الأشهر' : 'Months',
+                              hintText: '6',
+                              controller: instMonthsCtrl,
+                              keyboardType: TextInputType.number,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // 3. Remaining General Balance Strip
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF16A34A).withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  child: Text(
+                    isAr
+                        ? 'الرصيد العام المتبقي: ${fmt.format(remainingGeneral)} ${cardAccount.currency}'
+                        : 'Remaining general balance: ${fmt.format(remainingGeneral)} ${cardAccount.currency}',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: isDark
+                          ? const Color(0xFF4ADE80)
+                          : const Color(0xFF16A34A),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    _disposeControllersAfterTransition([
+      stmtCtrl,
+      instTitleCtrl,
+      instTotalCtrl,
+      instMonthsCtrl,
+    ]);
+  }
+
+  static Future<({bool picked, AccountItem? account})?> showAccountPickerSheet({
+    required BuildContext hostContext,
+    required List<AccountItem> wallets,
+    required int? selectedAccountId,
+    required bool isAr,
+    String? title,
+    String? subtitle,
+    bool includeNoneOption = false,
+  }) {
+    final isDark = Theme.of(hostContext).brightness == Brightness.dark;
+    final isIOS = Platform.isIOS;
+    final cardColor = isDark ? const Color(0xFF1F1F23) : Colors.white;
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.black.withValues(alpha: 0.05);
+    final mutedColor =
+        isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
+    final dividerColor = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color(0xFFF1F3F5);
+    final fmt = NumberFormat('#,##0.##', 'en_US');
+
+    Widget accountOption({
+      required IconData icon,
+      required String name,
+      String? sub,
+      required bool selected,
+      required VoidCallback onTap,
+    }) {
+      return InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF2C2C2E)
+                      : const Color(0xFFF2F2F7),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  icon,
+                  size: 20,
+                  color: isDark ? Colors.white : Colors.black,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    if (sub != null && sub.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        sub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: mutedColor,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 23,
+                height: 23,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected
+                      ? (isDark ? Colors.white : Colors.black)
+                      : Colors.transparent,
+                  border: Border.all(
+                    color: selected
+                        ? (isDark ? Colors.white : Colors.black)
+                        : mutedColor.withValues(alpha: 0.35),
+                    width: 1.6,
+                  ),
+                ),
+                child: selected
+                    ? Icon(
+                        Icons.check_rounded,
+                        size: 16,
+                        color: isDark ? Colors.black : Colors.white,
+                      )
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return _showStackedSheet<({bool picked, AccountItem? account})>(
+      context: hostContext,
+      halfSize: 0.58,
+      builder: (pickCtx) => _buildSheetShell(
+        sheetCtx: pickCtx,
+        title: title ?? (isAr ? 'اختر الحساب' : 'Select account'),
+        subtitle: subtitle,
+        wrapInCard: false,
+        body: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: cardColor,
+            borderRadius: BorderRadius.circular(20),
+            border: isIOS ? Border.all(color: borderColor) : null,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (includeNoneOption) ...[
+                accountOption(
+                  icon: isIOS ? CupertinoIcons.nosign : Icons.block_rounded,
+                  name: isAr
+                      ? 'بدون حساب افتراضي (تخطي)'
+                      : 'None (Skip for now)',
+                  selected: selectedAccountId == null,
+                  onTap: () =>
+                      Navigator.pop(pickCtx, (picked: true, account: null)),
+                ),
+                if (wallets.isNotEmpty)
+                  Divider(height: 1, color: dividerColor),
+              ],
+              for (int i = 0; i < wallets.length; i++) ...[
+                if (i > 0) Divider(height: 1, color: dividerColor),
+                accountOption(
+                  icon: wallets[i].icon,
+                  name: wallets[i].name,
+                  sub: '${fmt.format(wallets[i].balance)} ${wallets[i].currency}',
+                  selected:
+                      selectedAccountId != null &&
+                      wallets[i].id == selectedAccountId.toString(),
+                  onTap: () => Navigator.pop(
+                    pickCtx,
+                    (picked: true, account: wallets[i]),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CreditCardDetailsSheet extends StatefulWidget {
+  final AccountItem cardAccount;
+  final List<AccountItem> availableSpendableAccounts;
+  final CreditCardRepository repository;
+  final VoidCallback? onUpdated;
+
+  const _CreditCardDetailsSheet({
+    required this.cardAccount,
+    required this.availableSpendableAccounts,
+    required this.repository,
+    this.onUpdated,
+  });
+
+  @override
+  State<_CreditCardDetailsSheet> createState() =>
+      _CreditCardDetailsSheetState();
+}
+
+class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
+  CreditCardDetailsModel? _details;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await widget.repository.getDetails(widget.cardAccount.id);
+      if (!mounted) return;
+      setState(() {
+        _details = data;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString().replaceFirst('Exception: ', '');
+        _loading = false;
+      });
+    }
+  }
+
+  void _notifyParent() {
+    widget.onUpdated?.call();
+  }
+
+  String _statementStatusLabel(String status, bool isAr) {
+    switch (status) {
+      case 'paid_in_full':
+        return isAr ? 'مدفوعة بالكامل' : 'Paid in full';
+      case 'partially_paid':
+        return isAr ? 'مدفوعة جزئياً' : 'Partially paid';
+      case 'overdue':
+        return isAr ? 'متأخرة' : 'Overdue';
+      default:
+        return isAr ? 'غير مدفوعة' : 'Unpaid';
+    }
+  }
+
+  Color _statementStatusColor(String status) {
+    switch (status) {
+      case 'paid_in_full':
+        return const Color(0xFF10B981);
+      case 'partially_paid':
+        return const Color(0xFFF59E0B);
+      case 'overdue':
+        return const Color(0xFFEF4444);
+      default:
+        return const Color(0xFF6366F1);
+    }
+  }
+
+  Future<DateTime?> _pickAdaptiveDate(
+    BuildContext anchorCtx, {
+    required DateTime initialDate,
+    required DateTime minimumDate,
+    required DateTime maximumDate,
+    required bool isAr,
+  }) {
+    final isDark = Theme.of(anchorCtx).brightness == Brightness.dark;
+    if (Platform.isIOS) {
+      return HomeTab.showFloatingDatePicker(
+        context: anchorCtx,
+        initialDate: initialDate,
+        isDarkMode: isDark,
+        isAr: isAr,
+        themeColor: isDark ? Colors.white : Colors.black,
+        minimumDate: minimumDate,
+        maximumDate: maximumDate,
+      );
+    }
+    return showDatePicker(
+      context: anchorCtx,
+      initialDate: initialDate,
+      firstDate: minimumDate,
+      lastDate: maximumDate,
+    );
+  }
+
+  Widget _buildLabeledInput({
+    required BuildContext context,
+    required String label,
+    required TextEditingController controller,
+    TextInputType? keyboardType,
+    List<TextInputFormatter>? inputFormatters,
+    String? suffixText,
+    String? hintText,
+    String? helperText,
+    ValueChanged<String>? onChanged,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fill = isDark ? const Color(0xFF2C2C2E) : const Color(0xFFF2F2F7);
+    final muted = isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: muted,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          alignment: Alignment.center,
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: controller,
+                  keyboardType: keyboardType,
+                  inputFormatters: inputFormatters,
+                  textDirection:
+                      keyboardType != null ? ui.TextDirection.ltr : null,
+                  textAlign: keyboardType != null
+                      ? (Directionality.of(context) == ui.TextDirection.rtl
+                            ? TextAlign.right
+                            : TextAlign.left)
+                      : TextAlign.start,
+                  onChanged: onChanged,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white : Colors.black,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                  decoration: InputDecoration(
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    errorBorder: InputBorder.none,
+                    focusedErrorBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    filled: false,
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
+                    hintText: hintText,
+                    hintStyle: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w500,
+                      color: muted.withValues(alpha: 0.7),
+                    ),
+                  ),
+                ),
+              ),
+              if (suffixText != null && suffixText.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Text(
+                  suffixText,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: muted,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (helperText != null && helperText.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            helperText,
+            style: TextStyle(
+              fontSize: 11,
+              color: muted,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSelectorRow({
+    required BuildContext context,
+    required IconData icon,
+    Color? iconBg,
+    Color? iconColor,
+    required String label,
+    required String value,
+    required VoidCallback onTap,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fill = isDark ? const Color(0xFF2C2C2E) : const Color(0xFFF2F2F7);
+    final muted = isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: iconBg ?? fill,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  icon,
+                  size: 17,
+                  color:
+                      iconColor ??
+                      (isDark ? Colors.white : const Color(0xFF111111)),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: muted,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? Colors.white : Colors.black,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(appForwardIconOf(context), size: 15, color: muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showAddBillDialog(bool isAr) async {
+    final amtCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    DateTime closingDate = DateTime.now();
+    DateTime dueDate = DateTime.now().add(const Duration(days: 20));
+    bool submitting = false;
+
+    await CreditCardDetailsModal._showStackedSheet<void>(
+      context: context,
+      halfSize: 0.74,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final isIOS = Platform.isIOS;
+          final cardColor = isDark ? const Color(0xFF1F1F23) : Colors.white;
+          final borderColor = isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.05);
+          final mutedColor =
+              isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
+          final dividerColor = isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : const Color(0xFFF1F3F5);
+          final currency = _details?.currency ?? widget.cardAccount.currency;
+          final currentDebt = _details?.totalYouOwe ?? 0.0;
+          final fmt = NumberFormat('#,##0.##', 'en_US');
+          final graceDays = DateTime(dueDate.year, dueDate.month, dueDate.day)
+              .difference(
+                DateTime(closingDate.year, closingDate.month, closingDate.day),
+              )
+              .inDays;
+
+          return CreditCardDetailsModal._buildSheetShell(
+            sheetCtx: dlgCtx,
+            title: isAr ? 'إضافة مبلغ الفاتورة' : 'Add bill amount',
+            subtitle: isAr
+                ? 'سجّل مبلغ فاتورة الدورة وتاريخ الاستحقاق.'
+                : 'Record your cycle statement bill and due date.',
+            submitting: submitting,
+            wrapInCard: false,
+            primaryLabel: isAr ? 'حفظ' : 'Save',
+            onPrimary: () async {
+              final amount = double.tryParse(
+                amtCtrl.text.trim().replaceAll(',', ''),
+              );
+              if (amount == null || amount < 0) {
+                MessageService.showError(
+                  context: dlgCtx,
+                  message: isAr
+                      ? 'أدخل مبلغاً صحيحاً.'
+                      : 'Enter a valid statement amount.',
+                );
+                return;
+              }
+              setDlgState(() => submitting = true);
+              try {
+                await widget.repository.addStatementBill(
+                  accountId: widget.cardAccount.id,
+                  closingDate: closingDate,
+                  dueDate: dueDate,
+                  statementAmount: amount,
+                  note: noteCtrl.text.trim(),
+                );
+                if (dlgCtx.mounted) Navigator.pop(dlgCtx);
+                await _load();
+                _notifyParent();
+              } catch (e) {
+                if (dlgCtx.mounted) {
+                  MessageService.showError(
+                    context: dlgCtx,
+                    message: e.toString().replaceFirst('Exception: ', ''),
+                  );
+                }
+              } finally {
+                if (dlgCtx.mounted) {
+                  setDlgState(() => submitting = false);
+                }
+              }
+            },
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 1. Hero Statement Amount Card
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(20),
+                    border: isIOS ? Border.all(color: borderColor) : null,
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        isAr
+                            ? 'مبلغ الفاتورة ($currency)'
+                            : 'Statement amount ($currency)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: mutedColor,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: amtCtrl,
+                        autofocus: true,
+                        textAlign: TextAlign.center,
+                        textDirection: ui.TextDirection.ltr,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: const [MoneyInputFormatter()],
+                        onChanged: (_) => setDlgState(() {}),
+                        style: TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.8,
+                          color: isDark ? Colors.white : Colors.black,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          errorBorder: InputBorder.none,
+                          focusedErrorBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          filled: false,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 2,
+                          ),
+                          hintText: '0.00',
+                          hintStyle: TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
+                            color: mutedColor.withValues(alpha: 0.45),
+                          ),
+                        ),
+                      ),
+                      if (currentDebt > 0) ...[
+                        const SizedBox(height: 10),
+                        GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setDlgState(() {
+                              amtCtrl.text = MoneyFormatter.formatForInput(
+                                currentDebt,
+                              );
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? const Color(0xFF2C2C34)
+                                  : const Color(0xFFF2F2F7),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              isAr
+                                  ? 'الدين الحالي · ${fmt.format(currentDebt)}'
+                                  : 'Current debt · ${fmt.format(currentDebt)}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: isDark ? Colors.white : Colors.black,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // 2. Dates & Note Card
+                Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(20),
+                    border: isIOS ? Border.all(color: borderColor) : null,
+                  ),
+                  child: Column(
+                    children: [
+                      Builder(
+                        builder: (anchorCtx) => _buildSelectorRow(
+                          context: anchorCtx,
+                          icon: isIOS
+                              ? CupertinoIcons.calendar
+                              : Icons.event_outlined,
+                          label: isAr ? 'تاريخ إقفال الدورة' : 'Closing date',
+                          value: DateFormat('yyyy-MM-dd').format(closingDate),
+                          onTap: () async {
+                            final picked = await _pickAdaptiveDate(
+                              anchorCtx,
+                              initialDate: closingDate,
+                              minimumDate: DateTime(2020),
+                              maximumDate: DateTime(2035),
+                              isAr: isAr,
+                            );
+                            if (picked != null) {
+                              setDlgState(() {
+                                closingDate = picked;
+                                if (dueDate.isBefore(closingDate)) {
+                                  dueDate = closingDate.add(
+                                    const Duration(days: 20),
+                                  );
+                                }
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                      Divider(height: 1, color: dividerColor),
+                      Builder(
+                        builder: (anchorCtx) => Stack(
+                          alignment: AlignmentDirectional.centerEnd,
+                          children: [
+                            _buildSelectorRow(
+                              context: anchorCtx,
+                              icon: isIOS
+                                  ? CupertinoIcons.calendar_badge_plus
+                                  : Icons.event_available_outlined,
+                              iconBg: const Color(
+                                0xFF6366F1,
+                              ).withValues(alpha: 0.12),
+                              iconColor: const Color(0xFF4F46E5),
+                              label: isAr ? 'تاريخ الاستحقاق' : 'Due date',
+                              value: DateFormat('yyyy-MM-dd').format(dueDate),
+                              onTap: () async {
+                                final picked = await _pickAdaptiveDate(
+                                  anchorCtx,
+                                  initialDate: dueDate.isBefore(closingDate)
+                                      ? closingDate
+                                      : dueDate,
+                                  minimumDate: closingDate,
+                                  maximumDate: DateTime(2035),
+                                  isAr: isAr,
+                                );
+                                if (picked != null) {
+                                  setDlgState(() => dueDate = picked);
+                                }
+                              },
+                            ),
+                            if (graceDays >= 0)
+                              PositionedDirectional(
+                                end: 36,
+                                child: IgnorePointer(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(
+                                        0xFF16A34A,
+                                      ).withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      isAr
+                                          ? '$graceDays ي سماح'
+                                          : '${graceDays}d grace',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDark
+                                            ? const Color(0xFF4ADE80)
+                                            : const Color(0xFF16A34A),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Divider(height: 1, color: dividerColor),
+                      Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: _buildLabeledInput(
+                          context: ctx,
+                          label: isAr ? 'ملاحظة (اختياري)' : 'Note (optional)',
+                          hintText: isAr
+                              ? 'مثال: فاتورة شهر ديسمبر'
+                              : 'e.g. December cycle statement',
+                          controller: noteCtrl,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    _disposeControllersAfterTransition([amtCtrl, noteCtrl]);
+  }
+
+  Future<void> _showDefaultPaymentAccountDialog(bool isAr) async {
+    final details = _details;
+    if (details == null) return;
+
+    final wallets =
+        widget.availableSpendableAccounts
+            .where((a) => a.isLiquidPaymentAccount)
+            .toList()
+          ..sort((a, b) {
+            final aSame =
+                a.currency.toUpperCase() == details.currency.toUpperCase();
+            final bSame =
+                b.currency.toUpperCase() == details.currency.toUpperCase();
+            if (aSame != bSame) return aSame ? -1 : 1;
+            return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          });
+
+    int? selectedId = details.defaultPaymentAccountValid
+        ? details.defaultPaymentAccountId
+        : null;
+    if (selectedId != null &&
+        !wallets.any((w) => w.id == selectedId.toString())) {
+      selectedId = null;
+    }
+
+    final result = await CreditCardDetailsModal.showAccountPickerSheet(
+      hostContext: context,
+      wallets: wallets,
+      selectedAccountId: selectedId,
+      isAr: isAr,
+      title: isAr ? 'حساب السداد الافتراضي' : 'Default payment account',
+      subtitle: isAr
+          ? 'بتسدد البطاقة دي عادةً من أي حساب؟'
+          : 'Which account do you usually pay from?',
+      includeNoneOption: true,
+    );
+    if (result == null || !result.picked || !mounted) return;
+
+    final nextId =
+        result.account != null ? int.tryParse(result.account!.id) : null;
+    try {
+      await widget.repository.setDefaultPaymentAccount(
+        accountId: widget.cardAccount.id,
+        defaultPaymentAccountId: nextId,
+      );
+      await _load();
+      _notifyParent();
+    } catch (e) {
+      if (mounted) {
+        MessageService.showError(
+          context: context,
+          message: e.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+    }
+  }
+
+  Future<void> _showPayCardDialog(bool isAr) async {
+    final details = _details;
+    if (details == null || details.totalYouOwe <= 0) {
+      MessageService.showError(
+        context: context,
+        message: isAr ? 'لا يوجد دين مستحق للسداد.' : 'No balance owed to pay.',
+      );
+      return;
+    }
+    final wallets =
+        widget.availableSpendableAccounts
+            .where((a) => a.isLiquidPaymentAccount)
+            .toList()
+          ..sort((a, b) {
+            final aSame =
+                a.currency.toUpperCase() == details.currency.toUpperCase();
+            final bSame =
+                b.currency.toUpperCase() == details.currency.toUpperCase();
+            if (aSame != bSame) return aSame ? -1 : 1;
+            return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          });
+    if (wallets.isEmpty) {
+      MessageService.showError(
+        context: context,
+        message: isAr
+            ? 'أضف محفظة أو حساباً بنكياً أولاً لسداد البطاقة.'
+            : 'Add a cash, bank, or e-wallet account first.',
+      );
+      return;
+    }
+
+    final defaultId = details.defaultPaymentAccountId;
+    AccountItem? matchedDefault;
+    if (defaultId != null && details.defaultPaymentAccountValid) {
+      for (final w in wallets) {
+        if (w.id == defaultId.toString()) {
+          matchedDefault = w;
+          break;
+        }
+      }
+    }
+    final bool invalidDefaultAccount =
+        defaultId != null &&
+        (!details.defaultPaymentAccountValid || matchedDefault == null);
+    AccountItem selectedWallet = matchedDefault ?? wallets.first;
+    final unpaidInstallments = <({CreditCardInstallmentPlanModel plan, CreditCardInstallmentItemModel item})>[];
+    for (final p in details.installmentPlans) {
+      for (final item in p.items) {
+        if (item.status != 'paid' && item.remainingAmount > 0) {
+          unpaidInstallments.add((plan: p, item: item));
+          break;
+        }
+      }
+    }
+    int? selectedInstallmentItemId;
+    final defaultAmount = details.nextPaymentDueAmount > 0
+        ? details.nextPaymentDueAmount
+        : details.totalYouOwe;
+    final amtCtrl = TextEditingController(
+      text: defaultAmount.toStringAsFixed(2),
+    );
+    final rateCtrl = TextEditingController(text: '1.0');
+    bool loadingRate = false;
+    bool submitting = false;
+    bool initializedCrossCurrencyRate = false;
+
+    Future<void> refreshRate(StateSetter setDlgState) async {
+      if (selectedWallet.currency.toUpperCase() ==
+          details.currency.toUpperCase()) {
+        rateCtrl.text = '1.0';
+        return;
+      }
+      setDlgState(() => loadingRate = true);
+      final fetched = await AccountRepository().getExchangeRate(
+        details.currency,
+        selectedWallet.currency,
+      );
+      if (fetched != null && fetched > 0) {
+        rateCtrl.text = fetched.toStringAsFixed(4);
+      }
+      setDlgState(() => loadingRate = false);
+    }
+
+    await CreditCardDetailsModal._showStackedSheet<void>(
+      context: context,
+      halfSize: 0.74,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          if (!initializedCrossCurrencyRate) {
+            initializedCrossCurrencyRate = true;
+            if (selectedWallet.currency.toUpperCase() !=
+                details.currency.toUpperCase()) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                refreshRate(setDlgState);
+              });
+            }
+          }
+          final isCrossCurrency =
+              selectedWallet.currency.toUpperCase() !=
+              details.currency.toUpperCase();
+          final cardAmt =
+              double.tryParse(amtCtrl.text.trim().replaceAll(',', '')) ?? 0.0;
+          final rate = double.tryParse(rateCtrl.text.trim()) ?? 1.0;
+          final walletDeduction = isCrossCurrency
+              ? ((cardAmt * rate * 100).roundToDouble() / 100)
+              : cardAmt;
+
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final isIOS = Platform.isIOS;
+          final cardColor = isDark ? const Color(0xFF1F1F23) : Colors.white;
+          final borderColor = isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.05);
+          final mutedColor =
+              isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
+          final chipBg =
+              isDark ? const Color(0xFF2C2C34) : const Color(0xFFF2F2F7);
+          final fmt = NumberFormat('#,##0.##', 'en_US');
+          final newBalance =
+              (details.totalYouOwe - cardAmt).clamp(0.0, details.creditLimit);
+          final newAvailable =
+              (details.availableCredit + cardAmt).clamp(0.0, details.creditLimit);
+          final stmtRemaining =
+              details.currentStatement?.remainingAmount ?? 0.0;
+          final firstInstAmt = unpaidInstallments.isNotEmpty
+              ? unpaidInstallments.first.item.remainingAmount
+              : 0.0;
+
+          Widget quickChip({
+            required String label,
+            required bool active,
+            required VoidCallback onTap,
+          }) {
+            return GestureDetector(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onTap();
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: active
+                      ? (isDark ? Colors.white : Colors.black)
+                      : chipBg,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: active
+                        ? (isDark ? Colors.black : Colors.white)
+                        : (isDark ? Colors.white : Colors.black),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return CreditCardDetailsModal._buildSheetShell(
+            sheetCtx: dlgCtx,
+            title: isAr ? 'سداد البطاقة' : 'Pay card',
+            submitting: submitting,
+            wrapInCard: false,
+            primaryLabel: isAr ? 'تأكيد السداد' : 'Confirm Payment',
+            onPrimary: () async {
+              if (cardAmt <= 0 || cardAmt > details.totalYouOwe) {
+                MessageService.showError(
+                  context: dlgCtx,
+                  message: isAr
+                      ? 'المبلغ يجب أن يكون بين 0 و${details.totalYouOwe}.'
+                      : 'Amount must be between 0 and ${details.totalYouOwe}.',
+                );
+                return;
+              }
+              final walletId = int.tryParse(selectedWallet.id);
+              if (walletId == null) {
+                MessageService.showError(
+                  context: dlgCtx,
+                  message: isAr
+                      ? 'الحساب المختار غير متزامن مع الخادم.'
+                      : 'Selected wallet must be synced first.',
+                );
+                return;
+              }
+              setDlgState(() => submitting = true);
+              try {
+                await widget.repository.payCard(
+                  accountId: widget.cardAccount.id,
+                  fromAccountId: walletId,
+                  amountInCardCurrency: cardAmt,
+                  exchangeRate: isCrossCurrency ? rate : null,
+                  statementId: selectedInstallmentItemId == null
+                      ? details.currentStatement?.id
+                      : null,
+                  installmentItemId: selectedInstallmentItemId,
+                );
+                if (dlgCtx.mounted) Navigator.pop(dlgCtx);
+                await _load();
+                _notifyParent();
+              } catch (e) {
+                if (dlgCtx.mounted) {
+                  MessageService.showError(
+                    context: dlgCtx,
+                    message: e.toString().replaceFirst('Exception: ', ''),
+                  );
+                }
+              } finally {
+                if (dlgCtx.mounted) {
+                  setDlgState(() => submitting = false);
+                }
+              }
+            },
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (invalidDefaultAccount) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFF59E0B)),
+                    ),
+                    child: Text(
+                      isAr
+                          ? 'حساب السداد الافتراضي المحفوظ اتُحذف أو لم يعد صالحًا. اختر حسابًا آخر للسداد.'
+                          : 'Your saved default payment account was deleted or is no longer valid. Please choose another account.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+                // 1. Hero Payment Amount Card + Quick Chips
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(20),
+                    border: isIOS ? Border.all(color: borderColor) : null,
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        isAr
+                            ? 'مبلغ السداد (${details.currency})'
+                            : 'Payment amount (${details.currency})',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: mutedColor,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: amtCtrl,
+                        autofocus: true,
+                        textAlign: TextAlign.center,
+                        textDirection: ui.TextDirection.ltr,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: const [MoneyInputFormatter()],
+                        onChanged: (_) => setDlgState(() {}),
+                        style: TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.8,
+                          color: isDark ? Colors.white : Colors.black,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        decoration: const InputDecoration(
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          errorBorder: InputBorder.none,
+                          focusedErrorBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          filled: false,
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(vertical: 2),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          if (stmtRemaining > 0)
+                            quickChip(
+                              label: isAr
+                                  ? 'الفاتورة · ${fmt.format(stmtRemaining)}'
+                                  : 'Bill · ${fmt.format(stmtRemaining)}',
+                              active:
+                                  selectedInstallmentItemId == null &&
+                                  (cardAmt - stmtRemaining).abs() < 0.01,
+                              onTap: () => setDlgState(() {
+                                selectedInstallmentItemId = null;
+                                amtCtrl.text = MoneyFormatter.formatForInput(
+                                  stmtRemaining,
+                                );
+                              }),
+                            ),
+                          if (firstInstAmt > 0)
+                            quickChip(
+                              label: isAr
+                                  ? 'قسط · ${fmt.format(firstInstAmt)}'
+                                  : 'Inst · ${fmt.format(firstInstAmt)}',
+                              active:
+                                  selectedInstallmentItemId ==
+                                  unpaidInstallments.first.item.id,
+                              onTap: () => setDlgState(() {
+                                selectedInstallmentItemId =
+                                    unpaidInstallments.first.item.id;
+                                amtCtrl.text = MoneyFormatter.formatForInput(
+                                  firstInstAmt,
+                                );
+                              }),
+                            ),
+                          quickChip(
+                            label: isAr
+                                ? 'الكل · ${fmt.format(details.totalYouOwe)}'
+                                : 'Full · ${fmt.format(details.totalYouOwe)}',
+                            active:
+                                selectedInstallmentItemId == null &&
+                                (cardAmt - details.totalYouOwe).abs() < 0.01,
+                            onTap: () => setDlgState(() {
+                              selectedInstallmentItemId = null;
+                              amtCtrl.text = MoneyFormatter.formatForInput(
+                                details.totalYouOwe,
+                              );
+                            }),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // 2. Paying toward & From account Card (Clean SVG Rows)
+                Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(20),
+                    border: isIOS ? Border.all(color: borderColor) : null,
+                  ),
+                  child: Column(
+                    children: [
+                      if (unpaidInstallments.isNotEmpty ||
+                          details.currentStatement != null) ...[
+                        _buildSelectorRow(
+                          context: ctx,
+                          icon: isIOS
+                              ? CupertinoIcons.doc_text
+                              : Icons.receipt_long_outlined,
+                          label: isAr ? 'ما الذي تسدده؟' : 'Paying toward',
+                          value: selectedInstallmentItemId == null
+                              ? (details.currentStatement != null &&
+                                        details.currentStatement!
+                                                .remainingAmount >
+                                            0
+                                    ? (isAr
+                                          ? 'فاتورة الدورة / الرصيد العام'
+                                          : 'Statement bill / General balance')
+                                    : (isAr
+                                          ? 'الرصيد العام'
+                                          : 'General balance'))
+                              : () {
+                                  final match = unpaidInstallments.firstWhere(
+                                    (e) => e.item.id == selectedInstallmentItemId,
+                                  );
+                                  return '${match.plan.title} (${match.item.installmentNumber}/${match.plan.installmentCount})';
+                                }(),
+                          onTap: () async {
+                            final picked = await CreditCardDetailsModal._showStackedSheet<int?>(
+                              context: dlgCtx,
+                              halfSize: 0.45,
+                              builder: (pickCtx) => CreditCardDetailsModal._buildSheetShell(
+                                sheetCtx: pickCtx,
+                                title: isAr ? 'ما الذي تسدده؟' : 'Paying toward',
+                                submitting: false,
+                                primaryLabel: isAr ? 'إلغاء' : 'Close',
+                                onPrimary: () => Navigator.pop(pickCtx),
+                                wrapInCard: false,
+                                body: Container(
+                                  clipBehavior: Clip.antiAlias,
+                                  decoration: BoxDecoration(
+                                    color: cardColor,
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: isIOS
+                                        ? Border.all(color: borderColor)
+                                        : null,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      ListTile(
+                                        title: Text(
+                                          details.currentStatement != null &&
+                                                  details.currentStatement!
+                                                          .remainingAmount >
+                                                      0
+                                              ? (isAr
+                                                    ? 'فاتورة الدورة / الرصيد العام'
+                                                    : 'Statement bill / General balance')
+                                              : (isAr
+                                                    ? 'الرصيد العام'
+                                                    : 'General balance'),
+                                        ),
+                                        trailing: selectedInstallmentItemId == null
+                                            ? const Icon(Icons.check_rounded)
+                                            : null,
+                                        onTap: () {
+                                          Navigator.pop(pickCtx);
+                                          setDlgState(() {
+                                            selectedInstallmentItemId = null;
+                                          });
+                                        },
+                                      ),
+                                      for (final entry in unpaidInstallments) ...[
+                                        Divider(
+                                          height: 1,
+                                          color: isDark
+                                              ? Colors.white.withValues(alpha: 0.08)
+                                              : const Color(0xFFF1F3F5),
+                                        ),
+                                        ListTile(
+                                          title: Text(
+                                            '${entry.plan.title} (${entry.item.installmentNumber}/${entry.plan.installmentCount})',
+                                          ),
+                                          subtitle: Text(
+                                            '${fmt.format(entry.item.remainingAmount)} ${details.currency}',
+                                          ),
+                                          trailing: selectedInstallmentItemId ==
+                                                  entry.item.id
+                                              ? const Icon(Icons.check_rounded)
+                                              : null,
+                                          onTap: () {
+                                            Navigator.pop(pickCtx);
+                                            setDlgState(() {
+                                              selectedInstallmentItemId =
+                                                  entry.item.id;
+                                              amtCtrl.text = MoneyFormatter
+                                                  .formatForInput(
+                                                    entry.item.remainingAmount,
+                                                  );
+                                            });
+                                          },
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                            if (picked != null) {}
+                          },
+                        ),
+                        Divider(
+                          height: 1,
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : const Color(0xFFF1F3F5),
+                        ),
+                      ],
+                      _buildSelectorRow(
+                        context: ctx,
+                        icon: isIOS
+                            ? CupertinoIcons.building_2_fill
+                            : Icons.account_balance_wallet_outlined,
+                        iconBg: const Color(0xFF16A34A).withValues(alpha: 0.12),
+                        iconColor: const Color(0xFF16A34A),
+                        label: isAr ? 'من حساب' : 'From account',
+                        value:
+                            '${selectedWallet.name} (${fmt.format(selectedWallet.balance)} ${selectedWallet.currency})',
+                        onTap: () async {
+                          final result = await CreditCardDetailsModal.showAccountPickerSheet(
+                            hostContext: dlgCtx,
+                            wallets: wallets,
+                            selectedAccountId: int.tryParse(selectedWallet.id),
+                            isAr: isAr,
+                          );
+                          if (result != null &&
+                              result.picked &&
+                              result.account != null) {
+                            setDlgState(() => selectedWallet = result.account!);
+                            await refreshRate(setDlgState);
+                          }
+                        },
+                      ),
+                      if (isCrossCurrency) ...[
+                        Divider(
+                          height: 1,
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : const Color(0xFFF1F3F5),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: _buildLabeledInput(
+                            context: ctx,
+                            label:
+                                '1 ${details.currency} = ? ${selectedWallet.currency}',
+                            controller: rateCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            suffixText: loadingRate ? '...' : null,
+                            onChanged: (_) => setDlgState(() {}),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // 3. Green Impact Preview Strip
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF16A34A).withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        isAr
+                            ? 'خصم ${fmt.format(walletDeduction)} ${selectedWallet.currency} من ${selectedWallet.name}'
+                            : 'Deducts ${fmt.format(walletDeduction)} ${selectedWallet.currency} from ${selectedWallet.name}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: isDark
+                              ? const Color(0xFF86EFAC)
+                              : const Color(0xFF15803D),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        isAr
+                            ? 'الدين الجديد: ${fmt.format(newBalance)} · المتاح: ${fmt.format(newAvailable)} ${details.currency}'
+                            : 'New balance: ${fmt.format(newBalance)} · Available: ${fmt.format(newAvailable)} ${details.currency}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: isDark
+                              ? const Color(0xFF4ADE80)
+                              : const Color(0xFF16A34A),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    _disposeControllersAfterTransition([amtCtrl, rateCtrl]);
+  }
+
+  Future<void> _showTrackInstallmentDialog(
+    bool isAr, {
+    CreditCardInstallmentPlanModel? existing,
+  }) async {
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final totalCtrl = TextEditingController(
+      text: existing != null ? existing.totalAmount.toStringAsFixed(2) : '',
+    );
+    final monthsCtrl = TextEditingController(
+      text: existing != null ? existing.installmentCount.toString() : '6',
+    );
+    final interestCtrl = TextEditingController(
+      text: existing != null ? existing.interestAmount.toStringAsFixed(2) : '0',
+    );
+    String mode = existing?.mode ?? 'already_included';
+    DateTime startDate = existing?.startDate ?? DateTime.now().add(const Duration(days: 30));
+    bool submitting = false;
+
+    await CreditCardDetailsModal._showStackedSheet<void>(
+      context: context,
+      halfSize: 0.78,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final isIOS = Platform.isIOS;
+          final cardColor = isDark ? const Color(0xFF1F1F23) : Colors.white;
+          final borderColor = isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.05);
+          final mutedColor =
+              isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
+          final fmt = NumberFormat('#,##0.##', 'en_US');
+          final currency = _details?.currency ?? widget.cardAccount.currency;
+          final parsedTotal =
+              double.tryParse(totalCtrl.text.trim().replaceAll(',', '')) ?? 0.0;
+          final parsedMonths = int.tryParse(monthsCtrl.text.trim()) ?? 0;
+          final parsedInterest =
+              double.tryParse(interestCtrl.text.trim().replaceAll(',', '')) ??
+              0.0;
+          final monthlyAmount = (parsedTotal > 0 && parsedMonths > 0)
+              ? (parsedTotal + parsedInterest) / parsedMonths
+              : 0.0;
+
+          return CreditCardDetailsModal._buildSheetShell(
+            sheetCtx: dlgCtx,
+            title: existing != null
+                ? (isAr ? 'تعديل القسط' : 'Edit installment')
+                : (isAr ? 'تتبع قسط' : 'Track an installment'),
+            subtitle: isAr
+                ? 'قسّم مشترياتك لأقساط شهرية وتابع مواعيد السداد.'
+                : 'Split a purchase into monthly payments and track due dates.',
+            submitting: submitting,
+            wrapInCard: false,
+            primaryLabel: isAr ? 'حفظ' : 'Save',
+            onPrimary: () async {
+              final total = double.tryParse(
+                totalCtrl.text.trim().replaceAll(',', ''),
+              );
+              final months = int.tryParse(monthsCtrl.text.trim());
+              final interest =
+                  double.tryParse(
+                    interestCtrl.text.trim().replaceAll(',', ''),
+                  ) ??
+                  0.0;
+              if (titleCtrl.text.trim().isEmpty ||
+                  total == null ||
+                  total <= 0 ||
+                  months == null ||
+                  months < 1) {
+                MessageService.showError(
+                  context: dlgCtx,
+                  message: isAr
+                      ? 'أكمل بيانات القسط بشكل صحيح.'
+                      : 'Enter valid installment details.',
+                );
+                return;
+              }
+              setDlgState(() => submitting = true);
+              try {
+                if (existing != null) {
+                  await widget.repository.updateInstallment(
+                    accountId: widget.cardAccount.id,
+                    planId: existing.id,
+                    title: titleCtrl.text.trim(),
+                    totalAmount: total,
+                    installmentCount: months,
+                    interestAmount: interest,
+                    startDate: startDate,
+                  );
+                } else {
+                  await widget.repository.trackInstallment(
+                    accountId: widget.cardAccount.id,
+                    title: titleCtrl.text.trim(),
+                    totalAmount: total,
+                    installmentCount: months,
+                    interestAmount: interest,
+                    startDate: startDate,
+                    mode: mode,
+                  );
+                }
+                if (dlgCtx.mounted) Navigator.pop(dlgCtx);
+                await _load();
+                _notifyParent();
+              } catch (e) {
+                if (dlgCtx.mounted) {
+                  MessageService.showError(
+                    context: dlgCtx,
+                    message: e.toString().replaceFirst('Exception: ', ''),
+                  );
+                }
+              } finally {
+                if (dlgCtx.mounted) {
+                  setDlgState(() => submitting = false);
+                }
+              }
+            },
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (existing == null) ...[
+                  if (isIOS)
+                    GlassSegmentedControl(
+                      selectedIndex: mode == 'already_included' ? 0 : 1,
+                      onSegmentSelected: (idx) {
+                        HapticFeedback.selectionClick();
+                        setDlgState(
+                          () => mode =
+                              idx == 0 ? 'already_included' : 'add_purchase',
+                        );
+                      },
+                      segments: [
+                        GlassSegment(
+                          label: isAr ? 'مشمول بالدين' : 'Already in balance',
+                        ),
+                        GlassSegment(
+                          label: isAr ? 'شراء جديد (+)' : 'New purchase (+)',
+                        ),
+                      ],
+                      height: 40,
+                      useOwnLayer: true,
+                      backgroundColor: isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : Colors.black.withValues(alpha: 0.06),
+                      indicatorColor:
+                          isDark ? const Color(0xFF27272A) : Colors.white,
+                      selectedTextStyle: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? Colors.white : Colors.black,
+                        fontFamily: isAr ? 'Cairo' : null,
+                      ),
+                      unselectedTextStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.6)
+                            : Colors.black.withValues(alpha: 0.55),
+                        fontFamily: isAr ? 'Cairo' : null,
+                      ),
+                    )
+                  else
+                    SizedBox(
+                      width: double.infinity,
+                      child: CupertinoSlidingSegmentedControl<String>(
+                        groupValue: mode,
+                        backgroundColor: isDark
+                            ? const Color(0xFF2C2C34)
+                            : const Color(0xFFE5E7EB).withValues(alpha: 0.75),
+                        thumbColor: cardColor,
+                        padding: const EdgeInsets.all(4),
+                        children: {
+                          'already_included': Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              isAr ? 'مشمول بالدين' : 'Already in balance',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: mode == 'already_included'
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: mode == 'already_included'
+                                    ? (isDark ? Colors.white : Colors.black)
+                                    : mutedColor,
+                              ),
+                            ),
+                          ),
+                          'add_purchase': Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              isAr ? 'شراء جديد (+)' : 'New purchase (+)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: mode == 'add_purchase'
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: mode == 'add_purchase'
+                                    ? (isDark ? Colors.white : Colors.black)
+                                    : mutedColor,
+                              ),
+                            ),
+                          ),
+                        },
+                        onValueChanged: (val) {
+                          if (val == null) return;
+                          HapticFeedback.selectionClick();
+                          setDlgState(() => mode = val);
+                        },
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      mode == 'already_included'
+                          ? (isAr
+                              ? 'لن يضيف مصروفاً جديداً — يقسّم جزءاً من دين البطاقة الحالي فقط.'
+                              : 'No new expense added — splits part of your current card balance.')
+                          : (isAr
+                              ? 'يضيف مبلغ الشراء لدين البطاقة ويسجله كمصروف جديد.'
+                              : 'Adds the purchase to your card debt and records a new expense.'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: mutedColor,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(20),
+                    border: isIOS ? Border.all(color: borderColor) : null,
+                  ),
+                  child: Column(
+                    children: [
+                      _buildLabeledInput(
+                        context: ctx,
+                        label: isAr ? 'الوصف' : 'Title',
+                        hintText: isAr
+                            ? 'مثال: آيفون، لابتوب...'
+                            : 'e.g. iPhone 16 Pro, Laptop...',
+                        controller: titleCtrl,
+                      ),
+                      const SizedBox(height: 12),
+                      _buildLabeledInput(
+                        context: ctx,
+                        label: isAr ? 'إجمالي المبلغ' : 'Total amount',
+                        hintText: '0.00',
+                        controller: totalCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: const [MoneyInputFormatter()],
+                        suffixText: currency,
+                        onChanged: (_) => setDlgState(() {}),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: _buildLabeledInput(
+                              context: ctx,
+                              label: isAr ? 'عدد الأشهر' : 'Months',
+                              hintText: '6',
+                              controller: monthsCtrl,
+                              keyboardType: TextInputType.number,
+                              onChanged: (_) => setDlgState(() {}),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _buildLabeledInput(
+                              context: ctx,
+                              label: isAr ? 'الفائدة' : 'Interest',
+                              hintText: '0',
+                              helperText: isAr
+                                  ? 'إجمالي الفائدة على المدة'
+                                  : 'Total interest over plan',
+                              controller: interestCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              inputFormatters: const [MoneyInputFormatter()],
+                              suffixText: currency,
+                              onChanged: (_) => setDlgState(() {}),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Divider(
+                        height: 1,
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : const Color(0xFFF1F3F5),
+                      ),
+                      Builder(
+                        builder: (anchorCtx) => ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            isAr ? 'تاريخ أول قسط' : 'First installment date',
+                          ),
+                          subtitle: Text(
+                            DateFormat('yyyy-MM-dd').format(startDate),
+                          ),
+                          trailing: Icon(appForwardIconOf(anchorCtx), size: 16),
+                          onTap: () async {
+                            final picked = await _pickAdaptiveDate(
+                              anchorCtx,
+                              initialDate: startDate,
+                              minimumDate: DateTime(2020),
+                              maximumDate: DateTime(2035),
+                              isAr: isAr,
+                            );
+                            if (picked != null) {
+                              setDlgState(() => startDate = picked);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (monthlyAmount > 0) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF6366F1).withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      isAr
+                          ? 'القسط الشهري: ${fmt.format(monthlyAmount)} $currency / شهر × $parsedMonths'
+                          : 'Monthly payment: ${fmt.format(monthlyAmount)} $currency / mo × $parsedMonths',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: isDark
+                            ? const Color(0xFFA5B4FC)
+                            : const Color(0xFF4F46E5),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    _disposeControllersAfterTransition([
+      titleCtrl,
+      totalCtrl,
+      monthsCtrl,
+      interestCtrl,
+    ]);
+  }
+
+  Future<void> _showUpdateAvailableDialog(bool isAr) async {
+    final details = _details;
+    if (details == null) return;
+    final ctrl = TextEditingController(
+      text: details.availableCredit.toStringAsFixed(2),
+    );
+    final noteCtrl = TextEditingController();
+    bool submitting = false;
+
+    await CreditCardDetailsModal._showStackedSheet<void>(
+      context: context,
+      halfSize: 0.66,
+      builder: (dlgCtx) => StatefulBuilder(
+        builder: (ctx, setDlgState) {
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final isIOS = Platform.isIOS;
+          final cardColor = isDark ? const Color(0xFF1F1F23) : Colors.white;
+          final borderColor = isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.05);
+          final mutedColor =
+              isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
+          final fmt = NumberFormat('#,##0.##', 'en_US');
+          final parsedAvail =
+              double.tryParse(ctrl.text.trim().replaceAll(',', '')) ??
+              details.availableCredit;
+          final clampedAvail = parsedAvail.clamp(0.0, details.creditLimit);
+          final newDebt = (details.creditLimit - clampedAvail).clamp(
+            0.0,
+            details.creditLimit,
+          );
+          final diff = parsedAvail - details.availableCredit;
+
+          return CreditCardDetailsModal._buildSheetShell(
+            sheetCtx: dlgCtx,
+            title: isAr
+                ? 'تحديث الرصيد المتاح'
+                : 'Update available credit',
+            subtitle: isAr
+                ? 'طابق الرصيد المتاح الفعلي وسجّل الفرق كتسوية.'
+                : 'Sync your real card limit and record any difference.',
+            submitting: submitting,
+            wrapInCard: false,
+            primaryLabel: isAr ? 'تحديث وتسوية' : 'Update & Record',
+            onPrimary: () async {
+              final nextAvail = double.tryParse(
+                ctrl.text.trim().replaceAll(',', ''),
+              );
+              if (nextAvail == null ||
+                  nextAvail < 0 ||
+                  nextAvail > details.creditLimit) {
+                MessageService.showError(
+                  context: dlgCtx,
+                  message: isAr
+                      ? 'الرصيد المتاح يجب أن يكون بين 0 والحد الائتماني.'
+                      : 'Available credit must be between 0 and credit limit.',
+                );
+                return;
+              }
+              setDlgState(() => submitting = true);
+              try {
+                await widget.repository.updateAvailableCredit(
+                  accountId: widget.cardAccount.id,
+                  newAvailableCredit: nextAvail,
+                  note: noteCtrl.text.trim(),
+                );
+                if (dlgCtx.mounted) Navigator.pop(dlgCtx);
+                await _load();
+                _notifyParent();
+              } catch (e) {
+                if (dlgCtx.mounted) {
+                  MessageService.showError(
+                    context: dlgCtx,
+                    message: e.toString().replaceFirst('Exception: ', ''),
+                  );
+                }
+              } finally {
+                if (dlgCtx.mounted) {
+                  setDlgState(() => submitting = false);
+                }
+              }
+            },
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 1. Hero Available Credit Card
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(20),
+                    border: isIOS ? Border.all(color: borderColor) : null,
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        isAr
+                            ? 'الرصيد المتاح (${details.currency})'
+                            : 'Available credit (${details.currency})',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: mutedColor,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: ctrl,
+                        autofocus: true,
+                        textAlign: TextAlign.center,
+                        textDirection: ui.TextDirection.ltr,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        inputFormatters: const [MoneyInputFormatter()],
+                        onChanged: (_) => setDlgState(() {}),
+                        style: TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.8,
+                          color: isDark ? Colors.white : Colors.black,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        decoration: const InputDecoration(
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          errorBorder: InputBorder.none,
+                          focusedErrorBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          filled: false,
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(vertical: 2),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF2C2C34)
+                              : const Color(0xFFF2F2F7),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          isAr
+                              ? 'الحد ${fmt.format(details.creditLimit)} · الدين الجديد ${fmt.format(newDebt)}'
+                              : 'Limit ${fmt.format(details.creditLimit)} · New debt ${fmt.format(newDebt)}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white : Colors.black,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // 2. Reason Card
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(20),
+                    border: isIOS ? Border.all(color: borderColor) : null,
+                  ),
+                  child: _buildLabeledInput(
+                    context: ctx,
+                    label: isAr
+                        ? 'سبب التسوية (اختياري)'
+                        : 'Reason (optional)',
+                    hintText: isAr
+                        ? 'مثال: رسوم بنكية، كاش باك، تسوية...'
+                        : 'e.g. Bank fee, cashback, adjustment',
+                    controller: noteCtrl,
+                  ),
+                ),
+                if (diff.abs() >= 0.01) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (diff >= 0
+                              ? const Color(0xFF16A34A)
+                              : const Color(0xFFD97706))
+                          .withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Text(
+                      isAr
+                          ? 'تسوية: ${diff >= 0 ? '+' : ''}${fmt.format(diff)} ${details.currency} تُسجل في السجل'
+                          : 'Adjustment: ${diff >= 0 ? '+' : ''}${fmt.format(diff)} ${details.currency} recorded in history',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: diff >= 0
+                            ? (isDark
+                                  ? const Color(0xFF4ADE80)
+                                  : const Color(0xFF16A34A))
+                            : (isDark
+                                  ? const Color(0xFFFBBF24)
+                                  : const Color(0xFFB45309)),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    _disposeControllersAfterTransition([ctrl, noteCtrl]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fmt = NumberFormat('#,##0.##', 'en_US');
+    final isIOS = Platform.isIOS;
+    final sheetBg = isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8);
+
+    if (isIOS) {
+      final sheetController = ScrollControllerProvider.of(context)?.controller;
+      return Directionality(
+        textDirection: isAr ? ui.TextDirection.rtl : ui.TextDirection.ltr,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: _loading
+                  ? const Center(child: CupertinoActivityIndicator())
+                  : _error != null
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _error!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: Colors.red),
+                                ),
+                                const SizedBox(height: 12),
+                                ElevatedButton(
+                                  onPressed: _load,
+                                  child: Text(
+                                      isAr ? 'إعادة المحاولة' : 'Retry'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : RefreshIndicator(
+                          onRefresh: _load,
+                          child: _buildBody(
+                            context,
+                            sheetController,
+                            _details!,
+                            fmt,
+                            isAr,
+                            isDark,
+                          ),
+                        ),
+            ),
+            PositionedDirectional(
+              top: 12,
+              start: 14,
+              child: GlassButton(
+                width: 44,
+                height: 44,
+                shape: const LiquidOval(),
+                useOwnLayer: true,
+                quality: GlassQuality.premium,
+                settings: isDark
+                    ? LiquidGlassSettings.ios27Dark
+                    : LiquidGlassSettings.ios27Light,
+                onTap: () => Navigator.of(context).pop(),
+                icon: Icon(
+                  CupertinoIcons.xmark,
+                  size: 20,
+                  color: isDark ? Colors.white : const Color(0xFF09090B),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Directionality(
+      textDirection: isAr ? ui.TextDirection.rtl : ui.TextDirection.ltr,
+      child: SafeArea(
+        bottom: false,
+        child: DraggableScrollableSheet(
+          initialChildSize: 0.90,
+          minChildSize: 0.55,
+          maxChildSize: 0.96,
+          expand: false,
+          builder: (_, scrollCtrl) => Material(
+            color: sheetBg,
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(24)),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _error != null
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(_error!),
+                                  const SizedBox(height: 10),
+                                  OutlinedButton(
+                                    onPressed: _load,
+                                    child: Text(
+                                        isAr ? 'إعادة المحاولة' : 'Retry'),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : _buildBody(
+                              context,
+                              scrollCtrl,
+                              _details!,
+                              fmt,
+                              isAr,
+                              isDark,
+                            ),
+                ),
+                PositionedDirectional(
+                  top: 12,
+                  start: 14,
+                  child: IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context,
+    ScrollController? scrollCtrl,
+    CreditCardDetailsModel d,
+    NumberFormat fmt,
+    bool isAr,
+    bool isDark,
+  ) {
+    final isIOS = Platform.isIOS;
+    final cardColor = isDark ? const Color(0xFF1F1F23) : Colors.white;
+    final cardBorderColor = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.black.withValues(alpha: 0.05);
+    final dividerColor = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color(0xFFF1F3F5);
+    final mutedColor =
+        isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
+    final fieldFill =
+        isDark ? const Color(0xFF2C2C2E) : const Color(0xFFF2F2F7);
+
+    final stmt = d.currentStatement;
+    final usedPct = d.creditLimit > 0
+        ? (d.creditUsed / d.creditLimit).clamp(0.0, 1.0)
+        : 0.0;
+    final usedPctInt = (usedPct * 100).round();
+    final usedColor = usedPct >= 0.85
+        ? const Color(0xFFDC2626)
+        : usedPct >= 0.60
+            ? const Color(0xFFD97706)
+            : (isDark ? Colors.white : const Color(0xFF111111));
+
+    final nowDate = DateTime.now();
+    final today = DateTime(nowDate.year, nowDate.month, nowDate.day);
+    final dueDate = d.nextPaymentDueDate;
+    final dueDays = dueDate == null
+        ? null
+        : DateTime(dueDate.year, dueDate.month, dueDate.day)
+            .difference(today)
+            .inDays;
+    final dueInLabel = dueDays == null
+        ? '—'
+        : dueDays < 0
+            ? (isAr ? 'متأخر' : 'Overdue')
+            : dueDays == 0
+                ? (isAr ? 'اليوم' : 'Today')
+                : (isAr ? '$dueDays ي' : '${dueDays}d');
+    final dueInColor = dueDays == null
+        ? mutedColor
+        : dueDays < 0
+            ? const Color(0xFFDC2626)
+            : dueDays <= 3
+                ? const Color(0xFFD97706)
+                : (isDark ? Colors.white : const Color(0xFF111111));
+
+    final hasSavedId = d.defaultPaymentAccountId != null;
+    final isValidDefault = hasSavedId && d.defaultPaymentAccountValid;
+    final isInvalidDefault = hasSavedId && !d.defaultPaymentAccountValid;
+
+    Widget infoRow({
+      required IconData icon,
+      required String title,
+      String? subtitle,
+      required String value,
+      Color? valueColor,
+      Color? iconColor,
+      VoidCallback? onTap,
+      Key? key,
+      Key? valueKey,
+    }) {
+      return Material(
+        key: key,
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: fieldFill,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    icon,
+                    size: 17,
+                    color: iconColor ??
+                        (isDark ? Colors.white : const Color(0xFF111111)),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      if (subtitle != null && subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: mutedColor),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (value.isNotEmpty)
+                  Text(
+                    value,
+                    key: valueKey,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: valueColor ??
+                          (isDark ? Colors.white : Colors.black),
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                if (onTap != null) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    appForwardIconOf(context),
+                    size: 15,
+                    color: mutedColor,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return ListView(
+      controller: scrollCtrl,
+      padding: EdgeInsets.fromLTRB(
+        16,
+        isIOS ? 22 : 18,
+        16,
+        MediaQuery.paddingOf(context).bottom + 28,
+      ),
+      children: [
+        // Centered Card Identity (Exact Portfolio Details Rhythm)
+        Center(
+          child: Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              color: cardColor,
+              shape: BoxShape.circle,
+              border: isIOS ? Border.all(color: cardBorderColor) : null,
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              isIOS
+                  ? CupertinoIcons.creditcard_fill
+                  : Icons.credit_card_rounded,
+              size: 21,
+              color: isDark ? Colors.white : Colors.black,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 40),
+          child: Text(
+            '${widget.cardAccount.name} · ${isAr ? 'الحد' : 'Limit'} ${fmt.format(d.creditLimit)} ${d.currency}',
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: mutedColor,
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+
+        // Hero Balance
+        Text(
+          '${fmt.format(d.totalYouOwe)} ${d.currency}',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 36,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -1.1,
+            color: isDark ? Colors.white : Colors.black,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            decoration: BoxDecoration(
+              color: const Color(0xFF16A34A).withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Text(
+              '${isAr ? 'المتاح' : 'Available'}: ${fmt.format(d.availableCredit)} ${d.currency}',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: isDark
+                    ? const Color(0xFF4ADE80)
+                    : const Color(0xFF16A34A),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Mini 3-Stat Strip (Apple Wallet Style)
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: cardColor,
+            borderRadius: BorderRadius.circular(18),
+            border: isIOS ? Border.all(color: cardBorderColor) : null,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(
+                      isAr ? 'المستخدم' : 'Used',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: mutedColor,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '$usedPctInt%',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: usedColor,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(width: 1, height: 28, color: dividerColor),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(
+                      isAr ? 'الفاتورة' : 'Statement',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: mutedColor,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      stmt == null ? '—' : fmt.format(stmt.remainingAmount),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: stmt == null
+                            ? mutedColor
+                            : stmt.remainingAmount > 0
+                                ? const Color(0xFFD97706)
+                                : const Color(0xFF16A34A),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(width: 1, height: 28, color: dividerColor),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(
+                      isAr ? 'الاستحقاق' : 'Due in',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: mutedColor,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      dueInLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: dueInColor,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // 2 Sleek Pill Actions (Exact Portfolio Details Style)
+        Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: 44,
+                child: Material(
+                  color: isDark ? Colors.white : Colors.black,
+                  borderRadius: BorderRadius.circular(22),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(22),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      _showPayCardDialog(isAr);
+                    },
+                    child: Center(
+                      child: Text(
+                        isAr ? 'سداد البطاقة' : 'Pay card',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: isDark ? Colors.black : Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SizedBox(
+                height: 44,
+                child: Material(
+                  color: cardColor,
+                  borderRadius: BorderRadius.circular(22),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(22),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      _showTrackInstallmentDialog(isAr);
+                    },
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(22),
+                        border: isIOS
+                            ? Border.all(color: cardBorderColor)
+                            : null,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        isAr ? 'تتبع قسط' : 'Track an installment',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: isDark ? Colors.white : Colors.black,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+
+        if (!d.creditBalanceConfirmed) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.45)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isAr
+                      ? 'تأكيد رصيد البطاقة القديمة'
+                      : 'Confirm legacy card balance',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? Colors.white : Colors.black,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  isAr
+                      ? 'تأكد من الرصيد المتاح الحالي للبطاقة قبل الاعتماد على تفاصيل الفاتورة.'
+                      : 'Confirm your current available credit before relying on statement details.',
+                  style: TextStyle(fontSize: 12.5, color: mutedColor),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    FilledButton.tonal(
+                      onPressed: () => _showUpdateAvailableDialog(isAr),
+                      child: Text(
+                        isAr ? 'تحديث المتاح' : 'Update available credit',
+                      ),
+                    ),
+                    OutlinedButton(
+                      onPressed: () async {
+                        await widget.repository.updateAvailableCredit(
+                          accountId: widget.cardAccount.id,
+                          newAvailableCredit: d.availableCredit,
+                          confirmOnly: true,
+                        );
+                        await _load();
+                        _notifyParent();
+                      },
+                      child: Text(isAr ? 'تأكيد الحالي' : 'Confirm current'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+        ],
+
+        // Section 1: Statement & Cycle
+        Padding(
+          padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
+          child: Text(
+            isAr ? 'الدورة والفاتورة' : 'Statement & Cycle',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white : Colors.black,
+            ),
+          ),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: cardColor,
+            borderRadius: BorderRadius.circular(20),
+            border: isIOS ? Border.all(color: cardBorderColor) : null,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              infoRow(
+                icon: isIOS
+                    ? CupertinoIcons.doc_text
+                    : Icons.receipt_long_outlined,
+                title: isAr ? 'فاتورة الدورة' : 'Statement bill',
+                subtitle: stmt == null
+                    ? (isAr ? 'لم تُضف بعد' : 'No bill added')
+                    : '${isAr ? 'متبقي' : 'Left'} ${fmt.format(stmt.remainingAmount)} ${d.currency}',
+                value: stmt == null
+                    ? '—'
+                    : '${fmt.format(stmt.statementAmount)} ${d.currency} (${_statementStatusLabel(stmt.status, isAr)})',
+                valueColor:
+                    stmt != null ? _statementStatusColor(stmt.status) : null,
+                onTap: () => _showAddBillDialog(isAr),
+              ),
+              Divider(height: 1, color: dividerColor),
+              infoRow(
+                icon: isIOS
+                    ? CupertinoIcons.calendar
+                    : Icons.event_outlined,
+                title: isAr ? 'الدفعة القادمة' : 'Next payment due',
+                subtitle: d.nextPaymentDueDate != null
+                    ? DateFormat('yyyy-MM-dd').format(d.nextPaymentDueDate!)
+                    : (isAr ? 'لا توجد دفعة مستحقة' : 'None'),
+                value: d.nextPaymentDueDate != null
+                    ? '${fmt.format(d.nextPaymentDueAmount)} ${d.currency}'
+                    : '—',
+              ),
+              Divider(height: 1, color: dividerColor),
+              infoRow(
+                icon: isIOS
+                    ? CupertinoIcons.bag
+                    : Icons.shopping_bag_outlined,
+                title: isAr
+                    ? 'مشتريات الدورة الحالية'
+                    : 'Purchases (current cycle)',
+                value: '${fmt.format(d.currentCyclePurchases)} ${d.currency}',
+              ),
+              Divider(height: 1, color: dividerColor),
+              infoRow(
+                icon: isIOS
+                    ? CupertinoIcons.clock
+                    : Icons.schedule_rounded,
+                title: isAr ? 'أقساط مستقبلية' : 'Future installments',
+                subtitle: d.dueFromInstallments > 0
+                    ? '${isAr ? 'المستحق الآن' : 'Due now'}: ${fmt.format(d.dueFromInstallments)} ${d.currency}'
+                    : null,
+                value:
+                    '${fmt.format(d.futureInstallmentsTotal)} ${d.currency}',
+              ),
+              Divider(height: 1, color: dividerColor),
+              infoRow(
+                key: const ValueKey('cc_default_payment_card'),
+                icon: isInvalidDefault
+                    ? Icons.warning_amber_rounded
+                    : (isIOS
+                        ? CupertinoIcons.building_2_fill
+                        : Icons.account_balance_wallet_outlined),
+                iconColor:
+                    isInvalidDefault ? const Color(0xFFF59E0B) : null,
+                title: isAr
+                    ? 'حساب السداد الافتراضي'
+                    : 'Default payment account',
+                subtitle: isValidDefault
+                    ? '${d.defaultPaymentAccountName ?? ''} (${d.defaultPaymentAccountCurrency ?? ''})'
+                    : isInvalidDefault
+                        ? (isAr
+                            ? 'الحساب المحفوظ اتُحذف أو لم يعد صالحًا — اختر حسابًا آخر'
+                            : 'Saved account deleted or invalid — choose another')
+                        : (isAr ? 'غير محدد' : 'Not set'),
+                value: isValidDefault
+                    ? (isAr ? 'تغيير' : 'Change')
+                    : (isAr ? 'اختيار' : 'Choose'),
+                valueKey: const ValueKey('cc_change_default_payment_btn'),
+                valueColor: mutedColor,
+                onTap: () => _showDefaultPaymentAccountDialog(isAr),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+
+        // Section 2: Installment Plans
+        Padding(
+          padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
+          child: Text(
+            '${isAr ? 'خطط الأقساط' : 'Installment plans'}${d.installmentPlans.isNotEmpty ? ' (${d.installmentPlans.length})' : ''}',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white : Colors.black,
+            ),
+          ),
+        ),
+        if (d.installmentPlans.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(20),
+              border: isIOS ? Border.all(color: cardBorderColor) : null,
+            ),
+            child: Text(
+              isAr ? 'لا توجد أقساط مسجلة.' : 'No installment plans.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.5, color: mutedColor),
+            ),
+          )
+        else
+          Container(
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(20),
+              border: isIOS ? Border.all(color: cardBorderColor) : null,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (var i = 0; i < d.installmentPlans.length; i++) ...[
+                  if (i > 0) Divider(height: 1, color: dividerColor),
+                  Builder(builder: (_) {
+                    final plan = d.installmentPlans[i];
+                    return Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        onTap: () => _showTrackInstallmentDialog(
+                          isAr,
+                          existing: plan,
+                        ),
+                        onLongPress: () async {
+                          HapticFeedback.mediumImpact();
+                          bool confirmed = false;
+                          if (isIOS) {
+                            await NeoAlertDialog.show(
+                              context: context,
+                              title: isAr ? 'حذف القسط' : 'Delete Installment',
+                              message: isAr
+                                  ? 'هل تريد حذف خطة قسط "${plan.title}"؟'
+                                  : 'Delete installment plan "${plan.title}"?',
+                              isDark: isDark,
+                              actions: [
+                                NeoDialogAction(
+                                  title: isAr ? 'حذف' : 'Delete',
+                                  role: NeoDialogActionRole.destructive,
+                                  onPressed: () => confirmed = true,
+                                ),
+                                NeoDialogAction(
+                                  title: isAr ? 'إلغاء' : 'Cancel',
+                                  role: NeoDialogActionRole.cancel,
+                                  onPressed: () {},
+                                ),
+                              ],
+                            );
+                          } else {
+                            final res = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: Text(
+                                    isAr ? 'حذف القسط' : 'Delete Installment'),
+                                content: Text(isAr
+                                    ? 'هل تريد حذف خطة قسط "${plan.title}"؟'
+                                    : 'Delete installment plan "${plan.title}"?'),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: Text(isAr ? 'إلغاء' : 'Cancel'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: Text(isAr ? 'حذف' : 'Delete'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            confirmed = res == true;
+                          }
+                          if (!confirmed || !context.mounted) return;
+                          try {
+                            await widget.repository.deleteInstallment(
+                              accountId: widget.cardAccount.id,
+                              planId: plan.id,
+                            );
+                            await _load();
+                            _notifyParent();
+                          } catch (e) {
+                            if (context.mounted) {
+                              MessageService.showError(
+                                context: context,
+                                message: e
+                                    .toString()
+                                    .replaceFirst('Exception: ', ''),
+                              );
+                            }
+                          }
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 13),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: fieldFill,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  '${plan.remainingCount}/${plan.installmentCount}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: isDark
+                                        ? Colors.white
+                                        : const Color(0xFF111111),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      plan.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: isDark
+                                            ? Colors.white
+                                            : Colors.black,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${isAr ? 'متبقي' : 'Left'} ${plan.remainingCount}/${plan.installmentCount} · ${fmt.format(plan.totalAmount)} ${d.currency}',
+                                      style: TextStyle(
+                                          fontSize: 11.5, color: mutedColor),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${fmt.format(plan.monthlyAmount)} ${d.currency}',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: isDark ? Colors.white : Colors.black,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures()
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                appForwardIconOf(context),
+                                size: 15,
+                                color: mutedColor,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              ],
+            ),
+          ),
+        const SizedBox(height: 16),
+
+        // Section 3: Manage Card
+        Padding(
+          padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
+          child: Text(
+            isAr ? 'إدارة البطاقة' : 'Manage',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: isDark ? Colors.white : Colors.black,
+            ),
+          ),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: cardColor,
+            borderRadius: BorderRadius.circular(20),
+            border: isIOS ? Border.all(color: cardBorderColor) : null,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              infoRow(
+                icon: isIOS
+                    ? CupertinoIcons.doc_append
+                    : Icons.receipt_long_outlined,
+                title: isAr ? 'إضافة مبلغ الفاتورة' : 'Add bill amount',
+                subtitle: isAr
+                    ? 'تسجيل أو تعديل مبلغ كشف الحساب الحالي'
+                    : 'Set current statement bill amount',
+                value: '',
+                onTap: () => _showAddBillDialog(isAr),
+              ),
+              Divider(height: 1, color: dividerColor),
+              infoRow(
+                icon: isIOS
+                    ? CupertinoIcons.slider_horizontal_3
+                    : Icons.tune_rounded,
+                title: isAr ? 'تحديث الرصيد المتاح' : 'Update available credit',
+                subtitle: isAr
+                    ? 'تعديل المتاح يدوياً ومطابقة البطاقة'
+                    : 'Adjust available credit manually',
+                value: '',
+                onTap: () => _showUpdateAvailableDialog(isAr),
+              ),
+              Divider(height: 1, color: dividerColor),
+              infoRow(
+                icon: isIOS
+                    ? CupertinoIcons.square_split_2x1
+                    : Icons.call_split_rounded,
+                title: isAr
+                    ? 'تقسيم الرصيد الحالي'
+                    : 'Split existing balance',
+                subtitle: isAr
+                    ? 'فصل الرصيد بين فاتورة وأقساط'
+                    : 'Split balance between bill & installments',
+                value: '',
+                onTap: () => CreditCardDetailsModal.showSplitExistingBalanceSheet(
+                  context,
+                  cardAccount: widget.cardAccount,
+                  repository: widget.repository,
+                  onCompleted: () {
+                    _load();
+                    _notifyParent();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

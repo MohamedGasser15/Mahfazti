@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter/material.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 
 class WalletHomeData extends Equatable {
@@ -48,18 +49,53 @@ class WalletBalance extends Equatable {
   final double totalBalance;
   final double totalDeposits;
   final double totalWithdrawals;
+  final String baseCurrency;
+  final String conversionStatus;
+  final List<String> unconvertedCurrencies;
+  final Map<String, double> balancesByCurrency;
 
   const WalletBalance({
     required this.totalBalance,
     required this.totalDeposits,
     required this.totalWithdrawals,
+    this.baseCurrency = 'EGP',
+    this.conversionStatus = 'complete',
+    this.unconvertedCurrencies = const [],
+    this.balancesByCurrency = const {},
   });
 
+  bool get isConversionComplete =>
+      conversionStatus.toLowerCase() == 'complete' &&
+      unconvertedCurrencies.isEmpty;
+
   factory WalletBalance.fromJson(Map<String, dynamic> json) {
+    final rawUnconverted = json['unconvertedCurrencies'];
+    final unconverted = rawUnconverted is List
+        ? rawUnconverted.map((e) => e.toString().toUpperCase()).toList()
+        : const <String>[];
+
+    final rawByCurrency = json['balancesByCurrency'];
+    final byCurrency = <String, double>{};
+    if (rawByCurrency is Map) {
+      for (final entry in rawByCurrency.entries) {
+        final val = entry.value;
+        if (val is num) {
+          byCurrency[entry.key.toString().toUpperCase()] = val.toDouble();
+        }
+      }
+    }
+
     return WalletBalance(
       totalBalance: (json['totalBalance'] as num).toDouble(),
       totalDeposits: (json['totalDeposits'] as num).toDouble(),
       totalWithdrawals: (json['totalWithdrawals'] as num).toDouble(),
+      baseCurrency:
+          (json['baseCurrency'] as String?)?.trim().toUpperCase() ?? 'EGP',
+      conversionStatus:
+          (json['conversionStatus'] as String?)?.trim().toLowerCase() ??
+          (unconverted.isEmpty ? 'complete' : 'partial'),
+      unconvertedCurrencies: unconverted,
+      balancesByCurrency: byCurrency,
     );
   }
 
@@ -67,6 +103,10 @@ class WalletBalance extends Equatable {
     'totalBalance': totalBalance,
     'totalDeposits': totalDeposits,
     'totalWithdrawals': totalWithdrawals,
+    'baseCurrency': baseCurrency,
+    'conversionStatus': conversionStatus,
+    'unconvertedCurrencies': unconvertedCurrencies,
+    'balancesByCurrency': balancesByCurrency,
   };
 
   String get currencySymbol {
@@ -100,6 +140,8 @@ class WalletTransaction extends Equatable {
   final String? toAccountName;
   final double transferFee;
   final String currency;
+  final double? exchangeRate;
+  final double? destinationAmount;
   final String? receiptImageUrl;
   final int? recurringBillId;
   final String? tags;
@@ -126,6 +168,8 @@ class WalletTransaction extends Equatable {
     this.toAccountName,
     this.transferFee = 0.0,
     this.currency = 'EGP',
+    this.exchangeRate,
+    this.destinationAmount,
     this.receiptImageUrl,
     this.recurringBillId,
     this.tags,
@@ -164,6 +208,8 @@ class WalletTransaction extends Equatable {
       toAccountName: json['toAccountName'],
       transferFee: (json['transferFee'] as num?)?.toDouble() ?? 0.0,
       currency: json['currency'] ?? 'EGP',
+      exchangeRate: (json['exchangeRate'] as num?)?.toDouble(),
+      destinationAmount: (json['destinationAmount'] as num?)?.toDouble(),
       receiptImageUrl: json['receiptImageUrl'],
       recurringBillId: json['recurringBillId'],
       tags: json['tags'],
@@ -193,6 +239,8 @@ class WalletTransaction extends Equatable {
     if (toAccountName != null) 'toAccountName': toAccountName,
     'transferFee': transferFee,
     'currency': currency,
+    if (exchangeRate != null) 'exchangeRate': exchangeRate,
+    if (destinationAmount != null) 'destinationAmount': destinationAmount,
     if (receiptImageUrl != null) 'receiptImageUrl': receiptImageUrl,
     if (recurringBillId != null) 'recurringBillId': recurringBillId,
     if (tags != null) 'tags': tags,
@@ -203,11 +251,37 @@ class WalletTransaction extends Equatable {
   bool get isWithdrawal =>
       type.toLowerCase() == 'withdrawal' || type.toLowerCase() == 'expense';
   bool get isTransfer => type.toLowerCase() == 'transfer';
+  bool get isCreditCardRepayment =>
+      isTransfer && (tags?.toLowerCase().contains('cc_repayment') ?? false);
+
+  /// Stored card-currency units per 1 source-currency unit (e.g. 50 EGP per 1 USD).
+  double get effectiveCardPerSourceRate {
+    if (exchangeRate != null && exchangeRate! > 0 && exchangeRate != 1.0) {
+      return 1.0 / exchangeRate!;
+    }
+    if (destinationAmount != null &&
+        destinationAmount! > 0 &&
+        amount > 0 &&
+        destinationAmount != amount) {
+      return destinationAmount! / amount;
+    }
+    return 1.0;
+  }
+
+  /// Recalculates card debt reduction from [newSourceAmount] using the stored
+  /// transaction rate (rounded to 2 decimal places).
+  double computeRepaymentCardAmount(double newSourceAmount) {
+    if (newSourceAmount <= 0) return 0.0;
+    final raw = (exchangeRate != null && exchangeRate! > 0 && exchangeRate != 1.0)
+        ? (newSourceAmount / exchangeRate!)
+        : (newSourceAmount * effectiveCardPerSourceRate);
+    return (raw * 100).round() / 100.0;
+  }
 
   String get formattedAmount {
     final code = SharedPrefs.currency ?? 'USD';
     final symbol = currencySymbols[code] ?? '\$';
-    return '${isDeposit ? '+' : '-'}$symbol${amount.toStringAsFixed(2)}';
+    return '${isDeposit ? '+' : '-'}$symbol${MoneyFormatter.format(amount)}';
   }
 
   IconData get icon {
@@ -259,6 +333,8 @@ class WalletTransaction extends Equatable {
     toAccountName,
     transferFee,
     currency,
+    exchangeRate,
+    destinationAmount,
     receiptImageUrl,
     recurringBillId,
     tags,

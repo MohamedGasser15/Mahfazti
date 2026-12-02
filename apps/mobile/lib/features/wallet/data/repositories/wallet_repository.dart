@@ -132,6 +132,8 @@ class WalletRepository {
     int? toAccountId,
     double? transferFee,
     String? currency,
+    double? exchangeRate,
+    double? destinationAmount,
     DateTime? transactionDate,
     String? receiptImageUrl,
     int? recurringBillId,
@@ -145,7 +147,7 @@ class WalletRepository {
         description: description,
         amount: amount,
         type: type,
-        categoryId: categoryId,
+        categoryId: categoryId ?? 0,
         transactionDate: transactionDate,
         isRecurring: isRecurring,
       );
@@ -174,6 +176,12 @@ class WalletRepository {
       }
       if (currency != null) {
         body['currency'] = currency;
+      }
+      if (exchangeRate != null) {
+        body['exchangeRate'] = exchangeRate;
+      }
+      if (destinationAmount != null) {
+        body['destinationAmount'] = destinationAmount;
       }
       if (receiptImageUrl != null) {
         body['receiptImageUrl'] = receiptImageUrl;
@@ -212,11 +220,13 @@ class WalletRepository {
     String? description,
     required double amount,
     required String type,
-    required int categoryId,
+    int? categoryId,
     int? accountId,
     int? toAccountId,
     double? transferFee,
     String? currency,
+    double? exchangeRate,
+    double? destinationAmount,
     DateTime? transactionDate,
     String? receiptImageUrl,
     int? recurringBillId,
@@ -232,7 +242,7 @@ class WalletRepository {
         description: description,
         amount: amount,
         type: type,
-        categoryId: categoryId,
+        categoryId: categoryId ?? 0,
         transactionDate: transactionDate,
       );
     }
@@ -242,7 +252,7 @@ class WalletRepository {
         'title': title,
         'amount': amount,
         'type': type,
-        'categoryId': categoryId,
+        if (categoryId != null) 'categoryId': categoryId,
         'isRecurring': isRecurring,
       };
 
@@ -260,6 +270,12 @@ class WalletRepository {
       }
       if (currency != null) {
         body['currency'] = currency;
+      }
+      if (exchangeRate != null) {
+        body['exchangeRate'] = exchangeRate;
+      }
+      if (destinationAmount != null) {
+        body['destinationAmount'] = destinationAmount;
       }
       if (receiptImageUrl != null) {
         body['receiptImageUrl'] = receiptImageUrl;

@@ -10,6 +10,7 @@ import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/api_error_handler.dart';
 import 'package:my_wallet/features/wallet/data/models/asset_models.dart';
 import 'package:my_wallet/features/wallet/data/models/metal_models.dart';
+import 'package:my_wallet/features/wallet/data/repositories/certificate_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 
 class TotalWealthSummaryModel {
@@ -240,7 +241,7 @@ class AccountRepository {
           if (finAcc.isArchived) {
             throw Exception('Selected financial account is archived or inactive.');
           }
-          if (!finAcc.isFinancialAccount) {
+          if (!finAcc.isLiquidPaymentAccount) {
             throw Exception(
               'Initial funding account must be a liquid financial account.',
             );
@@ -329,6 +330,46 @@ class AccountRepository {
     }
 
     try {
+      if (account.type == 'certificate' &&
+          account.certificateDepositAccountId != null) {
+        final createdCert = await CertificateRepository().createCertificate(
+          name: account.name,
+          institutionId: account.provider,
+          currency: account.currency,
+          principalAmount: account.balance,
+          annualYieldRate: account.annualYieldRate ?? 0.0,
+          startDate: account.purchaseDate ?? DateTime.now(),
+          payoutFrequency: account.certificatePayoutFrequency ?? 'monthly',
+          depositAccountId: account.certificateDepositAccountId!,
+          autoAddIncome: account.certificateAutoAddIncome,
+          fundingSource: account.initialFinancialAccountId != null
+              ? 'from_account'
+              : 'already_in_bank',
+          sourceAccountId: int.tryParse(account.initialFinancialAccountId ?? ''),
+          exchangeRate: account.initialExchangeRate,
+          note: account.note,
+        );
+        final certItem = AccountItem(
+          id: createdCert.accountId.toString(),
+          name: createdCert.name,
+          type: 'certificate',
+          balance: createdCert.principalAmount,
+          icon: account.icon,
+          currency: createdCert.currency,
+          provider: createdCert.institutionId,
+          annualYieldRate: createdCert.annualYieldRate,
+          purchaseDate: createdCert.startedDate,
+          certificatePayoutFrequency: createdCert.payoutFrequency,
+          certificateDepositAccountId: createdCert.depositAccountId,
+          certificateAutoAddIncome: createdCert.autoAddIncome,
+          certificateSubscriptionActive: createdCert.subscriptionActive,
+          certificateNextPayoutDate: createdCert.nextExpectedDate,
+          note: createdCert.note,
+        );
+        WalletDataSyncService.notifyDataChanged();
+        return certItem;
+      }
+
       final normType = account.type.toLowerCase().replaceAll(RegExp(r'[-_ ]'), '');
       final isEWallet = normType == 'ewallet' || normType == 'wallet';
       final body = <String, dynamic>{
@@ -351,6 +392,7 @@ class AccountRepository {
         'billingDay': account.billingDay,
         'dueDay': account.dueDay,
         'minPaymentPercentage': account.minPaymentPercentage,
+        'defaultPaymentAccountId': account.defaultPaymentAccountId,
         'autoAddInstapayFee': account.autoAddInstapayFee,
         'metalKarat': account.metalKarat,
         'metalWeightGrams': account.metalWeightGrams,
@@ -433,6 +475,46 @@ class AccountRepository {
     }
 
     try {
+      if (account.type == 'certificate' &&
+          account.certificateDepositAccountId != null) {
+        final createdCert = await CertificateRepository().createCertificate(
+          name: account.name,
+          institutionId: account.provider,
+          currency: account.currency,
+          principalAmount: account.balance,
+          annualYieldRate: account.annualYieldRate ?? 0.0,
+          startDate: account.purchaseDate ?? DateTime.now(),
+          payoutFrequency: account.certificatePayoutFrequency ?? 'monthly',
+          depositAccountId: account.certificateDepositAccountId!,
+          autoAddIncome: account.certificateAutoAddIncome,
+          fundingSource: account.initialFinancialAccountId != null
+              ? 'from_account'
+              : 'already_in_bank',
+          sourceAccountId: int.tryParse(account.initialFinancialAccountId ?? ''),
+          exchangeRate: account.initialExchangeRate,
+          note: account.note,
+        );
+        final certItem = AccountItem(
+          id: createdCert.accountId.toString(),
+          name: createdCert.name,
+          type: 'certificate',
+          balance: createdCert.principalAmount,
+          icon: account.icon,
+          currency: createdCert.currency,
+          provider: createdCert.institutionId,
+          annualYieldRate: createdCert.annualYieldRate,
+          purchaseDate: createdCert.startedDate,
+          certificatePayoutFrequency: createdCert.payoutFrequency,
+          certificateDepositAccountId: createdCert.depositAccountId,
+          certificateAutoAddIncome: createdCert.autoAddIncome,
+          certificateSubscriptionActive: createdCert.subscriptionActive,
+          certificateNextPayoutDate: createdCert.nextExpectedDate,
+          note: createdCert.note,
+        );
+        WalletDataSyncService.notifyDataChanged();
+        return certItem;
+      }
+
       final normType = account.type.toLowerCase().replaceAll(RegExp(r'[-_ ]'), '');
       final isEWallet = normType == 'ewallet' || normType == 'wallet';
       final body = <String, dynamic>{
@@ -455,6 +537,7 @@ class AccountRepository {
         'billingDay': account.billingDay,
         'dueDay': account.dueDay,
         'minPaymentPercentage': account.minPaymentPercentage,
+        'defaultPaymentAccountId': account.defaultPaymentAccountId,
         'autoAddInstapayFee': account.autoAddInstapayFee,
         'metalKarat': account.metalKarat,
         'metalWeightGrams': account.metalWeightGrams,
@@ -1322,7 +1405,7 @@ class AccountRepository {
       if (finAcc.isArchived) {
         throw Exception('Selected financial account is archived or inactive.');
       }
-      if (!finAcc.isFinancialAccount) {
+      if (!finAcc.isLiquidPaymentAccount) {
         throw Exception('Selected account must be a liquid financial account (cash, bank, or e-wallet), not an asset, investment, or precious metal account.');
       }
 
@@ -1743,11 +1826,11 @@ class AccountRepository {
         if (accounts[targetIndex].isArchived) {
           throw Exception('Target financial account is archived or inactive.');
         }
-        if (!accounts[targetIndex].isFinancialAccount) {
+        if (!accounts[targetIndex].isLiquidPaymentAccount) {
           throw Exception('Target account must be a liquid financial account (cash, bank, or e-wallet).');
         }
       } else {
-        targetIndex = accounts.indexWhere((a) => a.isMain && a.isFinancialAccount && !a.isArchived);
+        targetIndex = accounts.indexWhere((a) => a.isMain && a.isLiquidPaymentAccount);
         if (targetIndex < 0) {
           throw Exception('No eligible default financial wallet found to receive the asset value.');
         }
