@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_search_field.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
@@ -2377,7 +2378,10 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
                     16,
                     2,
                     16,
-                    safeAreaBottom > 0 ? safeAreaBottom + 40 : 50,
+                    (safeAreaBottom > 0 ? safeAreaBottom + 40 : 50) +
+                        (Theme.of(context).platform == TargetPlatform.iOS
+                            ? MediaQuery.viewInsetsOf(context).bottom
+                            : 0),
                   ),
                   itemCount: sectionItems.length,
                   itemBuilder: (context, index) {
@@ -2427,6 +2431,8 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
 
     return Scaffold(
       backgroundColor: bgColor,
+      resizeToAvoidBottomInset:
+          Theme.of(context).platform != TargetPlatform.iOS,
       appBar: AppBar(
         clipBehavior: Clip.none,
         backgroundColor: Colors.transparent,
@@ -2622,71 +2628,11 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
   ) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Container(
-        height: 42,
-        decoration: BoxDecoration(
-          color: isDarkMode
-              ? Colors.white.withValues(alpha: 0.07)
-              : Colors.black.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(13),
-          border: Border.all(
-            color: isDarkMode
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.black.withValues(alpha: 0.05),
-            width: 1,
-          ),
-        ),
-        child: TextField(
-          controller: _searchController,
-          focusNode: _searchFocusNode,
-          keyboardAppearance: isDarkMode ? Brightness.dark : Brightness.light,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: isDarkMode ? Colors.white : Colors.black,
-          ),
-          cursorColor: isDarkMode ? Colors.white : Colors.black,
-          decoration: InputDecoration(
-            isDense: true,
-            contentPadding: const EdgeInsets.symmetric(vertical: 10),
-            border: InputBorder.none,
-            prefixIcon: Icon(
-              Icons.search_rounded,
-              size: 20,
-              color: secondaryTextColor,
-            ),
-            prefixIconConstraints: const BoxConstraints(
-              minWidth: 40,
-              minHeight: 40,
-            ),
-            suffixIcon: _searchController.text.isNotEmpty
-                ? GestureDetector(
-                    onTap: () {
-                      _searchController.clear();
-                      setState(() => _searchQuery = '');
-                    },
-                    child: Icon(
-                      Icons.close_rounded,
-                      size: 17,
-                      color: secondaryTextColor,
-                    ),
-                  )
-                : null,
-            suffixIconConstraints: const BoxConstraints(
-              minWidth: 36,
-              minHeight: 40,
-            ),
-            hintText: context.l10n.searchByBankOrAppName,
-            hintStyle: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w400,
-              color: secondaryTextColor,
-            ),
-          ),
-          onChanged: (val) {
-            setState(() => _searchQuery = val.trim());
-          },
-        ),
+      child: AppAdaptiveSearchField(
+        controller: _searchController,
+        focusNode: _searchFocusNode,
+        placeholder: context.l10n.searchByBankOrAppName,
+        onChanged: (value) => setState(() => _searchQuery = value.trim()),
       ),
     );
   }

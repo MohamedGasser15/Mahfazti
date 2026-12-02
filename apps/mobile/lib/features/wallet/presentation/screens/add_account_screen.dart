@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_text_field.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -9,6 +10,7 @@ import 'package:neo_cupertino/neo_cupertino.dart';
 
 import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/services/message_service.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/core/widgets/app_icon_picker_modal.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
@@ -17,6 +19,8 @@ import 'package:my_wallet/features/wallet/data/repositories/account_repository.d
 import 'package:my_wallet/features/wallet/data/repositories/bank_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/bank_picker_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/currency_picker_screen.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/add_stocks_crypto_flow_sheet.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/credit_card_details_modal.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 
 /// Navigation steps for the Add Account wizard
@@ -25,7 +29,6 @@ enum AddAccountStep {
   selectPropertyCategory, // If Investment/Property: pick MMF, Apartment, Car, etc.
   fundAnnualYield, // For MMF: what does it pay a year
   assetValueChange, // For Apartment/Car/Business/Other: does value change on its own
-  selectStocksCryptoPlatform, // For Stocks & Crypto: pick EGX, US, Crypto, Other
   selectEWallet, // If E-Wallet: pick Vodafone, Orange, Etisalat, WE, Other
   selectNotifyMethod, // If Debit/Credit: SMS vs Notification
   enterSmsCardNumbers, // If SMS: enter card digits + examples + skip
@@ -568,7 +571,25 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
   bool _isLoadingMetalQuotes = false;
   bool _metalPurchasePriceWasEdited = false;
   String? _initialFinancialAccountId;
+  String? _defaultPaymentAccountId;
   List<AccountItem> _availableFinancialAccounts = [];
+
+  // Bank Certificate / Deposit state
+  final TextEditingController _certPrincipalController = TextEditingController();
+  final FocusNode _certPrincipalFocusNode = FocusNode();
+  final TextEditingController _certRateController = TextEditingController();
+  final FocusNode _certRateFocusNode = FocusNode();
+  final TextEditingController _certExchangeRateController =
+      TextEditingController(text: '1.0');
+  DateTime _certStartDate = DateTime.now();
+  String _certFrequency = 'monthly';
+  String? _certDepositAccountId;
+  bool _certAutoAddIncome = true;
+  String _certFundingSource = 'already_in_bank';
+  String? _certSourceAccountId;
+  bool _certFxLoading = false;
+  bool _certFxFailed = false;
+  String? _certValidationError;
 
   // Property & Investment wizard state
   PropertyCategory? _selectedPropertyCategory;
@@ -739,6 +760,14 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         _availableFinancialAccounts = accounts
             .where((a) => a.isFinancialAccount)
             .toList();
+        final liquid = _availableFinancialAccounts
+            .where((a) => a.isLiquidPaymentAccount)
+            .toList();
+        if (_certSourceAccountId == null && liquid.isNotEmpty) {
+          final mainAcc = liquid.where((a) => a.isMain).toList();
+          _certSourceAccountId =
+              (mainAcc.isNotEmpty ? mainAcc.first : liquid.first).id;
+        }
       });
     } catch (_) {}
   }
@@ -805,6 +834,11 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     _noteController.dispose();
     _investedAmountController.dispose();
     _assetPurchasePriceController.dispose();
+    _certPrincipalController.dispose();
+    _certPrincipalFocusNode.dispose();
+    _certRateController.dispose();
+    _certRateFocusNode.dispose();
+    _certExchangeRateController.dispose();
 
     _nameFocusNode.dispose();
     _balanceFocusNode.dispose();
@@ -856,7 +890,34 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     }
   }
 
-  void _onTypeSelected(AccountTypeDefinition typeDef) {
+  Future<void> _openStocksCryptoFlow() async {
+    final createdId = await Navigator.of(context).push<int>(
+      Platform.isIOS
+          ? CupertinoPageRoute(
+              builder: (_) => AddStocksCryptoFlowSheet(
+                userCurrency: widget.currencyCode,
+              ),
+            )
+          : MaterialPageRoute(
+              builder: (_) => AddStocksCryptoFlowSheet(
+                userCurrency: widget.currencyCode,
+              ),
+            ),
+    );
+    if (createdId != null && mounted) {
+      AccountItem? createdAccount;
+      try {
+        final accounts = await AccountRepository().getAccounts();
+        createdAccount = accounts
+            .where((a) => a.id == createdId.toString())
+            .firstOrNull;
+      } catch (_) {}
+      if (!mounted) return;
+      Navigator.of(context).pop(createdAccount);
+    }
+  }
+
+  void _onTypeSelected(AccountTypeDefinition typeDef) async {
     HapticFeedback.selectionClick();
     setState(() {
       _selectedTypeId = typeDef.id;
@@ -871,6 +932,15 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       _creditLimitController.clear();
       _availableBalanceController.clear();
       _minPaymentController.clear();
+      _defaultPaymentAccountId = null;
+      _certPrincipalController.clear();
+      _certRateController.clear();
+      _certExchangeRateController.text = '1.0';
+      _certStartDate = DateTime.now();
+      _certFrequency = 'monthly';
+      _certAutoAddIncome = true;
+      _certFundingSource = 'already_in_bank';
+      _certValidationError = null;
       _extraFieldController.clear();
       _metalWeightController.clear();
       _metalPurchasePriceController.clear();
@@ -914,12 +984,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
 
     switch (cat) {
       case PropertyCategory.stocksCrypto:
-        setState(() {
-          _selectedIcon = CupertinoIcons.graph_circle_fill;
-          _autoGuessReason = context.l10n.stocksCrypto;
-          _nameController.text = context.l10n.investmentPortfolio;
-        });
-        _pushStep(AddAccountStep.selectStocksCryptoPlatform);
+        _openStocksCryptoFlow();
         break;
       case PropertyCategory.moneyMarketFund:
         setState(() {
@@ -1069,8 +1134,6 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         return context.l10n.annualYield;
       case AddAccountStep.assetValueChange:
         return context.l10n.assetValueChange;
-      case AddAccountStep.selectStocksCryptoPlatform:
-        return context.l10n.investmentMarket;
       case AddAccountStep.selectEWallet:
         return context.l10n.selectEWallet;
       case AddAccountStep.selectNotifyMethod:
@@ -1092,8 +1155,6 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         return context.l10n.estimatedAnnualYieldGuidelineOnly;
       case AddAccountStep.assetValueChange:
         return context.l10n.automaticEstimateOrManualUpdate;
-      case AddAccountStep.selectStocksCryptoPlatform:
-        return context.l10n.chooseMarketOrPlatformManagingYour;
       case AddAccountStep.selectEWallet:
         return context.l10n.selectYourMobileWalletToConfigure;
       case AddAccountStep.selectNotifyMethod:
@@ -1116,6 +1177,135 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       );
       _nameFocusNode.requestFocus();
       return;
+    }
+
+    if (_selectedTypeId == 'certificate') {
+      final isAr = Localizations.localeOf(context).languageCode == 'ar';
+      final principal = double.tryParse(
+        _certPrincipalController.text.trim().replaceAll(',', ''),
+      );
+      final rate = double.tryParse(
+        _certRateController.text.trim().replaceAll(',', ''),
+      );
+      if (principal == null || principal <= 0) {
+        setState(() {
+          _certValidationError = isAr
+              ? 'أدخل أصل الشهادة بمبلغ أكبر من صفر.'
+              : 'Enter a certificate principal greater than zero.';
+        });
+        return;
+      }
+      if (rate == null || rate <= 0 || rate > 100) {
+        setState(() {
+          _certValidationError = isAr
+              ? 'أدخل نسبة عائد سنوية صالحة (من 0 إلى 100%).'
+              : 'Enter a valid annual yield rate between 0 and 100%.';
+        });
+        return;
+      }
+      if (_certDepositAccountId == null ||
+          int.tryParse(_certDepositAccountId!) == null) {
+        setState(() {
+          _certValidationError = isAr
+              ? 'اختر حساباً مالياً سائلاً لاستلام العائد.'
+              : 'Select a liquid financial account to receive payouts.';
+        });
+        return;
+      }
+      double? certFx;
+      if (_certFundingSource == 'from_account') {
+        if (_certSourceAccountId == null ||
+            int.tryParse(_certSourceAccountId!) == null) {
+          setState(() {
+            _certValidationError = isAr
+                ? 'اختر الحساب الذي سيتم خصم أصل الشهادة منه.'
+                : 'Select the source account to fund this certificate.';
+          });
+          return;
+        }
+        final srcAcc = _availableFinancialAccounts.firstWhere(
+          (a) => a.id == _certSourceAccountId,
+          orElse: () => AccountItem(
+            id: '',
+            name: '',
+            type: 'cash',
+            balance: 0,
+            icon: Icons.payments_outlined,
+          ),
+        );
+        if (srcAcc.currency.toUpperCase() != _selectedCurrency.toUpperCase()) {
+          certFx = double.tryParse(_certExchangeRateController.text.trim());
+          if (certFx == null || certFx <= 0) {
+            setState(() {
+              _certValidationError = isAr
+                  ? 'تعذر تحديد سعر الصرف بين العملتين. أدخل سعر صرف صالحاً.'
+                  : 'Exchange rate is unavailable. Enter a valid exchange rate.';
+            });
+            return;
+          }
+        }
+      }
+      setState(() => _certValidationError = null);
+    }
+
+    if (_selectedTypeId == 'credit_card') {
+      final rawLimit = _creditLimitController.text.trim().replaceAll(',', '');
+      final rawAvail = _availableBalanceController.text.trim().replaceAll(',', '');
+      final parsedLimit = rawLimit.isEmpty ? null : double.tryParse(rawLimit);
+      final parsedAvail = rawAvail.isEmpty ? null : double.tryParse(rawAvail);
+      final isAr = Localizations.localeOf(context).languageCode == 'ar';
+
+      if ((rawLimit.isNotEmpty && parsedLimit == null) ||
+          (parsedLimit != null && parsedLimit < 0)) {
+        HapticFeedback.heavyImpact();
+        MessageService.showError(
+          context: context,
+          message: isAr
+              ? 'الحد الائتماني لا يمكن أن يكون سالباً.'
+              : 'Credit limit cannot be negative.',
+        );
+        _creditLimitFocusNode.requestFocus();
+        return;
+      }
+
+      if ((rawAvail.isNotEmpty && parsedAvail == null) ||
+          (parsedAvail != null && parsedAvail < 0)) {
+        HapticFeedback.heavyImpact();
+        MessageService.showError(
+          context: context,
+          message: isAr
+              ? 'الرصيد المتاح لا يمكن أن يكون سالباً.'
+              : 'Available credit cannot be negative.',
+        );
+        _availableBalanceFocusNode.requestFocus();
+        return;
+      }
+
+      if (parsedLimit == null && parsedAvail != null && parsedAvail > 0) {
+        HapticFeedback.heavyImpact();
+        MessageService.showError(
+          context: context,
+          message: isAr
+              ? 'أدخل الحد الائتماني أولاً.'
+              : 'Please enter the credit limit first.',
+        );
+        _creditLimitFocusNode.requestFocus();
+        return;
+      }
+
+      if (parsedLimit != null &&
+          parsedAvail != null &&
+          parsedAvail > parsedLimit) {
+        HapticFeedback.heavyImpact();
+        MessageService.showError(
+          context: context,
+          message: isAr
+              ? 'الرصيد المتاح لا يمكن أن يكون أكبر من الحد الائتماني.'
+              : 'Available credit cannot exceed the credit limit.',
+        );
+        _availableBalanceFocusNode.requestFocus();
+        return;
+      }
     }
 
     setState(() => _isSubmitting = true);
@@ -1175,9 +1365,23 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       metalEstimatedValue = 0.0;
     }
 
+    final isCertificate = _selectedTypeId == 'certificate';
+    final certPrincipal = isCertificate
+        ? (double.tryParse(
+                _certPrincipalController.text.trim().replaceAll(',', ''),
+              ) ??
+              0.0)
+        : 0.0;
+    final certRate = isCertificate
+        ? double.tryParse(_certRateController.text.trim().replaceAll(',', ''))
+        : null;
     final finalBalance = _selectedTypeId == 'credit_card'
-        ? (availableBalance ?? initialBalance)
-        : (isMetal ? metalEstimatedValue : initialBalance);
+        ? (creditLimit != null && availableBalance != null
+              ? (creditLimit - availableBalance)
+              : initialBalance)
+        : (isCertificate
+              ? certPrincipal
+              : (isMetal ? metalEstimatedValue : initialBalance));
 
     final propertyCatStr =
         _selectedPropertyCategory == PropertyCategory.stocksCrypto
@@ -1295,6 +1499,9 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       billingDay: _selectedTypeId == 'credit_card' ? billingDay : null,
       dueDay: _selectedTypeId == 'credit_card' ? dueDay : null,
       minPaymentPercentage: minPayment,
+      defaultPaymentAccountId: _selectedTypeId == 'credit_card'
+          ? int.tryParse(_defaultPaymentAccountId ?? '')
+          : null,
       availableBalance: availableBalance,
       excludeFromTotal: _excludeFromTotal,
       receiveAtmWithdrawals:
@@ -1306,10 +1513,19 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       metalPurchaseDate: isMetal ? _metalPurchaseDate : null,
       metalCurrentPricePerGram: isMetal ? metalTodayPrice : null,
       autoUpdateMetalPrice: isMetal ? _autoUpdateMetalPrice : true,
-      initialFinancialAccountId:
-          (isMetal || propertyCatStr != null) ? _initialFinancialAccountId : null,
+      initialFinancialAccountId: isCertificate
+          ? (_certFundingSource == 'from_account' ? _certSourceAccountId : null)
+          : ((isMetal || propertyCatStr != null)
+                ? _initialFinancialAccountId
+                : null),
       propertyCategory: propertyCatStr,
-      annualYieldRate: fundYield,
+      annualYieldRate: isCertificate ? certRate : fundYield,
+      certificatePayoutFrequency: isCertificate ? _certFrequency : null,
+      certificateDepositAccountId: isCertificate
+          ? int.tryParse(_certDepositAccountId ?? '')
+          : null,
+      certificateAutoAddIncome: isCertificate ? _certAutoAddIncome : false,
+      certificateSubscriptionActive: isCertificate,
       autoEstimateValue: _autoEstimateValue,
       estimateRateYearly: estimateRate,
       estimateDirection: _estimateDirection,
@@ -1328,12 +1544,18 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           : null,
       purchasePrice: hasExplicitAssetPurchase ? effectiveAssetPurchasePrice : null,
       hasExplicitPurchasePrice: hasExplicitAssetPurchase,
-      purchaseDate: propertyCatStr != null ? (_metalPurchaseDate ?? DateTime.now()) : null,
-      initialExchangeRate: (!isMetal &&
-              propertyCatStr != null &&
-              _initialFinancialAccountId != null)
-          ? _assetFxRate
-          : null,
+      purchaseDate: isCertificate
+          ? _certStartDate
+          : (propertyCatStr != null
+                ? (_metalPurchaseDate ?? DateTime.now())
+                : null),
+      initialExchangeRate: isCertificate && _certFundingSource == 'from_account'
+          ? double.tryParse(_certExchangeRateController.text.trim())
+          : ((!isMetal &&
+                    propertyCatStr != null &&
+                    _initialFinancialAccountId != null)
+                ? _assetFxRate
+                : null),
     );
 
     Navigator.of(context).pop(newAccount);
@@ -1462,8 +1684,6 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         return _buildFundAnnualYieldView(isDarkMode, isAr, isIOS);
       case AddAccountStep.assetValueChange:
         return _buildAssetValueChangeView(isDarkMode, isAr, isIOS);
-      case AddAccountStep.selectStocksCryptoPlatform:
-        return _buildStocksCryptoPlatformView(isDarkMode, isAr);
       case AddAccountStep.selectEWallet:
         return _buildEWalletSelectionView(isDarkMode, isAr);
       case AddAccountStep.selectNotifyMethod:
@@ -1656,17 +1876,24 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
   Widget _buildPropertyCategorySelectionView(bool isDarkMode, bool isAr) {
     final categories = [
       {
+        'cat': PropertyCategory.stocksCrypto,
+        'title': context.l10n.stocksAndCrypto,
+        'subtitle': context.l10n.stockMarketPortfoliosAndDigitalAssets,
+        'icon': CupertinoIcons.chart_bar,
+        'badge': null,
+      },
+      {
         'cat': PropertyCategory.moneyMarketFund,
         'title': context.l10n.moneyMarketFund3,
         'subtitle': context.l10n.moneyMarketFundWithEstimatedAnnual,
-        'icon': CupertinoIcons.chart_pie_fill,
+        'icon': CupertinoIcons.chart_pie,
         'badge': null,
       },
       {
         'cat': PropertyCategory.apartment,
         'title': context.l10n.apartmentOrLand,
         'subtitle': context.l10n.residentialCommercialApartmentOrLand,
-        'icon': CupertinoIcons.building_2_fill,
+        'icon': CupertinoIcons.house,
         'badge': null,
       },
       {
@@ -1680,21 +1907,14 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         'cat': PropertyCategory.business,
         'title': context.l10n.business3,
         'subtitle': context.l10n.aStartupCompanyRetailShopOr,
-        'icon': CupertinoIcons.briefcase_fill,
-        'badge': null,
-      },
-      {
-        'cat': PropertyCategory.stocksCrypto,
-        'title': context.l10n.stocksAndCrypto,
-        'subtitle': context.l10n.stockMarketPortfoliosAndDigitalAssets,
-        'icon': CupertinoIcons.graph_circle_fill,
+        'icon': CupertinoIcons.briefcase,
         'badge': null,
       },
       {
         'cat': PropertyCategory.somethingElse,
         'title': context.l10n.somethingElseYouOwn,
         'subtitle': context.l10n.valuablesCollectiblesArtOrOtherAssets,
-        'icon': CupertinoIcons.cube_box_fill,
+        'icon': CupertinoIcons.cube_box,
         'badge': null,
       },
     ];
@@ -1751,22 +1971,18 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                             ? const Color(0xFF27272A)
                             : const Color(0xFFF4F4F5),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isDarkMode
-                              ? const Color(0xFF3F3F46).withValues(alpha: 0.5)
-                              : const Color(0xFFE4E4E7),
-                          width: 1,
-                        ),
                       ),
                       child: Center(
                         child: Icon(
                           icon,
-                          size: 20,
+                          size: 23,
                           color: isSoon
                               ? (isDarkMode
                                     ? const Color(0xFF71717A)
                                     : const Color(0xFFA1A1AA))
-                              : (isDarkMode ? Colors.white : Colors.black),
+                              : (isDarkMode
+                                    ? const Color(0xFFE4E4E7)
+                                    : const Color(0xFF27272A)),
                         ),
                       ),
                     ),
@@ -1823,179 +2039,6 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                                 ),
                               ],
                             ],
-                          ),
-                          const SizedBox(height: 2.5),
-                          Text(
-                            subtitle,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w400,
-                              color: isDarkMode
-                                  ? const Color(0xFFA1A1AA)
-                                  : const Color(0xFF71717A),
-                              height: 1.25,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Icon(
-                      appForwardIconOf(context),
-                      size: 15,
-                      color: isDarkMode
-                          ? const Color(0xFF71717A)
-                          : const Color(0xFFD4D4D8),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      }).toList(),
-    );
-  }
-
-  // ==========================================
-  // STOCKS & CRYPTO: MARKET / PLATFORM SELECTION
-  // ==========================================
-  Widget _buildStocksCryptoPlatformView(bool isDarkMode, bool isAr) {
-    final platforms = [
-      {
-        'id': 'egx',
-        'title': context.l10n.egyptianStocksEgx,
-        'subtitle': context.l10n.thndrEfgHermesMubasherOstoul,
-        'defaultNameAr': 'محفظة ثندر',
-        'defaultNameEn': 'Thndr Portfolio',
-        'currency': 'EGP',
-        'icon': CupertinoIcons.chart_bar_alt_fill,
-      },
-      {
-        'id': 'us_stocks',
-        'title': context.l10n.usGlobalStocks,
-        'subtitle': context.l10n.interactiveBrokersBarakaTrading212,
-        'defaultNameAr': 'محفظة الأسهم الأمريكية',
-        'defaultNameEn': 'US Stocks Portfolio',
-        'currency': 'USD',
-        'icon': CupertinoIcons.globe,
-      },
-      {
-        'id': 'crypto',
-        'title': context.l10n.cryptocurrency,
-        'subtitle': context.l10n.binanceBybitColdWalletMetamask,
-        'defaultNameAr': 'محفظة بينانس',
-        'defaultNameEn': 'Binance Portfolio',
-        'currency': 'USD',
-        'icon': CupertinoIcons.bitcoin,
-      },
-      {
-        'id': 'other',
-        'title': context.l10n.otherPortfolio,
-        'subtitle': context.l10n.managedFundsDiverseInvestmentPortfolio,
-        'defaultNameAr': 'محفظة استثمارية',
-        'defaultNameEn': 'Investment Portfolio',
-        'currency': 'EGP',
-        'icon': CupertinoIcons.briefcase_fill,
-      },
-    ];
-
-    final cardBgColor = isDarkMode ? const Color(0xFF141418) : Colors.white;
-    final borderColor = isDarkMode
-        ? Colors.white.withValues(alpha: 0.07)
-        : const Color(0xFFF1F1F4);
-
-    return ListView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
-      children: platforms.map((p) {
-        final id = p['id'] as String;
-        final title = p['title'] as String;
-        final subtitle = p['subtitle'] as String;
-        final defaultNameAr = p['defaultNameAr'] as String;
-        final defaultNameEn = p['defaultNameEn'] as String;
-        final currency = p['currency'] as String;
-        final icon = p['icon'] as IconData;
-
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 9),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() {
-                  _selectedStocksPlatform = id;
-                  _selectedIcon = icon;
-                  _hasUserManuallySelectedIcon = false;
-                  _selectedCurrency = currency;
-                  _nameController.text = isAr ? defaultNameAr : defaultNameEn;
-                });
-                _pushStep(AddAccountStep.details);
-              },
-              borderRadius: BorderRadius.circular(16),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 13,
-                ),
-                decoration: BoxDecoration(
-                  color: cardBgColor,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: borderColor, width: 1),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: isDarkMode ? 0.16 : 0.03,
-                      ),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: isDarkMode
-                            ? const Color(0xFF27272A)
-                            : const Color(0xFFF4F4F5),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isDarkMode
-                              ? const Color(0xFF3F3F46).withValues(alpha: 0.5)
-                              : const Color(0xFFE4E4E7),
-                          width: 1,
-                        ),
-                      ),
-                      child: Center(
-                        child: Icon(
-                          icon,
-                          size: 20,
-                          color: isDarkMode ? Colors.white : Colors.black,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            title,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: isDarkMode
-                                  ? Colors.white
-                                  : const Color(0xFF09090B),
-                              letterSpacing: -0.2,
-                            ),
                           ),
                           const SizedBox(height: 2.5),
                           Text(
@@ -2143,7 +2186,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     alignment: Alignment.center,
-                    child: TextField(
+                    child: AppAdaptiveTextField(
                       controller: _fundYieldController,
                       focusNode: _fundYieldFocusNode,
                       autofocus: true,
@@ -2476,7 +2519,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                             borderRadius: BorderRadius.circular(10),
                           ),
                           alignment: Alignment.center,
-                          child: TextField(
+                          child: AppAdaptiveTextField(
                             controller: _estimateRateController,
                             focusNode: _estimateRateFocusNode,
                             keyboardType: const TextInputType.numberWithOptions(
@@ -2997,7 +3040,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         : const Color(0xFFDC2626);
     final statusColor = isPositive ? gainColor : lossColor;
 
-    final formattedDiff = NumberFormat('#,##0.00').format(diff.abs());
+    final formattedDiff = MoneyFormatter.format(diff.abs());
     final sign = isPositive ? '+' : '-';
     final pctStr = '$sign${pct.abs().toStringAsFixed(1)}%';
 
@@ -3968,6 +4011,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
+                inputFormatters: const [MoneyInputFormatter()],
                 textInputAction: TextInputAction.next,
                 suffix: _buildSuffixPill(_selectedCurrency, isDarkMode),
                 onChanged: (_) => setState(() {}),
@@ -4127,6 +4171,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
+                inputFormatters: const [MoneyInputFormatter()],
                 textInputAction: TextInputAction.next,
                 suffix: _buildSuffixPill('%', isDarkMode),
                 onChanged: (_) => setState(() {}),
@@ -4158,6 +4203,9 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
+                inputFormatters: const [
+                  MoneyInputFormatter(allowNegative: true),
+                ],
                 style: TextStyle(
                   fontSize: 19,
                   fontWeight: FontWeight.w900,
@@ -4170,6 +4218,13 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 context.l10n.actualRemainingBalanceAvailableToSpend,
                 isDarkMode,
               ),
+              const SizedBox(height: 18),
+              _buildCreditCardDefaultPaymentAccountSection(
+                isDarkMode,
+                isAr,
+              ),
+            ] else if (type.id == 'certificate') ...[
+              _buildCertificateSection(isDarkMode, isAr, isIOS),
             ] else if (type.id == 'gold' || type.id == 'silver') ...[
               // ==========================================
               // PRECIOUS METALS (GOLD & SILVER)
@@ -4211,6 +4266,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
+                inputFormatters: const [MoneyInputFormatter()],
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w900,
@@ -4261,6 +4317,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
+                  inputFormatters: const [MoneyInputFormatter()],
                   style: TextStyle(
                     fontSize: 19,
                     fontWeight: FontWeight.w800,
@@ -4317,6 +4374,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
+                inputFormatters: const [MoneyInputFormatter()],
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
@@ -5141,7 +5199,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         ? _historicalMetalPricePerGram
         : marketPrice;
     final nextText = suggestedPrice != null && suggestedPrice > 0 && weight > 0
-        ? (suggestedPrice * weight).toStringAsFixed(2)
+        ? MoneyFormatter.formatForInput(suggestedPrice * weight)
         : '';
     if (_metalPurchasePriceController.text != nextText) {
       _metalPurchasePriceController.value = TextEditingValue(
@@ -5312,6 +5370,696 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     }
   }
 
+  Future<void> _refreshCertFxRate() async {
+    if (_certFundingSource != 'from_account' || _certSourceAccountId == null) {
+      return;
+    }
+    final src = _availableFinancialAccounts
+        .where((a) => a.id == _certSourceAccountId)
+        .toList();
+    if (src.isEmpty) return;
+    final srcCurr = src.first.currency.toUpperCase();
+    final certCurr = _selectedCurrency.toUpperCase();
+    if (srcCurr == certCurr) {
+      setState(() {
+        _certExchangeRateController.text = '1.0';
+        _certFxLoading = false;
+        _certFxFailed = false;
+      });
+      return;
+    }
+    setState(() {
+      _certFxLoading = true;
+      _certFxFailed = false;
+    });
+    final fetched = await AccountRepository().getExchangeRate(
+      certCurr,
+      srcCurr,
+    );
+    if (!mounted) return;
+    setState(() {
+      _certFxLoading = false;
+      if (fetched != null && fetched > 0) {
+        _certExchangeRateController.text = fetched.toStringAsFixed(4);
+        _certFxFailed = false;
+      } else {
+        _certExchangeRateController.text = '';
+        _certFxFailed = true;
+      }
+    });
+  }
+
+  DateTime _computeCertFirstPayoutDate() {
+    DateTime addPeriod(DateTime d) {
+      switch (_certFrequency) {
+        case 'quarterly':
+          return DateTime(d.year, d.month + 3, d.day);
+        case 'semi_annual':
+          return DateTime(d.year, d.month + 6, d.day);
+        case 'annual':
+          return DateTime(d.year + 1, d.month, d.day);
+        case 'monthly':
+        default:
+          return DateTime(d.year, d.month + 1, d.day);
+      }
+    }
+
+    var next = addPeriod(_certStartDate);
+    final today = DateTime.now();
+    final todayDate = DateTime(today.year, today.month, today.day);
+    int guard = 0;
+    while (!next.isAfter(todayDate) && guard < 1200) {
+      next = addPeriod(next);
+      guard++;
+    }
+    return next;
+  }
+
+  Widget _buildCertificateSection(
+    bool isDarkMode,
+    bool isAr,
+    bool isIOS,
+  ) {
+    final liquidAccounts = _availableFinancialAccounts
+        .where((a) => a.isLiquidPaymentAccount)
+        .toList()
+      ..sort((a, b) {
+        final aSame =
+            a.currency.toUpperCase() == _selectedCurrency.toUpperCase();
+        final bSame =
+            b.currency.toUpperCase() == _selectedCurrency.toUpperCase();
+        if (aSame != bSame) return aSame ? -1 : 1;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+
+    final principal =
+        double.tryParse(
+          _certPrincipalController.text.trim().replaceAll(',', ''),
+        ) ??
+        0.0;
+    final rate =
+        double.tryParse(
+          _certRateController.text.trim().replaceAll(',', ''),
+        ) ??
+        0.0;
+    final periodsPerYear = _certFrequency == 'quarterly'
+        ? 4
+        : (_certFrequency == 'semi_annual'
+              ? 2
+              : (_certFrequency == 'annual' ? 1 : 12));
+    final expectedPerPeriod = principal > 0 && rate > 0
+        ? ((principal * (rate / 100.0) / periodsPerYear) * 100).roundToDouble() /
+              100.0
+        : 0.0;
+
+    final depositAcc = liquidAccounts
+        .where((a) => a.id == _certDepositAccountId)
+        .toList();
+    final sourceAcc = liquidAccounts
+        .where((a) => a.id == _certSourceAccountId)
+        .toList();
+    final isCrossFunding =
+        _certFundingSource == 'from_account' &&
+        sourceAcc.isNotEmpty &&
+        sourceAcc.first.currency.toUpperCase() !=
+            _selectedCurrency.toUpperCase();
+    final fxRate =
+        double.tryParse(_certExchangeRateController.text.trim()) ?? 1.0;
+    final sourceDeduction = isCrossFunding
+        ? ((principal * fxRate * 100).roundToDouble() / 100.0)
+        : principal;
+
+    final fmt = NumberFormat('#,##0.##', 'en_US');
+    final dateFmt = DateFormat('yyyy-MM-dd');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Principal Amount
+        Text(
+          isAr ? 'أصل الشهادة / الوديعة' : 'Principal amount',
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: isDarkMode
+                ? const Color(0xFFE4E4E7)
+                : const Color(0xFF27272A),
+          ),
+        ),
+        const SizedBox(height: 8),
+        _buildAdaptiveTextField(
+          controller: _certPrincipalController,
+          focusNode: _certPrincipalFocusNode,
+          placeholder: '100,000',
+          isIOS: isIOS,
+          isDarkMode: isDarkMode,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: const [MoneyInputFormatter()],
+          suffix: _buildSuffixPill(_selectedCurrency, isDarkMode),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 16),
+
+        // Annual Yield Rate
+        Text(
+          isAr ? 'النسبة السنوية (%)' : 'Annual yield rate (%)',
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: isDarkMode
+                ? const Color(0xFFE4E4E7)
+                : const Color(0xFF27272A),
+          ),
+        ),
+        const SizedBox(height: 8),
+        _buildAdaptiveTextField(
+          controller: _certRateController,
+          focusNode: _certRateFocusNode,
+          placeholder: '20',
+          isIOS: isIOS,
+          isDarkMode: isDarkMode,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          suffix: _buildSuffixPill('%', isDarkMode),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 16),
+
+        // Start Date & Payout Frequency
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isAr ? 'تاريخ البداية' : 'Start date',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: isDarkMode
+                          ? const Color(0xFFE4E4E7)
+                          : const Color(0xFF27272A),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: _certStartDate,
+                        firstDate: DateTime(2015),
+                        lastDate: DateTime(2035),
+                      );
+                      if (picked != null) {
+                        setState(() => _certStartDate = picked);
+                      }
+                    },
+                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                    label: Text(dateFmt.format(_certStartDate)),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isAr ? 'دورية الصرف' : 'Payout frequency',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: isDarkMode
+                          ? const Color(0xFFE4E4E7)
+                          : const Color(0xFF27272A),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('cert_frequency_dropdown'),
+                    initialValue: _certFrequency,
+                    isExpanded: true,
+                    items: [
+                      DropdownMenuItem(
+                        value: 'monthly',
+                        child: Text(isAr ? 'شهري' : 'Monthly'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'quarterly',
+                        child: Text(isAr ? 'ربع سنوي' : 'Quarterly'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'semi_annual',
+                        child: Text(isAr ? 'نصف سنوي' : 'Semi-annual'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'annual',
+                        child: Text(isAr ? 'سنوي' : 'Annual'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _certFrequency = v);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+
+        // Deposit Account
+        Text(
+          isAr ? 'الحساب الذي يستقبل العائد' : 'Deposit account for payouts',
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: isDarkMode
+                ? const Color(0xFFE4E4E7)
+                : const Color(0xFF27272A),
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (liquidAccounts.isEmpty)
+          _buildFieldHelpText(
+            isAr
+                ? 'أضف حساباً نقدياً أو بنكياً أولاً لاستلام العائد.'
+                : 'Add a cash, bank, or e-wallet account first.',
+            isDarkMode,
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: liquidAccounts
+                .map(
+                  (acc) => ChoiceChip(
+                    key: ValueKey('cert_deposit_acc_${acc.id}'),
+                    label: Text('${acc.name} (${acc.currency})'),
+                    selected: _certDepositAccountId == acc.id,
+                    onSelected: (selected) => setState(() {
+                      _certDepositAccountId = selected ? acc.id : null;
+                      _certValidationError = null;
+                    }),
+                  ),
+                )
+                .toList(),
+          ),
+        const SizedBox(height: 12),
+
+        // Auto-add income toggle
+        SwitchListTile(
+          key: const ValueKey('cert_auto_add_switch'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(
+            isAr
+                ? 'إضافة العائد تلقائياً في موعده (Auto-add income)'
+                : 'Auto-add income on schedule',
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+          ),
+          subtitle: Text(
+            isAr
+                ? 'يُنشئ حركة دخل فعلية في حساب الاستلام عند حلول الموعد دون تكرار.'
+                : 'Creates an actual income transaction in the deposit account on each due date.',
+            style: const TextStyle(fontSize: 12),
+          ),
+          value: _certAutoAddIncome,
+          onChanged: (v) => setState(() => _certAutoAddIncome = v),
+        ),
+        const SizedBox(height: 14),
+
+        // Funding source
+        Text(
+          isAr ? 'مصدر أصل المبلغ' : 'Where did the principal come from?',
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: isDarkMode
+                ? const Color(0xFFE4E4E7)
+                : const Color(0xFF27272A),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              key: const ValueKey('cert_funding_already_in_bank'),
+              label: Text(
+                isAr ? 'المبلغ موجود في البنك أصلاً' : 'Already in bank',
+              ),
+              selected: _certFundingSource == 'already_in_bank',
+              onSelected: (_) =>
+                  setState(() => _certFundingSource = 'already_in_bank'),
+            ),
+            ChoiceChip(
+              key: const ValueKey('cert_funding_from_account'),
+              label: Text(
+                isAr ? 'دفعت من حساب عندي' : 'Paid from my account',
+              ),
+              selected: _certFundingSource == 'from_account',
+              onSelected: (_) {
+                setState(() => _certFundingSource = 'from_account');
+                _refreshCertFxRate();
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (_certFundingSource == 'already_in_bank')
+          _buildFieldHelpText(
+            isAr
+                ? 'لن يتم خصم أي محفظة. تأكد أن أصل المبلغ غير محسوب داخل رصيد حساب مالي آخر حتى لا تتكرر قيمته في الثروة.'
+                : 'No wallet will be deducted. Make sure this principal is not already counted in another liquid account balance.',
+            isDarkMode,
+          )
+        else ...[
+          if (liquidAccounts.isNotEmpty) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: liquidAccounts
+                  .map(
+                    (acc) => ChoiceChip(
+                      key: ValueKey('cert_source_acc_${acc.id}'),
+                      label: Text('${acc.name} (${acc.currency})'),
+                      selected: _certSourceAccountId == acc.id,
+                      onSelected: (_) {
+                        setState(() => _certSourceAccountId = acc.id);
+                        _refreshCertFxRate();
+                      },
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
+          if (isCrossFunding) ...[
+            const SizedBox(height: 10),
+            AppAdaptiveTextField(
+              key: const ValueKey('cert_fx_rate_field'),
+              controller: _certExchangeRateController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: isAr
+                    ? 'سعر الصرف (1 $_selectedCurrency → ${sourceAcc.first.currency})'
+                    : 'Exchange rate (1 $_selectedCurrency → ${sourceAcc.first.currency})',
+                helperText: _certFxFailed
+                    ? (isAr
+                          ? 'تعذر جلب سعر الصرف تلقائياً — أدخله يدوياً'
+                          : 'Could not fetch rate automatically — enter manually')
+                    : null,
+                suffix: _certFxLoading
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : null,
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+          ],
+        ],
+
+        // Validation error banner
+        if (_certValidationError != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            key: const ValueKey('cert_validation_error_banner'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFEF4444)),
+            ),
+            child: Text(
+              _certValidationError!,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFFEF4444),
+              ),
+            ),
+          ),
+        ],
+
+        // Live Preview Card before save
+        if (principal > 0 && rate > 0) ...[
+          const SizedBox(height: 16),
+          Container(
+            key: const ValueKey('cert_create_preview_card'),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF10B981).withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: const Color(0xFF10B981).withValues(alpha: 0.4),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isAr ? 'معاينة الشهادة قبل الحفظ' : 'Certificate preview',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF10B981),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${isAr ? 'أصل الشهادة' : 'Principal'}: ${fmt.format(principal)} $_selectedCurrency',
+                ),
+                Text(
+                  '${isAr ? 'العائد المتوقع لكل دفعة' : 'Expected payout'}: ${fmt.format(expectedPerPeriod)} $_selectedCurrency',
+                ),
+                Text(
+                  '${isAr ? 'أول موعد متوقع' : 'First expected payout'}: ${dateFmt.format(_computeCertFirstPayoutDate())}',
+                ),
+                if (depositAcc.isNotEmpty)
+                  Text(
+                    '${isAr ? 'حساب الاستلام' : 'Deposit account'}: ${depositAcc.first.name} (${depositAcc.first.currency})',
+                  ),
+                if (_certFundingSource == 'from_account' && sourceAcc.isNotEmpty)
+                  Text(
+                    '${isAr ? 'سيتم تحويل' : 'Capital transfer'}: ${fmt.format(sourceDeduction)} ${sourceAcc.first.currency} (${isAr ? 'صافي أثر الثروة: 0' : 'Net worth impact: 0'})',
+                  )
+                else
+                  Text(
+                    '${isAr ? 'أثر الثروة' : 'Net worth impact'}: +${fmt.format(principal)} $_selectedCurrency',
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildCreditCardDefaultPaymentAccountSection(
+    bool isDarkMode,
+    bool isAr,
+  ) {
+    final liquidAccounts =
+        _availableFinancialAccounts
+            .where((a) => a.isLiquidPaymentAccount)
+            .toList()
+          ..sort((a, b) {
+            final aSame =
+                a.currency.toUpperCase() == _selectedCurrency.toUpperCase();
+            final bSame =
+                b.currency.toUpperCase() == _selectedCurrency.toUpperCase();
+            if (aSame != bSame) return aSame ? -1 : 1;
+            return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          });
+
+    AccountItem? selectedAccount;
+    if (_defaultPaymentAccountId != null) {
+      for (final a in liquidAccounts) {
+        if (a.id == _defaultPaymentAccountId) {
+          selectedAccount = a;
+          break;
+        }
+      }
+    }
+    final isCrossCurrency =
+        selectedAccount != null &&
+        selectedAccount.currency.toUpperCase() !=
+            _selectedCurrency.toUpperCase();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                isAr
+                    ? 'بتسدد البطاقة دي عادةً من أي حساب؟'
+                    : 'Which account do you usually pay this card from?',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: isDarkMode
+                      ? const Color(0xFFE4E4E7)
+                      : const Color(0xFF27272A),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              context.l10n.optional,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: isDarkMode
+                    ? const Color(0xFF71717A)
+                    : const Color(0xFFA1A1AA),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Material(
+          color: isDarkMode ? const Color(0xFF1F1F23) : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            key: const ValueKey('cc_default_payment_picker_btn'),
+            borderRadius: BorderRadius.circular(16),
+            onTap: liquidAccounts.isEmpty
+                ? null
+                : () async {
+                    HapticFeedback.selectionClick();
+                    final result =
+                        await CreditCardDetailsModal.showAccountPickerSheet(
+                      hostContext: context,
+                      wallets: liquidAccounts,
+                      selectedAccountId: int.tryParse(
+                        _defaultPaymentAccountId ?? '',
+                      ),
+                      isAr: isAr,
+                      title: isAr
+                          ? 'حساب السداد الافتراضي'
+                          : 'Default payment account',
+                      subtitle: isAr
+                          ? 'بتسدد البطاقة دي عادةً من أي حساب؟'
+                          : 'Which account do you usually pay this card from?',
+                      includeNoneOption: true,
+                    );
+                    if (result != null && result.picked && mounted) {
+                      setState(
+                        () => _defaultPaymentAccountId = result.account?.id,
+                      );
+                    }
+                  },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: isDarkMode
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.black.withValues(alpha: 0.06),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: isDarkMode
+                          ? const Color(0xFF2C2C2E)
+                          : const Color(0xFFF2F2F7),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      selectedAccount?.icon ??
+                          (Platform.isIOS
+                              ? CupertinoIcons.building_2_fill
+                              : Icons.account_balance_wallet_outlined),
+                      size: 19,
+                      color: isDarkMode ? Colors.white : Colors.black,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          selectedAccount != null
+                              ? selectedAccount.name
+                              : (isAr ? 'تخطي الآن' : 'Skip for now'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: isDarkMode ? Colors.white : Colors.black,
+                          ),
+                        ),
+                        if (selectedAccount != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            '${NumberFormat('#,##0.##', 'en_US').format(selectedAccount.balance)} ${selectedAccount.currency}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDarkMode
+                                  ? Colors.grey[400]
+                                  : const Color(0xFF8E8E93),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    appForwardIconOf(context),
+                    size: 16,
+                    color: isDarkMode
+                        ? Colors.grey[400]
+                        : const Color(0xFF8E8E93),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (liquidAccounts.isEmpty)
+          _buildFieldHelpText(
+            isAr
+                ? 'لا توجد حسابات نقدية أو بنكية أو محافظ إلكترونية متاحة حالياً — يمكنك التخطي الآن.'
+                : 'No cash, bank, or e-wallet accounts available yet — you can skip for now.',
+            isDarkMode,
+          )
+        else if (isCrossCurrency)
+          _buildFieldHelpText(
+            isAr
+                ? 'الحساب المختار بعملة مختلفة (${selectedAccount.currency}). سيتم عرض معاينة التحويل وقت السداد ولن يتم خصم أي مبلغ الآن.'
+                : 'Selected account uses ${selectedAccount.currency}. Conversion preview will be shown when paying; nothing is deducted now.',
+            isDarkMode,
+          )
+        else
+          _buildFieldHelpText(
+            isAr
+                ? 'اختيار الحساب للتسهيل فقط عند السداد ولا يخصم أي مبلغ الآن.'
+                : 'Selecting an account only pre-fills Pay card and deducts nothing now.',
+            isDarkMode,
+          ),
+      ],
+    );
+  }
+
   Widget _buildPreciousMetalsSection(
     bool isDarkMode,
     bool isAr,
@@ -5422,6 +6170,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           isIOS: isIOS,
           isDarkMode: isDarkMode,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: const [MoneyInputFormatter()],
           textInputAction: TextInputAction.done,
           suffix: _buildSuffixPill(_selectedCurrency, isDarkMode),
           onChanged: (_) {
@@ -5716,7 +6465,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     Widget buildSheet(BuildContext ctx) {
         final textColor = isDarkMode ? Colors.white : const Color(0xFF17181C);
         final mutedColor = isDarkMode ? const Color(0xFF9A9AA2) : const Color(0xFF777981);
-        final sheetColor = isDarkMode ? const Color(0xFF121214) : Colors.white;
+        final sheetColor = isDarkMode ? const Color(0xFF16161A) : Colors.white;
         final accounts = _availableFinancialAccounts;
         final sheetHeight = (185.0 + accounts.length * 70.0)
             .clamp(255.0, MediaQuery.sizeOf(ctx).height * 0.72);
@@ -5927,7 +6676,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             settings: LiquidGlassSettings(
               thickness: 0,
               blur: 0,
-              glassColor: isDarkMode ? const Color(0xFF121214) : Colors.white,
+              glassColor: isDarkMode ? const Color(0xFF16161A) : Colors.white,
               chromaticAberration: 0,
               lightIntensity: 0,
               ambientStrength: 0,
@@ -6841,7 +7590,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           brightness: isDarkMode ? Brightness.dark : Brightness.light,
           primaryColor: isDarkMode ? Colors.white : Colors.black,
         ),
-        child: NeoTextField(
+        child: AppAdaptiveTextField(
           controller: controller,
           focusNode: focusNode,
           cursorColor: isDarkMode ? Colors.white : const Color(0xFF17181C),
@@ -6869,7 +7618,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     }
 
     // Android / Material 3 styling
-    return TextField(
+    return AppAdaptiveTextField(
       controller: controller,
       focusNode: focusNode,
       cursorColor: isDarkMode ? Colors.white : const Color(0xFF17181C),
