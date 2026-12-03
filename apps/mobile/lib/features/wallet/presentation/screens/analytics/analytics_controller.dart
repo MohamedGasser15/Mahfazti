@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
@@ -49,12 +50,6 @@ class AnalyticsController extends ChangeNotifier {
   /// API has no data (or is unreachable) so the demo dashboard stays useful.
   final bool seedSampleData;
 
-  static final NumberFormat _decimalFormatter = NumberFormat(
-    '#,##0.00',
-    'en_US',
-  );
-  static final NumberFormat _integerFormatter = NumberFormat('#,##0', 'en_US');
-
   AnalyticsPeriod _period = AnalyticsPeriod.last30;
   DateTime? _customFrom;
   DateTime? _customTo;
@@ -85,6 +80,7 @@ class AnalyticsController extends ChangeNotifier {
   double _totalAssets = 0.0;
   double _totalDebt = 0.0;
   double _spendable = 0.0;
+  double _expectedMonthlyCertificateYield = 0.0;
   double _deltaAmount = 0.0;
   double _deltaPercent = 0.0;
   bool _deltaIsPositive = true;
@@ -170,8 +166,20 @@ class AnalyticsController extends ChangeNotifier {
       )
       .fold(0.0, (sum, a) => sum + a.balance);
 
-  /// Estimated monthly passive income from certificates (assuming standard ~24% annual yield).
-  double get estimatedMonthlyYield => certificatesTotal * 0.24 / 12.0;
+  /// Expected monthly passive income from active certificates using each certificate's actual rate.
+  double get estimatedMonthlyYield => _expectedMonthlyCertificateYield;
+
+  /// Pure helper to compute expected monthly certificate yield from actual certificate settings.
+  static double computeMonthlyCertificateYieldForAccount({
+    required double principalInBase,
+    required double? annualYieldRate,
+    required bool subscriptionActive,
+  }) {
+    if (!subscriptionActive || annualYieldRate == null || annualYieldRate <= 0 || principalInBase <= 0) {
+      return 0.0;
+    }
+    return ((principalInBase * (annualYieldRate / 100.0) / 12.0) * 100).roundToDouble() / 100.0;
+  }
 
   /// Debt to Asset ratio percentage (0..100%).
   double get debtRatio => _totalAssets > 0
@@ -367,6 +375,7 @@ class AnalyticsController extends ChangeNotifier {
       double assets = 0;
       double debt = 0;
       double spendable = 0;
+      double expectedMonthlyCertYield = 0;
       final assetsList = <WealthItem>[];
       final debtList = <WealthItem>[];
 
@@ -374,7 +383,15 @@ class AnalyticsController extends ChangeNotifier {
         final id = acc.id;
         final name = isFromCache ? (names[id] ?? acc.name) : acc.name;
         final type = acc.type;
-        if (acc.excludeFromTotal || acc.isArchived) continue;
+        final statusLower = acc.status.toLowerCase();
+        if (acc.excludeFromTotal ||
+            statusLower == 'closed' ||
+            statusLower == 'written_off' ||
+            statusLower == 'sold' ||
+            statusLower == 'removed' ||
+            (acc.isArchived && acc.type.toLowerCase() != 'portfolio')) {
+          continue;
+        }
 
         final currency = acc.currency.trim().isEmpty
             ? baseCurrency
@@ -450,10 +467,23 @@ class AnalyticsController extends ChangeNotifier {
             final karat = acc.metalKarat ?? '925';
             final grams = acc.metalWeightGrams ?? 0.0;
             subtitle = 'فضة عيار $karat · ${grams.toStringAsFixed(1)} جم';
+          } else if (type == 'portfolio') {
+            icon = Icons.candlestick_chart_rounded;
+            color = const Color(0xFF6366F1);
+            final broker = acc.investmentPlatform ?? 'Other';
+            subtitle = 'محفظة استثمارية · $broker';
           } else if (type == 'certificate') {
             icon = Icons.verified_rounded;
             color = const Color(0xFF34D399);
-            subtitle = 'شهادة ادخار بنكية';
+            final certRate = acc.annualYieldRate;
+            subtitle = certRate != null && certRate > 0
+                ? 'شهادة ادخار بنكية · ${certRate.toStringAsFixed(1)}%'
+                : 'شهادة ادخار بنكية';
+            expectedMonthlyCertYield += computeMonthlyCertificateYieldForAccount(
+              principalInBase: bal,
+              annualYieldRate: certRate,
+              subscriptionActive: acc.certificateSubscriptionActive,
+            );
           } else if (type == 'investment') {
             final propCat = acc.propertyCategory;
             if (propCat == 'stocks_crypto') {
@@ -613,6 +643,7 @@ class AnalyticsController extends ChangeNotifier {
         _totalAssets = assets;
         _totalDebt = debt;
         _spendable = spendable;
+        _expectedMonthlyCertificateYield = expectedMonthlyCertYield;
         _wealthConversionStatus = combinedUnconverted.isEmpty
             ? 'complete'
             : 'partial';
@@ -907,8 +938,10 @@ class AnalyticsController extends ChangeNotifier {
     String? currencyCode,
   }) {
     final symbol = getCurrencySymbol(currencyCode ?? _currencyCode, isAr: isAr);
-    final formatter = decimals ? _decimalFormatter : _integerFormatter;
-    final value = formatter.format(amount.abs());
+    final value = MoneyFormatter.format(
+      amount.abs(),
+      maxDecimals: decimals ? 2 : 0,
+    );
     final negative = amount < 0;
     final sign = withSign ? (negative ? '−' : '+') : (negative ? '−' : '');
     return isAr ? '$sign$value $symbol' : '$sign$symbol $value';

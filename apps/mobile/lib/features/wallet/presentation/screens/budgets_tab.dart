@@ -3,15 +3,16 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_text_field.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
-import 'package:intl/intl.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
@@ -183,8 +184,7 @@ class _BudgetsTabState extends State<BudgetsTab>
 
   String _formatAmount(double amount) {
     final symbol = currencySymbols[_currencyCode] ?? _currencyCode;
-    final formatter = NumberFormat('#,##0', 'en_US');
-    return '$symbol ${formatter.format(amount.round())}';
+    return '$symbol ${MoneyFormatter.format(amount)}';
   }
 
   IconData _getCategoryIcon(int catId, String name) {
@@ -211,7 +211,7 @@ class _BudgetsTabState extends State<BudgetsTab>
     final hasExistingBudget = (_budgetData?.monthlyBudget ?? 0) > 0;
     final controller = TextEditingController(
       text: hasExistingBudget
-          ? (_budgetData!.monthlyBudget).toStringAsFixed(0)
+          ? MoneyFormatter.formatForInput(_budgetData!.monthlyBudget)
           : '',
     );
 
@@ -299,7 +299,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         horizontal: 16,
                         vertical: 4,
                       ),
-                      child: TextField(
+                      child: AppAdaptiveTextField(
                         controller: controller,
                         keyboardAppearance: isDarkMode
                             ? Brightness.dark
@@ -307,6 +307,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
+                        inputFormatters: const [MoneyInputFormatter()],
                         autofocus: true,
                         style: TextStyle(
                           fontSize: 22,
@@ -347,8 +348,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                       height: 50,
                       child: ElevatedButton(
                         onPressed: () async {
-                          final text = controller.text.trim();
-                          final amount = double.tryParse(text);
+                          final amount = MoneyFormatter.parse(controller.text);
                           if (amount == null || amount < 0) {
                             MessageService.showError(
                               context: context,
@@ -470,7 +470,7 @@ class _BudgetsTabState extends State<BudgetsTab>
     final hasExistingBudget = (_budgetData?.monthlyBudget ?? 0) > 0;
     final controller = TextEditingController(
       text: hasExistingBudget
-          ? (_budgetData!.monthlyBudget).toStringAsFixed(0)
+          ? MoneyFormatter.formatForInput(_budgetData!.monthlyBudget)
           : '',
     );
 
@@ -548,7 +548,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                   horizontal: 16,
                   vertical: 4,
                 ),
-                child: TextField(
+                child: AppAdaptiveTextField(
                   controller: controller,
                   keyboardAppearance: isDarkMode
                       ? Brightness.dark
@@ -556,6 +556,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
+                  inputFormatters: const [MoneyInputFormatter()],
                   autofocus: true,
                   style: TextStyle(
                     fontSize: 20,
@@ -594,8 +595,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                 height: 50,
                 child: ElevatedButton(
                   onPressed: () async {
-                    final text = controller.text.trim();
-                    final amount = double.tryParse(text);
+                    final amount = MoneyFormatter.parse(controller.text);
                     if (amount == null || amount < 0) {
                       MessageService.showError(
                         context: context,
@@ -714,7 +714,7 @@ class _BudgetsTabState extends State<BudgetsTab>
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final name = isAr ? cat.categoryNameAr : cat.categoryNameEn;
     final controller = TextEditingController(
-      text: cat.budget > 0 ? cat.budget.toStringAsFixed(0) : '',
+      text: cat.budget > 0 ? MoneyFormatter.formatForInput(cat.budget) : '',
     );
 
     showGlassModalSheet(
@@ -801,7 +801,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         horizontal: 16,
                         vertical: 4,
                       ),
-                      child: TextField(
+                      child: AppAdaptiveTextField(
                         controller: controller,
                         keyboardAppearance: isDarkMode
                             ? Brightness.dark
@@ -809,6 +809,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
+                        inputFormatters: const [MoneyInputFormatter()],
                         autofocus: true,
                         style: TextStyle(
                           fontSize: 22,
@@ -849,8 +850,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                       height: 50,
                       child: ElevatedButton(
                         onPressed: () async {
-                          final text = controller.text.trim();
-                          final amount = double.tryParse(text);
+                          final amount = MoneyFormatter.parse(controller.text);
                           if (amount == null || amount < 0) {
                             MessageService.showError(
                               context: context,
@@ -931,7 +931,7 @@ class _BudgetsTabState extends State<BudgetsTab>
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final name = isAr ? cat.categoryNameAr : cat.categoryNameEn;
     final controller = TextEditingController(
-      text: cat.budget > 0 ? cat.budget.toStringAsFixed(0) : '',
+      text: cat.budget > 0 ? MoneyFormatter.formatForInput(cat.budget) : '',
     );
 
     showModalBottomSheet(
@@ -1008,7 +1008,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                   horizontal: 16,
                   vertical: 4,
                 ),
-                child: TextField(
+                child: AppAdaptiveTextField(
                   controller: controller,
                   keyboardAppearance: isDarkMode
                       ? Brightness.dark
@@ -1016,6 +1016,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
+                  inputFormatters: const [MoneyInputFormatter()],
                   autofocus: true,
                   style: TextStyle(
                     fontSize: 20,
@@ -1054,8 +1055,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                 height: 50,
                 child: ElevatedButton(
                   onPressed: () async {
-                    final text = controller.text.trim();
-                    final amount = double.tryParse(text);
+                    final amount = MoneyFormatter.parse(controller.text);
                     if (amount == null || amount < 0) {
                       MessageService.showError(
                         context: context,
@@ -1631,7 +1631,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         horizontal: 16,
                         vertical: 4,
                       ),
-                      child: TextField(
+                      child: AppAdaptiveTextField(
                         controller: nameController,
                         keyboardAppearance: isDarkMode
                             ? Brightness.dark
@@ -1679,7 +1679,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         horizontal: 16,
                         vertical: 4,
                       ),
-                      child: TextField(
+                      child: AppAdaptiveTextField(
                         controller: budgetController,
                         keyboardAppearance: isDarkMode
                             ? Brightness.dark
@@ -1687,6 +1687,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
+                        inputFormatters: const [MoneyInputFormatter()],
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
@@ -1735,7 +1736,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                             return;
                           }
                           final budgetVal =
-                              double.tryParse(budgetController.text.trim()) ??
+                              MoneyFormatter.parse(budgetController.text) ??
                               0.0;
                           Navigator.pop(ctx);
                           HapticFeedback.mediumImpact();
@@ -1903,7 +1904,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         horizontal: 16,
                         vertical: 4,
                       ),
-                      child: TextField(
+                      child: AppAdaptiveTextField(
                         controller: nameController,
                         keyboardAppearance: isDarkMode
                             ? Brightness.dark
@@ -1952,7 +1953,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         horizontal: 16,
                         vertical: 4,
                       ),
-                      child: TextField(
+                      child: AppAdaptiveTextField(
                         controller: budgetController,
                         keyboardAppearance: isDarkMode
                             ? Brightness.dark
@@ -1960,6 +1961,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
+                        inputFormatters: const [MoneyInputFormatter()],
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
@@ -2008,7 +2010,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                             return;
                           }
                           final budgetVal =
-                              double.tryParse(budgetController.text.trim()) ??
+                              MoneyFormatter.parse(budgetController.text) ??
                               0.0;
                           Navigator.pop(ctx);
                           HapticFeedback.mediumImpact();

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../data/models/wallet_models.dart';
 
 enum TransactionType { all, income, expense, transfer }
 
@@ -30,6 +31,8 @@ class AccountItem {
   final int? billingDay;
   final int? dueDay;
   final double? minPaymentPercentage;
+  final bool creditBalanceConfirmed;
+  final int? defaultPaymentAccountId;
   final double? availableBalance;
   final bool excludeFromTotal;
   final bool receiveAtmWithdrawals;
@@ -65,15 +68,37 @@ class AccountItem {
   final DateTime? archivedAt;
   final DateTime? soldDate;
   final double? soldPrice;
+  final String? certificatePayoutFrequency;
+  final int? certificateDepositAccountId;
+  final bool certificateAutoAddIncome;
+  final bool certificateSubscriptionActive;
+  final DateTime? certificateNextPayoutDate;
+  final String portfolioValuationStatus;
+  final double? portfolioCashBalance;
+  final double? portfolioPositionsValue;
 
   bool get isMetal =>
       type.toLowerCase() == 'gold' || type.toLowerCase() == 'silver';
+  bool get isPortfolio => type.toLowerCase() == 'portfolio';
+  bool get isCertificate => type.toLowerCase() == 'certificate';
   bool get isAsset =>
       propertyCategory != null || type.toLowerCase() == 'investment';
   bool get isFinancialAccount => !isAll && !isMetal && !isAsset;
+  bool get isLiquidPaymentAccount =>
+      !isAll &&
+      !isArchived &&
+      (type == 'cash' || type == 'bank' || type == 'ewallet');
+  bool get isSpendableAccount =>
+      isFinancialAccount && !isPortfolio && !isCertificate && !isCreditCard;
   bool get isArchived => status.toLowerCase() != 'active';
   bool get isSold => status.toLowerCase() == 'sold';
   bool get isRemoved => status.toLowerCase() == 'removed';
+  bool get isCreditCard => type.toLowerCase() == 'credit_card';
+  double get spendableContribution => isCreditCard ? 0.0 : balance;
+  double get signedNetContribution => isCreditCard ? -balance : balance;
+  double? get computedAvailableCredit => isCreditCard && creditLimit != null
+      ? (creditLimit! - balance).clamp(0.0, double.infinity)
+      : availableBalance;
 
   const AccountItem({
     required this.id,
@@ -95,6 +120,8 @@ class AccountItem {
     this.billingDay,
     this.dueDay,
     this.minPaymentPercentage,
+    this.creditBalanceConfirmed = true,
+    this.defaultPaymentAccountId,
     this.availableBalance,
     this.excludeFromTotal = false,
     this.receiveAtmWithdrawals = false,
@@ -127,6 +154,14 @@ class AccountItem {
     this.archivedAt,
     this.soldDate,
     this.soldPrice,
+    this.certificatePayoutFrequency,
+    this.certificateDepositAccountId,
+    this.certificateAutoAddIncome = false,
+    this.certificateSubscriptionActive = false,
+    this.certificateNextPayoutDate,
+    this.portfolioValuationStatus = 'complete',
+    this.portfolioCashBalance,
+    this.portfolioPositionsValue,
   });
 
   AccountItem copyWith({
@@ -149,6 +184,9 @@ class AccountItem {
     int? billingDay,
     int? dueDay,
     double? minPaymentPercentage,
+    bool? creditBalanceConfirmed,
+    int? defaultPaymentAccountId,
+    bool clearDefaultPaymentAccountId = false,
     double? availableBalance,
     bool? excludeFromTotal,
     bool? receiveAtmWithdrawals,
@@ -219,6 +257,11 @@ class AccountItem {
       minPaymentPercentage: clearMinPaymentPercentage
           ? null
           : minPaymentPercentage ?? this.minPaymentPercentage,
+      creditBalanceConfirmed:
+          creditBalanceConfirmed ?? this.creditBalanceConfirmed,
+      defaultPaymentAccountId: clearDefaultPaymentAccountId
+          ? null
+          : defaultPaymentAccountId ?? this.defaultPaymentAccountId,
       availableBalance: clearAvailableBalance
           ? null
           : availableBalance ?? this.availableBalance,
@@ -286,6 +329,9 @@ class AccountItem {
     if (dueDay != null) 'dueDay': dueDay,
     if (minPaymentPercentage != null)
       'minPaymentPercentage': minPaymentPercentage,
+    'creditBalanceConfirmed': creditBalanceConfirmed,
+    if (defaultPaymentAccountId != null)
+      'defaultPaymentAccountId': defaultPaymentAccountId,
     if (availableBalance != null) 'availableBalance': availableBalance,
     if (excludeFromTotal) 'excludeFromTotal': excludeFromTotal,
     if (receiveAtmWithdrawals) 'receiveAtmWithdrawals': receiveAtmWithdrawals,
@@ -397,6 +443,9 @@ class AccountItem {
       billingDay: json['billingDay'] as int?,
       dueDay: json['dueDay'] as int?,
       minPaymentPercentage: (json['minPaymentPercentage'] as num?)?.toDouble(),
+      creditBalanceConfirmed: json['creditBalanceConfirmed'] as bool? ?? true,
+      defaultPaymentAccountId:
+          (json['defaultPaymentAccountId'] as num?)?.toInt(),
       availableBalance: (json['availableBalance'] as num?)?.toDouble(),
       excludeFromTotal: json['excludeFromTotal'] as bool? ?? false,
       receiveAtmWithdrawals: json['receiveAtmWithdrawals'] as bool? ?? false,
@@ -477,6 +526,21 @@ class AccountItem {
             )?.toLocal()
           : null,
       soldPrice: ((json['soldPrice'] ?? json['SoldPrice']) as num?)?.toDouble(),
+      certificatePayoutFrequency: json['certificatePayoutFrequency'] as String?,
+      certificateDepositAccountId:
+          (json['certificateDepositAccountId'] as num?)?.toInt(),
+      certificateAutoAddIncome:
+          json['certificateAutoAddIncome'] as bool? ?? false,
+      certificateSubscriptionActive:
+          json['certificateSubscriptionActive'] as bool? ?? false,
+      certificateNextPayoutDate: json['certificateNextPayoutDate'] != null
+          ? DateTime.tryParse(json['certificateNextPayoutDate'].toString())
+          : null,
+      portfolioValuationStatus:
+          (json['portfolioValuationStatus'] ?? 'complete').toString(),
+      portfolioCashBalance: (json['portfolioCashBalance'] as num?)?.toDouble(),
+      portfolioPositionsValue:
+          (json['portfolioPositionsValue'] as num?)?.toDouble(),
     );
   }
 }
@@ -593,4 +657,145 @@ List<String> resolveVisibleGetStartedCardIds({
         !hasExploredInsights)
       GetStartedCardId.exploreInsights,
   ];
+}
+
+typedef CreditDebtSummary = CurrencyAmountSummary;
+
+class CurrencyAmountSummary {
+  final double? convertedTotal;
+  final String baseCurrency;
+  final Map<String, double> amountsByCurrency;
+  final bool isConvertedComplete;
+
+  const CurrencyAmountSummary({
+    required this.convertedTotal,
+    required this.baseCurrency,
+    required this.amountsByCurrency,
+    required this.isConvertedComplete,
+  });
+
+  Map<String, double> get debtsByCurrency => amountsByCurrency;
+  bool get hasDebt => amountsByCurrency.values.any((v) => v > 0);
+  bool get hasAmount => amountsByCurrency.isNotEmpty;
+}
+
+CurrencyAmountSummary _computeCurrencySummary({
+  required Iterable<AccountItem> accounts,
+  required String baseCurrency,
+  required bool positiveOnly,
+  Map<String, double> overrides = const {},
+  Map<String, double> exchangeRatesToBase = const {},
+}) {
+  final normalizedBase = baseCurrency.trim().toUpperCase().isEmpty
+      ? 'EGP'
+      : baseCurrency.trim().toUpperCase();
+  final byCurrency = <String, double>{};
+
+  for (final acc in accounts) {
+    final bal = overrides[acc.id] ?? acc.balance;
+    if (positiveOnly && bal <= 0) continue;
+    final curr = acc.currency.trim().toUpperCase().isEmpty
+        ? normalizedBase
+        : acc.currency.trim().toUpperCase();
+    byCurrency[curr] = (byCurrency[curr] ?? 0.0) + bal;
+  }
+
+  if (byCurrency.isEmpty) {
+    return CurrencyAmountSummary(
+      convertedTotal: 0.0,
+      baseCurrency: normalizedBase,
+      amountsByCurrency: const {},
+      isConvertedComplete: true,
+    );
+  }
+
+  double totalInBase = 0.0;
+  for (final entry in byCurrency.entries) {
+    if (entry.key == normalizedBase) {
+      totalInBase += entry.value;
+    } else {
+      final rate = exchangeRatesToBase[entry.key];
+      if (rate == null || rate <= 0) {
+        return CurrencyAmountSummary(
+          convertedTotal: null,
+          baseCurrency: normalizedBase,
+          amountsByCurrency: Map.unmodifiable(byCurrency),
+          isConvertedComplete: false,
+        );
+      }
+      totalInBase += entry.value * rate;
+    }
+  }
+
+  return CurrencyAmountSummary(
+    convertedTotal: totalInBase,
+    baseCurrency: normalizedBase,
+    amountsByCurrency: Map.unmodifiable(byCurrency),
+    isConvertedComplete: true,
+  );
+}
+
+CurrencyAmountSummary computeCreditDebtSummary({
+  required List<AccountItem> accounts,
+  required String baseCurrency,
+  Map<String, double> overrides = const {},
+  Map<String, double> exchangeRatesToBase = const {},
+}) {
+  return _computeCurrencySummary(
+    accounts: accounts.where((a) => a.isCreditCard && !a.excludeFromTotal),
+    baseCurrency: baseCurrency,
+    positiveOnly: true,
+    overrides: overrides,
+    exchangeRatesToBase: exchangeRatesToBase,
+  );
+}
+
+CurrencyAmountSummary computeSpendableBalanceSummary({
+  required List<AccountItem> accounts,
+  required String baseCurrency,
+  Map<String, double> overrides = const {},
+  Map<String, double> exchangeRatesToBase = const {},
+}) {
+  return _computeCurrencySummary(
+    accounts: accounts.where(
+      (a) => a.isSpendableAccount && !a.excludeFromTotal,
+    ),
+    baseCurrency: baseCurrency,
+    positiveOnly: false,
+    overrides: overrides,
+    exchangeRatesToBase: exchangeRatesToBase,
+  );
+}
+
+CurrencyAmountSummary resolveAllAccountsDisplay({
+  required WalletBalance? backendBalance,
+  required CurrencyAmountSummary localSpendableSummary,
+  required bool hasCustomAccounts,
+}) {
+  if (backendBalance != null) {
+    if (backendBalance.isConversionComplete) {
+      return CurrencyAmountSummary(
+        convertedTotal: backendBalance.totalBalance,
+        baseCurrency: backendBalance.baseCurrency,
+        amountsByCurrency: backendBalance.balancesByCurrency,
+        isConvertedComplete: true,
+      );
+    }
+
+    if (hasCustomAccounts && localSpendableSummary.isConvertedComplete) {
+      return localSpendableSummary;
+    }
+
+    final separated = hasCustomAccounts && localSpendableSummary.hasAmount
+        ? localSpendableSummary.amountsByCurrency
+        : backendBalance.balancesByCurrency;
+    return CurrencyAmountSummary(
+      convertedTotal: null,
+      baseCurrency: backendBalance.baseCurrency,
+      amountsByCurrency: separated,
+      isConvertedComplete: false,
+    );
+  }
+
+  return localSpendableSummary;
 }

@@ -171,6 +171,12 @@ mixin _HomeTabDialogs on _HomeTabState {
     );
 
     if (newAccount != null && mounted) {
+      // The stocks/crypto flow creates its portfolio and holding before
+      // returning. Creating the returned account again duplicates its Home card.
+      if (newAccount.isPortfolio) {
+        await _refreshData();
+        return;
+      }
       try {
         final created = await AccountRepository().createAccount(newAccount);
         if (mounted) {
@@ -186,6 +192,13 @@ mixin _HomeTabDialogs on _HomeTabState {
             context: context,
             message: context.l10n.accountAddedSuccess,
           );
+          if (created.isCreditCard && created.balance > 0 && mounted) {
+            await CreditCardDetailsModal.showSplitExistingBalanceSheet(
+              context,
+              cardAccount: created,
+              onCompleted: () => _loadHomeData(forceRefresh: true),
+            );
+          }
         }
       } catch (e) {
         if (mounted) {
@@ -1097,7 +1110,16 @@ mixin _HomeTabDialogs on _HomeTabState {
     AccountItem acc,
     bool isDarkMode,
     bool isAr,
-  ) {
+  ) async {
+    if (acc.isCreditCard) {
+      await CreditCardDetailsModal.show(
+        context,
+        cardAccount: acc,
+        availableSpendableAccounts: _customAccounts,
+        onUpdated: () => _loadHomeData(forceRefresh: true),
+      );
+      return null;
+    }
     return HomeTab.showAdjustBalanceSheet(
       context,
       account: acc,
@@ -1140,7 +1162,7 @@ mixin _HomeTabDialogs on _HomeTabState {
 
   void _showAssetAccountDetailsModal(AccountItem acc, {String? initialAction}) {
     final financialAccounts = _customAccounts
-        .where((a) => a.isFinancialAccount && !a.isArchived)
+        .where((a) => a.isLiquidPaymentAccount)
         .toList();
     if (initialAction == 'valuation') {
       AssetAccountDetailsModal.showValuationSheet(
@@ -1801,7 +1823,7 @@ mixin _HomeTabDialogs on _HomeTabState {
                   title: Text(context.l10n.smsPhrases),
                   content: Padding(
                     padding: const EdgeInsets.only(top: 12),
-                    child: CupertinoTextField(
+                    child: AppAdaptiveTextField(
                       controller: input,
                       autofocus: true,
                       minLines: 2,
@@ -2135,10 +2157,7 @@ mixin _HomeTabDialogs on _HomeTabState {
               ),
             );
 
-            final formattedBalance = NumberFormat(
-              '#,##0.##',
-              'en_US',
-            ).format(draft.balance.abs());
+            final formattedBalance = MoneyFormatter.format(draft.balance.abs());
             final currencySymbol = getCurrencySymbol(
               draft.currency,
               isAr: isAr,
@@ -2263,7 +2282,11 @@ mixin _HomeTabDialogs on _HomeTabState {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          context.l10n.balance,
+                                          draft.isCreditCard
+                                              ? (isAr
+                                                    ? 'الدين المستحق'
+                                                    : 'You owe')
+                                              : context.l10n.balance,
                                           style: TextStyle(
                                             color: secondary,
                                             fontSize: 13,
@@ -3341,6 +3364,9 @@ class _UnifiedAddTransactionSheetState
       descriptionController.text = editing.description?.trim() ?? '';
       selectedCategoryId = editing.categoryId ?? selectedCategoryId;
       selectedDate = editing.transactionDate;
+      if (editing.accountId != null) {
+        selectedAccountId = editing.accountId.toString();
+      }
     }
     _tabTextActiveType = activeType;
 
@@ -3390,7 +3416,7 @@ class _UnifiedAddTransactionSheetState
     final rate = _manualConversionRate ?? marketRate;
     final next =
         sourceAmount != null && sourceAmount > 0 && rate != null && rate > 0
-        ? NumberFormat('#,##0.00', 'en_US').format(sourceAmount * rate)
+        ? MoneyFormatter.formatForInput(sourceAmount * rate)
         : '';
     if (convertedAmountController.text != next) {
       convertedAmountController.value = TextEditingValue(
@@ -3982,7 +4008,10 @@ class _UnifiedAddTransactionSheetState
         return;
       }
 
-      if (selectedCategoryId == null) {
+      final isEditingTransfer =
+          widget.editing != null &&
+          widget.editing!.type.toLowerCase() == 'transfer';
+      if (!isEditingTransfer && selectedCategoryId == null) {
         MessageService.showErrorAlert(
           context: context,
           message: context.l10n.selectCategory,
@@ -4010,14 +4039,26 @@ class _UnifiedAddTransactionSheetState
       final accId = int.tryParse(selectedAccountId);
       try {
         if (editingTx != null) {
+          final repaymentCardAmt = editingTx.isCreditCardRepayment
+              ? editingTx.computeRepaymentCardAmount(amount)
+              : editingTx.destinationAmount;
           await widget.homeState!._walletRepository.updateTransaction(
             editingTx.id,
             title: editingTx.title,
             description: descriptionController.text,
             amount: amount,
-            type: isIncome ? 'Deposit' : 'Withdrawal',
-            categoryId: selectedCategoryId!,
-            accountId: accId,
+            type: isEditingTransfer
+                ? editingTx.type
+                : (isIncome ? 'Deposit' : 'Withdrawal'),
+            categoryId: isEditingTransfer
+                ? editingTx.categoryId
+                : selectedCategoryId,
+            accountId: isEditingTransfer ? editingTx.accountId : accId,
+            toAccountId: isEditingTransfer ? editingTx.toAccountId : null,
+            currency: isEditingTransfer ? editingTx.currency : null,
+            exchangeRate: isEditingTransfer ? editingTx.exchangeRate : null,
+            destinationAmount: isEditingTransfer ? repaymentCardAmt : null,
+            tags: editingTx.tags,
             transactionDate: selectedDate,
             isRecurring: editingTx.isRecurring,
             recurringInterval: editingTx.recurringInterval,
@@ -4574,6 +4615,60 @@ class _UnifiedAddTransactionSheetState
                                       ),
                                     ),
 
+                                    if (widget.editing != null &&
+                                        widget.homeState != null) ...[
+                                      IconButton(
+                                        key: const Key('edit_tx_delete_btn'),
+                                        onPressed: isSubmitting
+                                            ? null
+                                            : () async {
+                                                final confirmed = await showDialog<bool>(
+                                                  context: context,
+                                                  builder: (dlgCtx) => AlertDialog(
+                                                    title: Text(
+                                                      context.l10n.deleteTransaction,
+                                                    ),
+                                                    content: Text(
+                                                      context.l10n.confirmDeleteTransaction(
+                                                        widget.editing!.title,
+                                                      ),
+                                                    ),
+                                                    actions: [
+                                                      TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.pop(dlgCtx, false),
+                                                        child: Text(context.l10n.cancel),
+                                                      ),
+                                                      TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.pop(dlgCtx, true),
+                                                        child: Text(
+                                                          context.l10n.delete,
+                                                          style: const TextStyle(
+                                                            color: Color(0xFFF43F5E),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                );
+                                                if (confirmed == true && mounted) {
+                                                  setState(() => isSubmitting = true);
+                                                  await widget.homeState!
+                                                      ._deleteTransaction(widget.editing!);
+                                                  if (context.mounted) {
+                                                    Navigator.pop(context);
+                                                  }
+                                                }
+                                              },
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          color: Color(0xFFF43F5E),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                    ],
+
                                     // Confirm Button (✓)
                                     if (isIOSSheet)
                                       GlassButton.custom(
@@ -5021,7 +5116,7 @@ class _UnifiedAddTransactionSheetState
                                                       Flexible(
                                                         fit: FlexFit.loose,
                                                         child: IntrinsicWidth(
-                                                          child: TextFormField(
+                                                          child: TextField(
                                                             controller:
                                                                 amountController,
                                                             focusNode:
@@ -5275,6 +5370,14 @@ class _UnifiedAddTransactionSheetState
                                         ),
 
                                         const SizedBox(height: 14),
+
+                                        if (widget.editing != null &&
+                                            widget.editing!.isCreditCardRepayment)
+                                          _buildCreditCardRepaymentEditSummary(
+                                            widget.editing!,
+                                            isDarkMode: isDarkMode,
+                                            isAr: isAr,
+                                          ),
 
                                         if (isAssetOperatingMode &&
                                             hasValidSelectedWallet &&
@@ -7167,163 +7270,16 @@ class _UnifiedAddTransactionSheetState
                                           crossAxisAlignment:
                                               CrossAxisAlignment.stretch,
                                           children: [
-                                            // Search Bar
-                                            Container(
-                                              height: 46,
-                                              decoration: BoxDecoration(
-                                                color: isGlass
-                                                    ? (isDarkMode
-                                                          ? Colors.white
-                                                                .withValues(
-                                                                  alpha: 0.08,
-                                                                )
-                                                          : Colors.white
-                                                                .withValues(
-                                                                  alpha: 0.52,
-                                                                ))
-                                                    : (isDarkMode
-                                                          ? const Color(
-                                                              0xFF18181B,
-                                                            )
-                                                          : const Color(
-                                                              0xFFF4F4F5,
-                                                            )),
-                                                borderRadius:
-                                                    BorderRadius.circular(14),
-                                                border: Border.all(
-                                                  color: isGlass
-                                                      ? (isDarkMode
-                                                            ? Colors.white
-                                                                  .withValues(
-                                                                    alpha: 0.12,
-                                                                  )
-                                                            : Colors.white
-                                                                  .withValues(
-                                                                    alpha: 0.85,
-                                                                  ))
-                                                      : (isDarkMode
-                                                            ? const Color(
-                                                                0xFF27272A,
-                                                              )
-                                                            : const Color(
-                                                                0xFFE4E4E7,
-                                                              )),
-                                                  width: isGlass ? 0.8 : 1.0,
-                                                ),
-                                                boxShadow: isGlass
-                                                    ? [
-                                                        BoxShadow(
-                                                          color: Colors.black
-                                                              .withValues(
-                                                                alpha:
-                                                                    isDarkMode
-                                                                    ? 0.12
-                                                                    : 0.03,
-                                                              ),
-                                                          blurRadius: 6,
-                                                          offset: const Offset(
-                                                            0,
-                                                            1,
-                                                          ),
-                                                        ),
-                                                      ]
-                                                    : null,
-                                              ),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 14,
-                                                  ),
-                                              child: Row(
-                                                children: [
-                                                  Icon(
-                                                    Icons.search_rounded,
-                                                    size: 21,
-                                                    color: isDarkMode
-                                                        ? Colors.grey[500]
-                                                        : Colors.grey[400],
-                                                  ),
-                                                  const SizedBox(width: 10),
-                                                  Expanded(
-                                                    child: TextField(
-                                                      controller:
-                                                          categorySearchController,
-                                                      keyboardAppearance:
-                                                          isDarkMode
-                                                          ? Brightness.dark
-                                                          : Brightness.light,
-                                                      onChanged: (val) {
-                                                        setState(() {
-                                                          categorySearchQuery =
-                                                              val;
-                                                        });
-                                                      },
-                                                      style: TextStyle(
-                                                        fontSize: 14.5,
-                                                        color: isDarkMode
-                                                            ? Colors.white
-                                                            : Colors.black,
-                                                      ),
-                                                      decoration: InputDecoration(
-                                                        filled: false,
-                                                        fillColor:
-                                                            Colors.transparent,
-                                                        hintText: context
-                                                            .l10n
-                                                            .searchCategories2,
-                                                        hintStyle: TextStyle(
-                                                          fontSize: 14,
-                                                          color: isDarkMode
-                                                              ? Colors.grey[500]
-                                                              : Colors
-                                                                    .grey[400],
-                                                        ),
-                                                        border:
-                                                            InputBorder.none,
-                                                        focusedBorder:
-                                                            InputBorder.none,
-                                                        enabledBorder:
-                                                            InputBorder.none,
-                                                        disabledBorder:
-                                                            InputBorder.none,
-                                                        errorBorder:
-                                                            InputBorder.none,
-                                                        isDense: true,
-                                                        contentPadding:
-                                                            EdgeInsets.zero,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  if (categorySearchQuery
-                                                      .isNotEmpty)
-                                                    GestureDetector(
-                                                      behavior: HitTestBehavior
-                                                          .opaque,
-                                                      onTap: () {
-                                                        categorySearchController
-                                                            .clear();
-                                                        setState(() {
-                                                          categorySearchQuery =
-                                                              '';
-                                                        });
-                                                      },
-                                                      child: Padding(
-                                                        padding:
-                                                            const EdgeInsets.all(
-                                                              4,
-                                                            ),
-                                                        child: Icon(
-                                                          Icons.cancel_rounded,
-                                                          size: 17,
-                                                          color: isDarkMode
-                                                              ? Colors.grey[400]
-                                                              : Colors
-                                                                    .grey[500],
-                                                        ),
-                                                      ),
-                                                    ),
-                                                ],
-                                              ),
+                                            AppAdaptiveSearchField(
+                                              controller: categorySearchController,
+                                              placeholder:
+                                                  context.l10n.searchCategories2,
+                                              onChanged: (value) {
+                                                setState(() =>
+                                                    categorySearchQuery = value);
+                                              },
                                             ),
+
 
                                             // Grouped Categories Cards (Matching Categories Management screen)
                                             const SizedBox(height: 14),
@@ -8357,6 +8313,79 @@ class _UnifiedAddTransactionSheetState
     );
   }
 
+  Widget _buildCreditCardRepaymentEditSummary(
+    WalletTransaction tx, {
+    required bool isDarkMode,
+    required bool isAr,
+  }) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: amountController,
+      builder: (context, value, _) {
+        final normalized = _cleanNumberString(value.text);
+        final currentSourceAmt = double.tryParse(normalized) ?? tx.amount;
+        final cardAmt = tx.computeRepaymentCardAmount(currentSourceAmt);
+        final cardMatches = (widget.homeState?._customAccounts ?? const [])
+            .where((a) => a.id == tx.toAccountId?.toString());
+        final cardCurrency =
+            cardMatches.isNotEmpty ? cardMatches.first.currency : 'EGP';
+        final isCross =
+            tx.currency.toUpperCase() != cardCurrency.toUpperCase() ||
+            (tx.exchangeRate != null && tx.exchangeRate != 1.0);
+        final fmt = NumberFormat('#,##0.##', 'en_US');
+        final ratePerSource = tx.effectiveCardPerSourceRate;
+
+        return Container(
+          key: const Key('cc_repayment_edit_summary'),
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: isDarkMode
+                ? Colors.blue.withValues(alpha: 0.14)
+                : Colors.blue.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.blue.withValues(alpha: 0.25)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isAr
+                    ? 'تعديل مبلغ الخصم من ${tx.accountName ?? 'حساب الدفع'} (${tx.currency})'
+                    : 'Editing deducted amount from ${tx.accountName ?? 'payment account'} (${tx.currency})',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                isAr
+                    ? 'سيتم تخفيض دين البطاقة بمقدار: ${fmt.format(cardAmt)} $cardCurrency'
+                    : 'Card debt reduction: ${fmt.format(cardAmt)} $cardCurrency',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (isCross) ...[
+                const SizedBox(height: 2),
+                Text(
+                  isAr
+                      ? 'سعر الصرف المحفوظ: 1 ${tx.currency} = ${fmt.format(ratePerSource)} $cardCurrency'
+                      : 'Stored rate: 1 ${tx.currency} = ${fmt.format(ratePerSource)} $cardCurrency',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: isDarkMode ? Colors.white70 : Colors.black54,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildAssetCurrencyConversionCard({
     required String assetCurrency,
     required String walletCurrency,
@@ -8454,7 +8483,7 @@ class _UnifiedAddTransactionSheetState
                     ],
                   ),
                 ),
-                TextField(
+                AppAdaptiveTextField(
                   key: const ValueKey('asset_converted_amount'),
                   controller: convertedAmountController,
                   focusNode: convertedAmountFocusNode,

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
@@ -834,8 +835,7 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
   }
 
   String _formatAmount(double amount) {
-    final formatter = NumberFormat('#,##0', 'en_US');
-    return '${widget.currency} ${formatter.format(amount)}';
+    return '${widget.currency} ${MoneyFormatter.format(amount)}';
   }
 
   @override
@@ -1740,8 +1740,7 @@ class _CategoryTransactionsContent extends StatelessWidget {
   });
 
   String _formatAmount(double amount) {
-    final formatter = NumberFormat('#,##0', 'en_US');
-    return '$currency ${formatter.format(amount)}';
+    return '$currency ${MoneyFormatter.format(amount)}';
   }
 
   @override

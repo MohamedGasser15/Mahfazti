@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_search_field.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:intl/intl.dart';
@@ -17,6 +18,7 @@ import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/themes/app_surfaces.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/navigation_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
@@ -173,9 +175,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
   String _formatAmount(double amount) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final symbol = getCurrencySymbol(_currencyCode ?? 'EGP', isAr: isAr);
-    // Trailing zeros trimmed: 500.00 → 500, 500.50 → 500.5
-    final formatter = NumberFormat('#,##0.##', 'en_US');
-    return '$symbol ${formatter.format(amount)}';
+    return '$symbol ${MoneyFormatter.format(amount)}';
   }
 
   String _getCacheKey() {
@@ -343,6 +343,15 @@ class _TransactionsPageState extends State<TransactionsPage> {
     });
   }
 
+  void _clearSearch() {
+    _searchController.clear();
+    _searchFocusNode.unfocus();
+    setState(() {
+      _searchQuery = '';
+      _applySearchFilter();
+    });
+  }
+
   void _applySort() {
     if (_sortBy == 'newest') {
       _filteredTransactions.sort(
@@ -426,15 +435,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
     _filteredTransactions = list;
     _applySort();
-  }
-
-  void _clearSearch() {
-    _searchController.clear();
-    _searchFocusNode.unfocus();
-    setState(() {
-      _searchQuery = '';
-      _applySearchFilter();
-    });
   }
 
   void _onScroll() {
@@ -785,7 +785,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   ? _buildIosList(isDarkMode, hasActiveDateFilter)
                   : _buildAndroidList(isDarkMode, hasActiveDateFilter),
 
-              // Floating Bottom Search Bar (iOS Authentic Liquid Glass)
+              // Floating bottom search field on iOS.
               // Automatically hides when modal sheet opens to prevent show-through
               if (isIOS)
                 ValueListenableBuilder<bool>(
@@ -898,7 +898,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
         if (!isIOS)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-            child: _buildAndroidSearchBar(isDarkMode),
+            child: _buildAndroidSearchBar(),
           ),
 
         // 2. Categories Horizontal Scroll List (replaces old TypeFilter tabs)
@@ -2133,76 +2133,15 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
   // ================== Search Bar (Android) ==================
 
-  Widget _buildAndroidSearchBar(bool isDarkMode) {
-    final cardBg = isDarkMode ? const Color(0xFF141418) : Colors.white;
-    final borderColor = isDarkMode
-        ? const Color(0xFF27272A)
-        : const Color(0xFFE4E4E7);
-
-    return Container(
-      height: 48,
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDarkMode ? 0.35 : 0.06),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
-        children: [
-          Icon(
-            Icons.search_rounded,
-            size: 20,
-            color: isDarkMode
-                ? const Color(0xFFA1A1AA)
-                : const Color(0xFF71717A),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: _searchController,
-              focusNode: _searchFocusNode,
-              keyboardAppearance: isDarkMode
-                  ? Brightness.dark
-                  : Brightness.light,
-              decoration: InputDecoration(
-                hintText: context.l10n.searchTransactions,
-                hintStyle: TextStyle(
-                  color: isDarkMode
-                      ? const Color(0xFFA1A1AA)
-                      : const Color(0xFF71717A),
-                  fontSize: 14,
-                ),
-                border: InputBorder.none,
-                isDense: true,
-              ),
-              style: TextStyle(
-                color: isDarkMode ? Colors.white : Colors.black,
-                fontSize: 14,
-              ),
-              onChanged: (val) {
-                setState(() => _searchQuery = val);
-                _applySearchFilter();
-              },
-            ),
-          ),
-          if (_searchQuery.isNotEmpty)
-            IconButton(
-              icon: Icon(
-                Icons.clear_rounded,
-                size: 18,
-                color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
-              ),
-              onPressed: _clearSearch,
-            ),
-        ],
-      ),
+  Widget _buildAndroidSearchBar() {
+    return AppAdaptiveSearchField(
+      controller: _searchController,
+      focusNode: _searchFocusNode,
+      placeholder: context.l10n.searchTransactions,
+      onChanged: (value) {
+        setState(() => _searchQuery = value);
+        _applySearchFilter();
+      },
     );
   }
 
@@ -2555,7 +2494,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
       final target = allAccounts.where((a) => a.id == assetId).firstOrNull;
       if (target == null || !mounted) return;
       final financialAccounts = allAccounts
-          .where((a) => a.isFinancialAccount && !a.isArchived)
+          .where((a) => a.isLiquidPaymentAccount)
           .toList();
       await AssetAccountDetailsModal.show(
         context,

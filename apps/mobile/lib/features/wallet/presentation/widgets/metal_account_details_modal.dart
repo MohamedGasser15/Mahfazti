@@ -2,12 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_text_field.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_search_field.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_wallet/core/services/message_service.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/widgets/app_icon_picker_modal.dart';
 import 'package:my_wallet/features/wallet/data/models/metal_models.dart';
@@ -37,7 +40,7 @@ class MetalAccountDetailsModal extends StatefulWidget {
   }) {
     if (Platform.isIOS) {
       final isDark = Theme.of(context).brightness == Brightness.dark;
-      final surface = isDark ? const Color(0xFF1B1D21) : const Color(0xFFF7F8F8);
+      final surface = isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8);
       final sheetController = GlassModalSheetController();
       final glassSettings = LiquidGlassSettings(
         thickness: 0,
@@ -81,7 +84,7 @@ class MetalAccountDetailsModal extends StatefulWidget {
         enableSaturationGlow: false,
         fillThreshold: 1.0,
         expandedColor: const Color(0xFFF7F8F8),
-        expandedDarkColor: const Color(0xFF1B1D21),
+        expandedDarkColor: const Color(0xFF16161A),
         quality: GlassQuality.minimal,
         settings: glassSettings,
         halfSettings: glassSettings,
@@ -573,7 +576,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
 
     // Premium dark luxury palette matching user screenshot
     final bgColor = isIOS
-        ? (isDark ? const Color(0xFF1B1D21) : const Color(0xFFF7F8F8))
+        ? (isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8))
         : (isDark ? const Color(0xFF16161A) : const Color(0xFFF8F9FA));
     final borderColor = isDark
         ? const Color(0xFF26262E)
@@ -996,7 +999,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
   }
 
   Widget _buildIosHistoryCard(bool isDark, bool isAr, bool isGold) {
-    final cardColor = isDark ? const Color(0xFF25272C) : Colors.white;
+    final cardColor = isDark ? const Color(0xFF242428) : Colors.white;
     final border = isDark ? const Color(0xFF33363D) : const Color(0xFFE9EBEA);
     final textColor = isDark ? const Color(0xFFF5F6F6) : const Color(0xFF17191B);
     final muted = isDark ? const Color(0xFF9FA9B0) : const Color(0xFF7B858C);
@@ -1080,7 +1083,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
     final iconBg = isGold
         ? (isDark ? const Color(0xFF443922) : const Color(0xFFF4EBD7))
         : (isDark ? const Color(0xFF35414C) : const Color(0xFFE8EFF3));
-    final cardColor = isDark ? const Color(0xFF25272C) : Colors.white;
+    final cardColor = isDark ? const Color(0xFF242428) : Colors.white;
     final border = isDark ? const Color(0xFF33363D) : const Color(0xFFE9EBEA);
     final number = NumberFormat('#,##0.##', 'en_US');
 
@@ -2487,7 +2490,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    TextField(
+                    AppAdaptiveTextField(
                       controller: weightController,
                       style: TextStyle(
                         fontSize: 15,
@@ -2564,7 +2567,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    TextField(
+                    AppAdaptiveTextField(
                       controller: pricePerGramController,
                       style: TextStyle(
                         fontSize: 15,
@@ -2574,6 +2577,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
+                      inputFormatters: const [MoneyInputFormatter()],
                       decoration: InputDecoration(
                         hintText: isHistoricalPurchase()
                             ? (context.l10n.enterThePricePaidOnThat)
@@ -2885,7 +2889,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                     const SizedBox(height: 10),
 
                     // Notes
-                    TextField(
+                    AppAdaptiveTextField(
                       controller: noteController,
                       style: TextStyle(
                         fontSize: 14,
@@ -3185,7 +3189,9 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                                             0);
                                   if (unitPrice > 0) {
                                     receivedAmountController.text =
-                                        (w * unitPrice).toStringAsFixed(0);
+                                        MoneyFormatter.formatForInput(
+                                          w * unitPrice,
+                                        );
                                   }
                                 }
                               });
@@ -3318,7 +3324,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    TextField(
+                    AppAdaptiveTextField(
                       controller: weightController,
                       style: TextStyle(
                         fontSize: 15,
@@ -3365,7 +3371,9 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                                       0);
                             if (unitPrice > 0) {
                               receivedAmountController.text =
-                                  (parsedW * unitPrice).toStringAsFixed(0);
+                                  MoneyFormatter.formatForInput(
+                                    parsedW * unitPrice,
+                                  );
                             }
                           }
                         });
@@ -3400,7 +3408,9 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                                             0);
                                   if (unitPrice > 0) {
                                     receivedAmountController.text =
-                                        (w * unitPrice).toStringAsFixed(0);
+                                        MoneyFormatter.formatForInput(
+                                          w * unitPrice,
+                                        );
                                   }
                                 }
                               }),
@@ -3523,7 +3533,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      TextField(
+                      AppAdaptiveTextField(
                         controller: receivedAmountController,
                         style: TextStyle(
                           fontSize: 15,
@@ -3533,6 +3543,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
+                        inputFormatters: const [MoneyInputFormatter()],
                         decoration: InputDecoration(
                           hintText: context.l10n.eG40000,
                           hintStyle: TextStyle(color: hintColor, fontSize: 14),
@@ -3786,7 +3797,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                     const SizedBox(height: 10),
 
                     // Notes
-                    TextField(
+                    AppAdaptiveTextField(
                       controller: noteController,
                       style: TextStyle(
                         fontSize: 14,
@@ -4507,7 +4518,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                                         width: 1.0,
                                       ),
                                     ),
-                                    child: TextField(
+                                    child: AppAdaptiveTextField(
                                       controller: nameController,
                                       style: TextStyle(
                                         fontSize: 16,
@@ -4747,7 +4758,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                                             BorderRadius.circular(14),
                                       ),
                                       child: Text(
-                                        '$selectedCurrency ${NumberFormat('#,##0.00').format(currentKaratPrice)}',
+                                        '$selectedCurrency ${MoneyFormatter.format(currentKaratPrice)}',
                                         style: TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w800,
@@ -4765,7 +4776,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                                           width: 1.0,
                                         ),
                                       ),
-                                      child: TextField(
+                                      child: AppAdaptiveTextField(
                                         controller: manualPriceController,
                                         keyboardType: const TextInputType
                                             .numberWithOptions(decimal: true),
@@ -4926,7 +4937,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                                           ),
                                         ),
                                         Text(
-                                          '$selectedCurrency ${NumberFormat('#,##0.00').format(estimatedVal)}',
+                                          '$selectedCurrency ${MoneyFormatter.format(estimatedVal)}',
                                           style: TextStyle(
                                             fontSize: 18,
                                             fontWeight: FontWeight.w800,
@@ -5081,7 +5092,9 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
   ) async {
     final search = TextEditingController();
     var query = '';
-    final background = isDark ? const Color(0xFF121214) : Colors.white;
+    final background = isDark
+        ? (Platform.isIOS ? const Color(0xFF16161A) : const Color(0xFF121214))
+        : Colors.white;
     final foreground = isDark ? Colors.white : const Color(0xFF18181B);
     final muted = isDark ? const Color(0xFFA1A1AA) : const Color(0xFF71717A);
 
@@ -5097,22 +5110,11 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                     fontWeight: FontWeight.w700)),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
-              child: CupertinoTextField(
+              child: AppAdaptiveSearchField(
                 controller: search,
                 autofocus: true,
                 onChanged: (value) => refresh(() => query = value),
                 placeholder: context.l10n.searchCurrencies,
-                prefix: Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 12),
-                  child: Icon(CupertinoIcons.search, color: muted, size: 19),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
-                style: TextStyle(color: foreground),
-                cursorColor: foreground,
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF242428) : const Color(0xFFF2F2F4),
-                  borderRadius: BorderRadius.circular(13),
-                ),
               ),
             ),
             Expanded(child: ListView.builder(

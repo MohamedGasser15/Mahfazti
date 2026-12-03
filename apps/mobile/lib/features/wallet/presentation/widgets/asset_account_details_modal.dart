@@ -3,12 +3,14 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_text_field.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:intl/intl.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/services/message_service.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/widgets/app_icon_picker_modal.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
 import 'package:my_wallet/features/wallet/data/models/asset_models.dart';
@@ -24,7 +26,7 @@ Future<T?> _presentDirectValuationGlassSheet<T>({
   required GlassSheetState initialState,
   required WidgetBuilder builder,
 }) {
-  final surface = isDark ? const Color(0xFF1B1D21) : const Color(0xFFF7F8F8);
+  final surface = isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8);
   final glassSettings = LiquidGlassSettings(
     thickness: 0,
     blur: 0,
@@ -63,7 +65,7 @@ Future<T?> _presentDirectValuationGlassSheet<T>({
     enableSaturationGlow: false,
     fillThreshold: 1.0,
     expandedColor: const Color(0xFFF7F8F8),
-    expandedDarkColor: const Color(0xFF1B1D21),
+    expandedDarkColor: const Color(0xFF16161A),
     quality: GlassQuality.minimal,
     settings: glassSettings,
     halfSettings: glassSettings,
@@ -369,6 +371,7 @@ class AssetAccountDetailsModal extends StatefulWidget {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
+                        inputFormatters: const [MoneyInputFormatter()],
                         onChanged: (_) => setDialogState(() {}),
                         style: TextStyle(
                           fontSize: 34,
@@ -610,47 +613,48 @@ class AssetAccountDetailsModal extends StatefulWidget {
       initialIsTopUp: isTopUp,
       recoverableCapital: recoverableCapital,
       fetchExchangeRate: fetchExchangeRate ?? accountRepository.getExchangeRate,
-      onSubmit: ({
-        required bool isTopUp,
-        required double amount,
-        required String title,
-        required String note,
-        required DateTime date,
-        required String? financialAccountId,
-        required double? exchangeRate,
-        double? newAssetValue,
-      }) async {
-        await accountRepository.addAssetTransaction(account.id, {
-          'type': isTopUp ? 'AddCapital' : 'WithdrawCapital',
-          'amount': amount,
-          'transactionDate': date.toIso8601String(),
-          'title': title.isNotEmpty
-              ? title
-              : (isTopUp
-                    ? (isAr ? 'إيداع رأس مال' : 'Top up')
-                    : (isAr ? 'سحب رأس مال' : 'Withdraw')),
-          'notes': note.isNotEmpty ? note : null,
-          'financialAccountId': financialAccountId != null
-              ? int.tryParse(financialAccountId)
-              : null,
-          if (exchangeRate != null && exchangeRate > 0)
-            'exchangeRate': exchangeRate,
-          if (newAssetValue != null) 'newAssetValue': newAssetValue,
-        });
-        await onAccountUpdated();
-        if (context.mounted) {
-          MessageService.showSuccess(
-            context: context,
-            message: isTopUp
-                ? (isAr
-                      ? 'تم إيداع رأس المال بنجاح'
-                      : 'Capital added successfully')
-                : (isAr
-                      ? 'تم سحب رأس المال بنجاح'
-                      : 'Capital withdrawn successfully'),
-          );
-        }
-      },
+      onSubmit:
+          ({
+            required bool isTopUp,
+            required double amount,
+            required String title,
+            required String note,
+            required DateTime date,
+            required String? financialAccountId,
+            required double? exchangeRate,
+            double? newAssetValue,
+          }) async {
+            await accountRepository.addAssetTransaction(account.id, {
+              'type': isTopUp ? 'AddCapital' : 'WithdrawCapital',
+              'amount': amount,
+              'transactionDate': date.toIso8601String(),
+              'title': title.isNotEmpty
+                  ? title
+                  : (isTopUp
+                        ? (isAr ? 'إيداع رأس مال' : 'Top up')
+                        : (isAr ? 'سحب رأس مال' : 'Withdraw')),
+              'notes': note.isNotEmpty ? note : null,
+              'financialAccountId': financialAccountId != null
+                  ? int.tryParse(financialAccountId)
+                  : null,
+              if (exchangeRate != null && exchangeRate > 0)
+                'exchangeRate': exchangeRate,
+              if (newAssetValue != null) 'newAssetValue': newAssetValue,
+            });
+            await onAccountUpdated();
+            if (context.mounted) {
+              MessageService.showSuccess(
+                context: context,
+                message: isTopUp
+                    ? (isAr
+                          ? 'تم إيداع رأس المال بنجاح'
+                          : 'Capital added successfully')
+                    : (isAr
+                          ? 'تم سحب رأس المال بنجاح'
+                          : 'Capital withdrawn successfully'),
+              );
+            }
+          },
     );
   }
 
@@ -670,7 +674,7 @@ class AssetAccountDetailsModal extends StatefulWidget {
     final accountRepository = AccountRepository();
     final currentAccount = account;
     final activeWallets = availableFinancialAccounts
-        .where((a) => !a.isArchived && a.isFinancialAccount)
+        .where((a) => a.isLiquidPaymentAccount)
         .toList();
     final bool canComputePnl =
         hasReliableCostBasis && purchaseBasis != null && purchaseBasis > 0;
@@ -1234,6 +1238,7 @@ class AssetAccountDetailsModal extends StatefulWidget {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
+                        inputFormatters: const [MoneyInputFormatter()],
                         onChanged: (_) => setDialogState(() {}),
                         style: TextStyle(
                           fontSize: 34,
@@ -1514,7 +1519,7 @@ class AssetAccountDetailsModal extends StatefulWidget {
                               ),
                               SizedBox(
                                 width: 92,
-                                child: TextField(
+                                child: AppAdaptiveTextField(
                                   controller: rateController,
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
@@ -1913,7 +1918,7 @@ class AssetAccountDetailsModal extends StatefulWidget {
     if (Platform.isIOS) {
       final isDark = Theme.of(context).brightness == Brightness.dark;
       final surface = isDark
-          ? const Color(0xFF1B1D21)
+          ? const Color(0xFF16161A)
           : const Color(0xFFF7F8F8);
       final sheetController = GlassModalSheetController();
       final glassSettings = LiquidGlassSettings(
@@ -1939,7 +1944,7 @@ class AssetAccountDetailsModal extends StatefulWidget {
         controller: sheetController,
         halfSize: 0.68,
         fullSize: 0.92,
-        initialState: GlassSheetState.half,
+        initialState: GlassSheetState.full,
         topBorderRadius: 38,
         fullTopBorderRadius: 38,
         bottomMargin: 0,
@@ -1958,7 +1963,7 @@ class AssetAccountDetailsModal extends StatefulWidget {
         enableSaturationGlow: false,
         fillThreshold: 1.0,
         expandedColor: const Color(0xFFF7F8F8),
-        expandedDarkColor: const Color(0xFF1B1D21),
+        expandedDarkColor: const Color(0xFF16161A),
         quality: GlassQuality.minimal,
         settings: glassSettings,
         halfSettings: glassSettings,
@@ -2192,6 +2197,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     final systemBottomInset = MediaQueryData.fromView(
       View.of(context),
     ).padding.bottom;
@@ -2270,306 +2276,322 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                                 ),
                               ),
                             )
-                          : RefreshIndicator(
-                              onRefresh: _loadDetails,
-                              child: ListView(
-                                controller: isIOS
-                                    ? ScrollControllerProvider.of(
-                                        context,
-                                      )?.controller
-                                    : null,
-                                physics: isIOS
-                                    ? const BouncingScrollPhysics(
-                                        parent: AlwaysScrollableScrollPhysics(),
-                                      )
-                                    : const ClampingScrollPhysics(
-                                        parent: AlwaysScrollableScrollPhysics(),
-                                      ),
-                                padding: EdgeInsets.only(
-                                  left: isIOS ? 16 : 18,
-                                  right: isIOS ? 16 : 18,
-                                  top: isIOS ? 18 : 16,
-                                  bottom: isIOS
-                                      ? ((systemBottomInset > 12
-                                                ? systemBottomInset
-                                                : 16) +
-                                            16)
-                                      : 40,
-                                ),
-                                children: isIOS
-                                    ? [
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 48,
-                                          ),
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(
-                                                currentAccount.name,
-                                                textAlign: TextAlign.center,
-                                                style: TextStyle(
-                                                  fontSize: 17,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: isDark
-                                                      ? Colors.white
-                                                      : Colors.black,
-                                                ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                              if (currentAccount
-                                                      .excludeFromTotal &&
-                                                  !currentAccount
-                                                      .isArchived) ...[
-                                                const SizedBox(height: 2),
+                          : Padding(
+                              padding: EdgeInsets.only(bottom: keyboardInset),
+                              child: RefreshIndicator(
+                                onRefresh: _loadDetails,
+                                child: ListView(
+                                  controller: isIOS
+                                      ? ScrollControllerProvider.of(
+                                          context,
+                                        )?.controller
+                                      : null,
+                                  physics: isIOS
+                                      ? const BouncingScrollPhysics(
+                                          parent:
+                                              AlwaysScrollableScrollPhysics(),
+                                        )
+                                      : const ClampingScrollPhysics(
+                                          parent:
+                                              AlwaysScrollableScrollPhysics(),
+                                        ),
+                                  padding: EdgeInsets.only(
+                                    left: isIOS ? 16 : 18,
+                                    right: isIOS ? 16 : 18,
+                                    top: isIOS ? 18 : 16,
+                                    bottom: isIOS
+                                        ? ((systemBottomInset > 12
+                                                  ? systemBottomInset
+                                                  : 16) +
+                                              16)
+                                        : 40,
+                                  ),
+                                  children: isIOS
+                                      ? [
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 48,
+                                            ),
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
                                                 Text(
-                                                  context.l10n.hiddenFromWealth,
+                                                  currentAccount.name,
+                                                  textAlign: TextAlign.center,
                                                   style: TextStyle(
-                                                    fontSize: 10.5,
-                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 17,
+                                                    fontWeight: FontWeight.w800,
                                                     color: isDark
-                                                        ? Colors.grey[400]
-                                                        : Colors.grey[600],
+                                                        ? Colors.white
+                                                        : Colors.black,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                                if (currentAccount
+                                                        .excludeFromTotal &&
+                                                    !currentAccount
+                                                        .isArchived) ...[
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    context
+                                                        .l10n
+                                                        .hiddenFromWealth,
+                                                    style: TextStyle(
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: isDark
+                                                          ? Colors.grey[400]
+                                                          : Colors.grey[600],
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(height: 14),
+                                          if (currentAccount.isArchived) ...[
+                                            _buildArchivedSummaryCard(
+                                              isDark,
+                                              isAr,
+                                              currentAccount,
+                                              cat,
+                                            ),
+                                            const SizedBox(height: 12),
+                                            _buildIosMetricCardsRow(
+                                              isDark,
+                                              isAr,
+                                              currentAccount,
+                                              cat,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            _buildOperatingSummaryCard(
+                                              isDark,
+                                              isAr,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            _buildArchivedTransactionsCard(
+                                              isDark,
+                                              isAr,
+                                              currentAccount,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            _buildIosDetailsSection(
+                                              isDark,
+                                              isAr,
+                                              currentAccount,
+                                              cat,
+                                              readOnly: true,
+                                            ),
+                                          ] else ...[
+                                            _buildIosHeroValuation(
+                                              isDark,
+                                              isAr,
+                                              currentAccount,
+                                              cat,
+                                            ),
+                                            const SizedBox(height: 12),
+                                            _buildIosMetricCardsRow(
+                                              isDark,
+                                              isAr,
+                                              currentAccount,
+                                              cat,
+                                            ),
+                                            const SizedBox(height: 16),
+                                            _buildIosActionsSection(
+                                              isDark,
+                                              isAr,
+                                              cat,
+                                            ),
+                                          ],
+                                        ]
+                                      : [
+                                          Padding(
+                                            padding:
+                                                const EdgeInsetsDirectional.only(
+                                                  end: 48,
+                                                ),
+                                            child: Row(
+                                              children: [
+                                                Container(
+                                                  width: 42,
+                                                  height: 42,
+                                                  decoration: BoxDecoration(
+                                                    color: isDark
+                                                        ? Colors.white10
+                                                        : Colors.black
+                                                              .withValues(
+                                                                alpha: 0.05,
+                                                              ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          12,
+                                                        ),
+                                                    border: Border.all(
+                                                      color: isDark
+                                                          ? Colors.white12
+                                                          : Colors.black12,
+                                                      width: 1,
+                                                    ),
+                                                  ),
+                                                  child: Icon(
+                                                    currentAccount.icon,
+                                                    color: isDark
+                                                        ? Colors.white
+                                                        : Colors.black,
+                                                    size: 22,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Text(
+                                                        currentAccount.name,
+                                                        style: TextStyle(
+                                                          fontSize: 17,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          color: isDark
+                                                              ? Colors.white
+                                                              : Colors.black,
+                                                        ),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                                      const SizedBox(height: 2),
+                                                      Row(
+                                                        children: [
+                                                          Text(
+                                                            _getCategoryLabel(
+                                                              cat,
+                                                              isAr,
+                                                            ),
+                                                            style: TextStyle(
+                                                              fontSize: 12,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w600,
+                                                              color: isDark
+                                                                  ? Colors
+                                                                        .grey[400]
+                                                                  : Colors
+                                                                        .grey[600],
+                                                            ),
+                                                          ),
+                                                          if (currentAccount
+                                                                  .excludeFromTotal &&
+                                                              !currentAccount
+                                                                  .isArchived) ...[
+                                                            const SizedBox(
+                                                              width: 6,
+                                                            ),
+                                                            Container(
+                                                              padding:
+                                                                  const EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        6,
+                                                                    vertical: 2,
+                                                                  ),
+                                                              decoration: BoxDecoration(
+                                                                color: Colors
+                                                                    .amber
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          0.15,
+                                                                    ),
+                                                                borderRadius:
+                                                                    BorderRadius.circular(
+                                                                      6,
+                                                                    ),
+                                                              ),
+                                                              child: Text(
+                                                                context
+                                                                    .l10n
+                                                                    .hiddenFromWealth,
+                                                                style: const TextStyle(
+                                                                  fontSize: 10,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700,
+                                                                  color: Colors
+                                                                      .amber,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ],
+                                                      ),
+                                                    ],
                                                   ),
                                                 ),
                                               ],
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(height: 14),
-                                        if (currentAccount.isArchived) ...[
-                                          _buildArchivedSummaryCard(
-                                            isDark,
-                                            isAr,
-                                            currentAccount,
-                                            cat,
-                                          ),
-                                          const SizedBox(height: 12),
-                                          _buildIosMetricCardsRow(
-                                            isDark,
-                                            isAr,
-                                            currentAccount,
-                                            cat,
+                                            ),
                                           ),
                                           const SizedBox(height: 16),
+
+                                          if (currentAccount.isArchived) ...[
+                                            _buildArchivedSummaryCard(
+                                              isDark,
+                                              isAr,
+                                              currentAccount,
+                                              cat,
+                                            ),
+                                            const SizedBox(height: 16),
+                                          ] else ...[
+                                            // 1. Hero Valuation Card (Asset Valuation)
+                                            _buildHeroValuationCard(
+                                              isDark,
+                                              isAr,
+                                              currentAccount,
+                                            ),
+                                            const SizedBox(height: 16),
+
+                                            // 2. Action Buttons Bar
+                                            _buildActionButtonsBar(
+                                              isDark,
+                                              isAr,
+                                              cat,
+                                            ),
+                                            const SizedBox(height: 20),
+                                          ],
+
+                                          // 3. Operating Summary
                                           _buildOperatingSummaryCard(
                                             isDark,
                                             isAr,
                                           ),
                                           const SizedBox(height: 16),
-                                          _buildArchivedTransactionsCard(
+
+                                          // 4. Capital Movements
+                                          _buildCapitalMovementsCard(
                                             isDark,
                                             isAr,
-                                            currentAccount,
-                                          ),
-                                          const SizedBox(height: 16),
-                                          _buildIosDetailsSection(
-                                            isDark,
-                                            isAr,
-                                            currentAccount,
-                                            cat,
-                                            readOnly: true,
-                                          ),
-                                        ] else ...[
-                                          _buildIosHeroValuation(
-                                            isDark,
-                                            isAr,
-                                            currentAccount,
-                                            cat,
-                                          ),
-                                          const SizedBox(height: 12),
-                                          _buildIosMetricCardsRow(
-                                            isDark,
-                                            isAr,
-                                            currentAccount,
                                             cat,
                                           ),
                                           const SizedBox(height: 16),
-                                          _buildIosActionsSection(
-                                            isDark,
-                                            isAr,
-                                            cat,
-                                          ),
+
+                                          // 5. Fund Metrics (if MMF)
+                                          if (cat == 'fund') ...[
+                                            _buildFundMetricsCard(isDark, isAr),
+                                            const SizedBox(height: 16),
+                                          ],
+
+                                          // 6. Read-only History List when archived
+                                          if (currentAccount.isArchived)
+                                            _buildArchivedTransactionsCard(
+                                              isDark,
+                                              isAr,
+                                              currentAccount,
+                                            ),
                                         ],
-                                      ]
-                                    : [
-                                        Padding(
-                                          padding:
-                                              const EdgeInsetsDirectional.only(
-                                                end: 48,
-                                              ),
-                                          child: Row(
-                                            children: [
-                                              Container(
-                                                width: 42,
-                                                height: 42,
-                                                decoration: BoxDecoration(
-                                                  color: isDark
-                                                      ? Colors.white10
-                                                      : Colors.black.withValues(
-                                                          alpha: 0.05,
-                                                        ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(12),
-                                                  border: Border.all(
-                                                    color: isDark
-                                                        ? Colors.white12
-                                                        : Colors.black12,
-                                                    width: 1,
-                                                  ),
-                                                ),
-                                                child: Icon(
-                                                  currentAccount.icon,
-                                                  color: isDark
-                                                      ? Colors.white
-                                                      : Colors.black,
-                                                  size: 22,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 12),
-                                              Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      currentAccount.name,
-                                                      style: TextStyle(
-                                                        fontSize: 17,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                        color: isDark
-                                                            ? Colors.white
-                                                            : Colors.black,
-                                                      ),
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                    ),
-                                                    const SizedBox(height: 2),
-                                                    Row(
-                                                      children: [
-                                                        Text(
-                                                          _getCategoryLabel(
-                                                            cat,
-                                                            isAr,
-                                                          ),
-                                                          style: TextStyle(
-                                                            fontSize: 12,
-                                                            fontWeight:
-                                                                FontWeight.w600,
-                                                            color: isDark
-                                                                ? Colors
-                                                                      .grey[400]
-                                                                : Colors
-                                                                      .grey[600],
-                                                          ),
-                                                        ),
-                                                        if (currentAccount
-                                                                .excludeFromTotal &&
-                                                            !currentAccount
-                                                                .isArchived) ...[
-                                                          const SizedBox(
-                                                            width: 6,
-                                                          ),
-                                                          Container(
-                                                            padding:
-                                                                const EdgeInsets.symmetric(
-                                                                  horizontal: 6,
-                                                                  vertical: 2,
-                                                                ),
-                                                            decoration: BoxDecoration(
-                                                              color: Colors
-                                                                  .amber
-                                                                  .withValues(
-                                                                    alpha: 0.15,
-                                                                  ),
-                                                              borderRadius:
-                                                                  BorderRadius.circular(
-                                                                    6,
-                                                                  ),
-                                                            ),
-                                                            child: Text(
-                                                              context
-                                                                  .l10n
-                                                                  .hiddenFromWealth,
-                                                              style: const TextStyle(
-                                                                fontSize: 10,
-                                                                fontWeight:
-                                                                    FontWeight
-                                                                        .w700,
-                                                                color: Colors
-                                                                    .amber,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ],
-                                                      ],
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const SizedBox(height: 16),
-
-                                        if (currentAccount.isArchived) ...[
-                                          _buildArchivedSummaryCard(
-                                            isDark,
-                                            isAr,
-                                            currentAccount,
-                                            cat,
-                                          ),
-                                          const SizedBox(height: 16),
-                                        ] else ...[
-                                          // 1. Hero Valuation Card (Asset Valuation)
-                                          _buildHeroValuationCard(
-                                            isDark,
-                                            isAr,
-                                            currentAccount,
-                                          ),
-                                          const SizedBox(height: 16),
-
-                                          // 2. Action Buttons Bar
-                                          _buildActionButtonsBar(
-                                            isDark,
-                                            isAr,
-                                            cat,
-                                          ),
-                                          const SizedBox(height: 20),
-                                        ],
-
-                                        // 3. Operating Summary
-                                        _buildOperatingSummaryCard(
-                                          isDark,
-                                          isAr,
-                                        ),
-                                        const SizedBox(height: 16),
-
-                                        // 4. Capital Movements
-                                        _buildCapitalMovementsCard(
-                                          isDark,
-                                          isAr,
-                                          cat,
-                                        ),
-                                        const SizedBox(height: 16),
-
-                                        // 5. Fund Metrics (if MMF)
-                                        if (cat == 'fund') ...[
-                                          _buildFundMetricsCard(isDark, isAr),
-                                          const SizedBox(height: 16),
-                                        ],
-
-                                        // 6. Read-only History List when archived
-                                        if (currentAccount.isArchived)
-                                          _buildArchivedTransactionsCard(
-                                            isDark,
-                                            isAr,
-                                            currentAccount,
-                                          ),
-                                      ],
+                                ),
                               ),
                             ),
                       Positioned.directional(
@@ -3479,6 +3501,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
             child: CupertinoTextField(
               controller: _detailNameController,
               focusNode: _detailNameFocusNode,
+              scrollPadding: const EdgeInsets.only(bottom: 48),
               textAlign: TextAlign.end,
               textDirection: isAr ? ui.TextDirection.rtl : ui.TextDirection.ltr,
               padding: EdgeInsets.zero,
@@ -3508,6 +3531,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
             child: CupertinoTextField(
               controller: _detailNoteController,
               focusNode: _detailNoteFocusNode,
+              scrollPadding: const EdgeInsets.only(bottom: 48),
               textAlign: TextAlign.end,
               textDirection: isAr ? ui.TextDirection.rtl : ui.TextDirection.ltr,
               padding: EdgeInsets.zero,
@@ -4891,7 +4915,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
     GlassSheetState initialState = GlassSheetState.half,
     required WidgetBuilder builder,
   }) {
-    final surface = isDark ? const Color(0xFF1B1D21) : const Color(0xFFF7F8F8);
+    final surface = isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8);
     final glassSettings = LiquidGlassSettings(
       thickness: 0,
       blur: 0,
@@ -4931,7 +4955,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
       enableSaturationGlow: false,
       fillThreshold: 1.0,
       expandedColor: const Color(0xFFF7F8F8),
-      expandedDarkColor: const Color(0xFF1B1D21),
+      expandedDarkColor: const Color(0xFF16161A),
       quality: GlassQuality.minimal,
       settings: glassSettings,
       halfSettings: glassSettings,
@@ -5634,7 +5658,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
         ? '$balanceStr $currencySym'
         : '$currencySym $balanceStr';
     final activeWallets = widget.availableFinancialAccounts
-        .where((a) => !a.isArchived && a.isFinancialAccount)
+        .where((a) => a.isLiquidPaymentAccount)
         .toList();
     final defaultWallet = activeWallets.where((a) => a.isMain).firstOrNull;
     final fromCurr = currentAccount.currency.trim().toUpperCase();
@@ -5896,9 +5920,15 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
         final muted = isDark
             ? const Color(0xFFA1A1AA)
             : const Color(0xFF71717A);
-        final sheetBg = isDark ? const Color(0xFF121214) : Colors.white;
+        final sheetBg = isDark
+            ? (Platform.isIOS
+                  ? const Color(0xFF16161A)
+                  : const Color(0xFF121214))
+            : Colors.white;
         final cardBg = isDark
-            ? const Color(0xFF18181B)
+            ? (Platform.isIOS
+                  ? const Color(0xFF242428)
+                  : const Color(0xFF18181B))
             : const Color(0xFFFAFAFA);
         final trackBg = isDark
             ? const Color(0xFF1E1E22)
@@ -6482,7 +6512,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                                                 child: Directionality(
                                                   textDirection:
                                                       ui.TextDirection.ltr,
-                                                  child: TextField(
+                                                  child: AppAdaptiveTextField(
                                                     controller: rateController,
                                                     scrollPadding:
                                                         const EdgeInsets.only(
@@ -6928,7 +6958,11 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (modalCtx, setModalState) {
-            final sheetBg = isDark ? const Color(0xFF1B1B22) : Colors.white;
+            final sheetBg = isDark
+                ? (Platform.isIOS
+                      ? const Color(0xFF16161A)
+                      : const Color(0xFF1B1B22))
+                : Colors.white;
             final borderColor = isDark
                 ? const Color(0xFF2A2A35)
                 : const Color(0xFFE5E7EB);
@@ -6982,7 +7016,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      TextField(
+                      AppAdaptiveTextField(
                         controller: nameController,
                         style: TextStyle(
                           color: isDark ? Colors.white : Colors.black,
@@ -7014,7 +7048,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      TextField(
+                      AppAdaptiveTextField(
                         controller: noteController,
                         style: TextStyle(
                           color: isDark ? Colors.white : Colors.black,
@@ -7393,9 +7427,10 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
           ),
         ),
         const SizedBox(height: 6),
-        TextField(
+        AppAdaptiveTextField(
           controller: controller,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: const [MoneyInputFormatter()],
           style: TextStyle(
             color: isDark ? Colors.white : Colors.black,
             fontSize: 20,
@@ -7633,7 +7668,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
         ? const Color(0xFF2A2A35)
         : const Color(0xFFE5E7EB);
 
-    return TextField(
+    return AppAdaptiveTextField(
       controller: controller,
       style: TextStyle(
         color: isDark ? Colors.white : Colors.black,

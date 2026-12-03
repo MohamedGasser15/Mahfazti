@@ -1072,7 +1072,9 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                   children: [
                     Text(
                       certTotal > 0
-                          ? (context.l10n.estimatedPassiveIncome)
+                          ? (isAr
+                                ? 'دخل متوقع من الشهادات (لم يُستلم بعد)'
+                                : 'Expected certificate yield (not yet received)')
                           : (context.l10n.growYourAssetYield),
                       style: TextStyle(
                         fontSize: 13.5,
@@ -1083,16 +1085,18 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                     const SizedBox(height: 2),
                     Text(
                       certTotal > 0
-                          ? (context.l10n.estimatedMonthlyCashPayoutFromBank)
+                          ? (isAr
+                                ? 'يُضاف إلى تدفق المال فقط عند تسجيل الدفعة فعلياً'
+                                : 'Added to Money Flow Income only when actually received')
                           : (context.l10n.addCdsFundsOrGoldTo),
                       style: TextStyle(fontSize: 11.5, color: _textSecondary),
                     ),
                   ],
                 ),
               ),
-              if (certTotal > 0)
+              if (certTotal > 0 && _controller.estimatedMonthlyYield > 0)
                 Text(
-                  '+${_controller.formatWealthAmount(_controller.estimatedMonthlyYield, isAr: isAr, decimals: false)}/${context.l10n.mo}',
+                  '+${_controller.formatWealthAmount(_controller.estimatedMonthlyYield, isAr: isAr, decimals: true)}/${context.l10n.mo}',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,

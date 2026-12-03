@@ -1746,7 +1746,9 @@ mixin _HomeTabWidgets on _HomeTabState {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      isRtl ? 'الرصيد' : 'BALANCE',
+                                      _selectedAccount.isCreditCard
+                                          ? (isRtl ? 'الدين المستحق' : 'YOU OWE')
+                                          : (isRtl ? 'الرصيد' : 'BALANCE'),
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
@@ -1757,20 +1759,162 @@ mixin _HomeTabWidgets on _HomeTabState {
                                       ),
                                     ),
                                     const SizedBox(height: 5),
-                                    _buildBlurrableNumber(
-                                      _selectedAccount.balance,
-                                      const TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: -0.3,
-                                        color: Colors.white,
+                                    if (_selectedAccount.isAll &&
+                                        !_allAccountsDisplay.isConvertedComplete &&
+                                        _allAccountsDisplay.hasAmount)
+                                      Text(
+                                        hideService.isHidden
+                                            ? '••••••'
+                                            : _allAccountsDisplay
+                                                  .amountsByCurrency
+                                                  .entries
+                                                  .map(
+                                                    (e) =>
+                                                        '${NumberFormat('#,##0.##', 'en_US').format(e.value)} ${e.key}',
+                                                  )
+                                                  .join(' + '),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.3,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    else
+                                      _buildBlurrableNumber(
+                                        _selectedAccount.balance,
+                                        const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.3,
+                                          color: Colors.white,
+                                        ),
+                                        hideService.isHidden,
+                                        currencyCode: _selectedAccount.isAll
+                                            ? (_allAccountsDisplay.baseCurrency)
+                                            : _selectedAccount.currency,
                                       ),
-                                      hideService.isHidden,
-                                      currencyCode: _selectedAccount.isAll
-                                          ? (_currencyCode ??
-                                                _selectedAccount.currency)
-                                          : _selectedAccount.currency,
-                                    ),
+                                    if (_selectedAccount.isAll &&
+                                        _creditDebtSummary.hasDebt) ...[
+                                      const SizedBox(height: 4),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            isRtl ? 'عليك دين: ' : 'You owe: ',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: Colors.white.withValues(
+                                                alpha: 0.72,
+                                              ),
+                                            ),
+                                          ),
+                                          if (_creditDebtSummary
+                                                  .isConvertedComplete &&
+                                              _creditDebtSummary
+                                                      .convertedTotal !=
+                                                  null)
+                                            Flexible(
+                                              child: _buildBlurrableNumber(
+                                                _creditDebtSummary
+                                                    .convertedTotal!,
+                                                TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.9),
+                                                ),
+                                                hideService.isHidden,
+                                                currencyCode: _creditDebtSummary
+                                                    .baseCurrency,
+                                              ),
+                                            )
+                                          else
+                                            Flexible(
+                                              child: Text(
+                                                hideService.isHidden
+                                                    ? '••••••'
+                                                    : _creditDebtSummary
+                                                          .debtsByCurrency
+                                                          .entries
+                                                          .map(
+                                                            (e) =>
+                                                                '${NumberFormat('#,##0.##', 'en_US').format(e.value)} ${e.key}',
+                                                          )
+                                                          .join(' + '),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.9),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ] else if (_selectedAccount.isCreditCard &&
+                                        _selectedAccount.computedAvailableCredit !=
+                                            null) ...[
+                                      const SizedBox(height: 4),
+                                      GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () {
+                                          HapticFeedback.lightImpact();
+                                          CreditCardDetailsModal.show(
+                                            context,
+                                            cardAccount: _selectedAccount,
+                                            availableSpendableAccounts:
+                                                _customAccounts,
+                                            onUpdated: () =>
+                                                _loadHomeData(forceRefresh: true),
+                                          );
+                                        },
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              isRtl ? 'المتاح: ' : 'Available: ',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.72,
+                                                ),
+                                              ),
+                                            ),
+                                            Flexible(
+                                              child: _buildBlurrableNumber(
+                                                _selectedAccount
+                                                    .computedAvailableCredit!,
+                                                TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Colors.white.withValues(
+                                                    alpha: 0.9,
+                                                  ),
+                                                ),
+                                                hideService.isHidden,
+                                                currencyCode:
+                                                    _selectedAccount.currency,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 2),
+                                            Icon(
+                                              Icons.chevron_right_rounded,
+                                              size: 14,
+                                              color: Colors.white.withValues(
+                                                alpha: 0.75,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -2276,7 +2420,7 @@ mixin _HomeTabWidgets on _HomeTabState {
         context,
         account: _selectedAccount,
         availableFinancialAccounts: _customAccounts
-            .where((account) => account.isFinancialAccount)
+            .where((account) => account.isLiquidPaymentAccount)
             .toList(),
         initialIsIncome: initialIsIncome,
         onAccountUpdated: _refreshAfterAssetMutation,
@@ -2311,7 +2455,7 @@ mixin _HomeTabWidgets on _HomeTabState {
               context,
               account: _selectedAccount,
               availableFinancialAccounts: _customAccounts
-                  .where((account) => account.isFinancialAccount)
+                  .where((account) => account.isLiquidPaymentAccount)
                   .toList(),
               isTopUp: true,
               showModePicker: true,
@@ -2715,6 +2859,14 @@ mixin _HomeTabWidgets on _HomeTabState {
                       ),
                     ]
                   : [
+                      if (_selectedAccount.isCreditCard)
+                        IosContextMenuAction(
+                          id: 'credit_card_details',
+                          title: isAr
+                              ? 'تفاصيل البطاقة والفاتورة'
+                              : 'Card details & bills',
+                          iconSystemName: 'creditcard',
+                        ),
                       IosContextMenuAction(
                         id: 'edit_account',
                         title: context.l10n.editAccount,
@@ -2743,6 +2895,14 @@ mixin _HomeTabWidgets on _HomeTabState {
                   return;
                 }
                 switch (id) {
+                  case 'credit_card_details':
+                    CreditCardDetailsModal.show(
+                      context,
+                      cardAccount: _selectedAccount,
+                      availableSpendableAccounts: _customAccounts,
+                      onUpdated: () => _loadHomeData(forceRefresh: true),
+                    );
+                    break;
                   case 'edit_account':
                     _showEditAccountModal(_selectedAccount, isDarkMode, isAr);
                     break;
@@ -5231,25 +5391,63 @@ mixin _HomeTabWidgets on _HomeTabState {
                       textBaseline: TextBaseline.alphabetic,
                       children: [
                         Flexible(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: isAr
-                                ? Alignment.centerRight
-                                : Alignment.centerLeft,
-                            child: _buildBlurrableNumber(
-                              acc.balance,
-                              TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w900,
-                                color: isDarkMode ? Colors.white : Colors.black,
-                                letterSpacing: -0.3,
-                              ),
-                              hideService.isHidden,
-                              currencyCode: acc.isAll
-                                  ? (_currencyCode ?? acc.currency)
-                                  : acc.currency,
-                            ),
-                          ),
+                          child: (acc.isPortfolio &&
+                                  acc.portfolioValuationStatus == 'partial')
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      isAr
+                                          ? '-- · تقييم غير مكتمل'
+                                          : '-- · Incomplete',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: isDarkMode
+                                            ? Colors.amber[300]
+                                            : Colors.orange[800],
+                                      ),
+                                    ),
+                                    Text(
+                                      isAr
+                                          ? 'المعروف فقط: ${NumberFormat('#,##0.##', 'en_US').format(acc.balance)} ${acc.currency}'
+                                          : 'Known only: ${NumberFormat('#,##0.##', 'en_US').format(acc.balance)} ${acc.currency}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: isDarkMode
+                                            ? Colors.grey[400]
+                                            : Colors.grey[600],
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: isAr
+                                      ? Alignment.centerRight
+                                      : Alignment.centerLeft,
+                                  child: _buildBlurrableNumber(
+                                    acc.balance,
+                                    TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                      color: isDarkMode
+                                          ? Colors.white
+                                          : Colors.black,
+                                      letterSpacing: -0.3,
+                                    ),
+                                    hideService.isHidden,
+                                    currencyCode: acc.isAll
+                                        ? (_currencyCode ?? acc.currency)
+                                        : acc.currency,
+                                  ),
+                                ),
                         ),
                       ],
                     ),
@@ -5426,8 +5624,34 @@ mixin _HomeTabWidgets on _HomeTabState {
                 borderRadius: BorderRadius.circular(16),
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  if (acc.type.toLowerCase() == 'certificate' ||
-                      _selectedAccountId == acc.id) {
+                  if (_selectedAccountId == acc.id && acc.isCreditCard) {
+                    CreditCardDetailsModal.show(
+                      context,
+                      cardAccount: acc,
+                      availableSpendableAccounts: _customAccounts,
+                      onUpdated: () => _loadHomeData(forceRefresh: true),
+                    );
+                    return;
+                  }
+                  if (acc.type.toLowerCase() == 'certificate') {
+                    CertificateDetailsModal.show(
+                      context,
+                      certificateAccount: acc,
+                      availableAccounts: _customAccounts,
+                      onUpdated: () => _loadHomeData(forceRefresh: true),
+                    );
+                    return;
+                  }
+                  if (acc.type.toLowerCase() == 'portfolio') {
+                    InvestmentPortfolioDetailsModal.show(
+                      context,
+                      portfolioAccountId: int.tryParse(acc.id) ?? 0,
+                      allAccounts: _customAccounts,
+                      onChanged: () => _loadHomeData(forceRefresh: true),
+                    );
+                    return;
+                  }
+                  if (_selectedAccountId == acc.id) {
                     _showEditAccountModal(acc, isDarkMode, isAr);
                     return;
                   }
@@ -5438,6 +5662,14 @@ mixin _HomeTabWidgets on _HomeTabState {
                   _refreshHeroSpend();
                 },
                 actions: [
+                  if (acc.isCreditCard)
+                    IosContextMenuAction(
+                      id: 'credit_card_details',
+                      title: isAr
+                          ? 'تفاصيل البطاقة والفاتورة'
+                          : 'Card details & bills',
+                      iconSystemName: 'creditcard',
+                    ),
                   IosContextMenuAction(
                     id: 'transfer',
                     title: context.l10n.transfer,
@@ -5456,6 +5688,14 @@ mixin _HomeTabWidgets on _HomeTabState {
                 ],
                 onSelected: (actionId) {
                   switch (actionId) {
+                    case 'credit_card_details':
+                      CreditCardDetailsModal.show(
+                        context,
+                        cardAccount: acc,
+                        availableSpendableAccounts: _customAccounts,
+                        onUpdated: () => _loadHomeData(forceRefresh: true),
+                      );
+                      break;
                     case 'transfer':
                       _showUnifiedAddModal(
                         initialType: TransactionType.transfer,
@@ -5513,10 +5753,12 @@ mixin _HomeTabWidgets on _HomeTabState {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final sheetBg = isDarkMode ? const Color(0xFF1B1B22) : Colors.white;
+        final sheetBg = isDarkMode
+            ? (Platform.isIOS ? const Color(0xFF16161A) : const Color(0xFF1B1B22))
+            : Colors.white;
         final textColor = isDarkMode ? Colors.white : Colors.black;
         final headerCardBg = isDarkMode
-            ? const Color(0xFF24242C)
+            ? (Platform.isIOS ? const Color(0xFF242428) : const Color(0xFF24242C))
             : const Color(0xFFF3F4F6);
 
         return Container(
@@ -6781,7 +7023,9 @@ mixin _HomeTabWidgets on _HomeTabState {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final bg = isDarkMode ? const Color(0xFF141418) : Colors.white;
+        final bg = isDarkMode
+            ? (Platform.isIOS ? const Color(0xFF16161A) : const Color(0xFF141418))
+            : Colors.white;
         return Container(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
@@ -6906,7 +7150,9 @@ mixin _HomeTabWidgets on _HomeTabState {
             maxHeight: MediaQuery.sizeOf(sheetContext).height * .82,
           ),
           decoration: BoxDecoration(
-            color: isDarkMode ? const Color(0xFF1C1C20) : Colors.white,
+            color: isDarkMode
+                ? (Platform.isIOS ? const Color(0xFF16161A) : const Color(0xFF1C1C20))
+                : Colors.white,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
           ),
           child: SafeArea(
@@ -7065,7 +7311,7 @@ mixin _HomeTabWidgets on _HomeTabState {
     final accounts = _accounts.where((account) => !account.isAll).toList();
     final accountsBalance = accounts.fold<double>(
       0,
-      (sum, account) => sum + account.balance,
+      (sum, account) => sum + account.spendableContribution,
     );
     final savingsRate = income > 0
         ? (math.max(0.0, netFlow) / income * 100).round().clamp(0, 100)
@@ -8390,15 +8636,15 @@ mixin _HomeTabWidgets on _HomeTabState {
         : 0.0;
     final topCatPct = (topCatRatio * 100).toInt();
 
-    // Financial Accounts only for All Accounts sheet
+    // Spendable Financial Accounts only for All Accounts sheet (exclude portfolio & certificate)
     final accountsList = _accounts
-        .where((a) => !a.isAll && a.isFinancialAccount)
+        .where((a) => !a.isAll && a.isSpendableAccount)
         .toList();
     accountsList.sort((a, b) => b.balance.compareTo(a.balance));
     final totalAccBalance = accountsList.fold<double>(
       0.0,
       (sum, account) =>
-          sum + (account.excludeFromTotal ? 0.0 : account.balance),
+          sum + (account.excludeFromTotal ? 0.0 : account.spendableContribution),
     );
 
     // Unified Mahfazti Obsidian Card Decoration
@@ -8668,15 +8914,17 @@ mixin _HomeTabWidgets on _HomeTabState {
             buildCardValue(
               upcoming != null
                   ? _formatAmount(upcoming.amount)
-                  : (hasSubscriptions
-                        ? _formatAmount(
-                            effectiveSubscriptions.fold(
-                              0.0,
-                              (s, e) => s + e.amount,
-                            ),
-                          )
-                        : (context.l10n.nothingDue)),
-              color: !hasSubscriptions
+                  : (_upcomingCreditCardItems.isNotEmpty
+                        ? _formatAmount(_upcomingCreditCardItems.first.amount)
+                        : (hasSubscriptions
+                              ? _formatAmount(
+                                  effectiveSubscriptions.fold(
+                                    0.0,
+                                    (s, e) => s + e.amount,
+                                  ),
+                                )
+                              : (context.l10n.nothingDue))),
+              color: !hasSubscriptions && _upcomingCreditCardItems.isEmpty
                   ? (isDarkMode
                         ? const Color(0xFF71717A)
                         : const Color(0xFF929298))

@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_text_field.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_search_field.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:intl/intl.dart';
@@ -23,6 +25,7 @@ import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
 import 'package:my_wallet/core/utils/api_error_handler.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
@@ -33,7 +36,12 @@ import 'package:my_wallet/features/wallet/presentation/widgets/asset_valuation_r
 import 'package:my_wallet/features/wallet/presentation/widgets/hero_account_menu.dart';
 import 'package:my_wallet/features/wallet/data/models/asset_models.dart';
 import 'package:my_wallet/features/wallet/data/models/category_model.dart';
+import 'package:my_wallet/features/wallet/data/models/credit_card_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
+import 'package:my_wallet/features/wallet/data/repositories/credit_card_repository.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/credit_card_details_modal.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/certificate_details_modal.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/investment_portfolio_details_modal.dart';
 import 'package:my_wallet/features/wallet/data/repositories/bank_repository.dart';
 import 'package:my_wallet/features/wallet/data/models/voice_expense_model.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
@@ -187,7 +195,7 @@ class HomeTab extends StatefulWidget {
         Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final opaqueSurfaceColor = isDarkMode
-        ? const Color(0xFF121214)
+        ? const Color(0xFF16161A)
         : Colors.white;
 
     if (isIOS) {
@@ -235,7 +243,7 @@ class HomeTab extends StatefulWidget {
         enableSaturationGlow: false,
         fillThreshold: 1.0,
         expandedColor: Colors.white,
-        expandedDarkColor: const Color(0xFF121214),
+        expandedDarkColor: const Color(0xFF16161A),
         quality: GlassQuality.minimal,
         settings: glassSettings,
         halfSettings: glassSettings,
@@ -301,10 +309,10 @@ class HomeTab extends StatefulWidget {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final currentVal = account.balance;
     final currencySymbol = getCurrencySymbol(account.currency, isAr: isAr);
-    final numberFormat = NumberFormat('#,##0.##', 'en_US');
+    final formattedNumber = MoneyFormatter.format(currentVal);
     final formattedCurrentVal = isAr
-        ? '${numberFormat.format(currentVal)} $currencySymbol'
-        : '$currencySymbol ${numberFormat.format(currentVal)}';
+        ? '$formattedNumber $currencySymbol'
+        : '$currencySymbol $formattedNumber';
     final controller = TextEditingController();
     final focusNode = FocusNode();
     var isSubmitting = false;
@@ -313,8 +321,7 @@ class HomeTab extends StatefulWidget {
       BuildContext sheetCtx,
       StateSetter setDialogState,
     ) async {
-      final raw = controller.text.trim().replaceAll(',', '');
-      final newBal = double.tryParse(raw);
+      final newBal = MoneyFormatter.parse(controller.text);
       if (newBal == null || newBal < 0 || isSubmitting) return;
       setDialogState(() => isSubmitting = true);
       try {
@@ -341,9 +348,7 @@ class HomeTab extends StatefulWidget {
     Widget buildSheetContent(BuildContext ctx, {required bool isIosSheet}) {
       return StatefulBuilder(
         builder: (innerCtx, setDialogState) {
-          final parsed = double.tryParse(
-            controller.text.trim().replaceAll(',', ''),
-          );
+          final parsed = MoneyFormatter.parse(controller.text);
           final isValidInput = parsed != null && parsed >= 0;
           final diff = parsed != null ? (parsed - currentVal) : 0.0;
           final pct = (currentVal > 0 && parsed != null)
@@ -364,8 +369,9 @@ class HomeTab extends StatefulWidget {
                           ? const Color(0xFF10B981)
                           : const Color(0xFF059669))
                     : const Color(0xFFEF4444));
+          final formattedDiff = MoneyFormatter.format(diff.abs());
           final changeDisplay = hasDiff
-              ? '${isGain ? '+' : '-'}${isAr ? '${numberFormat.format(diff.abs())} $currencySymbol' : '$currencySymbol ${numberFormat.format(diff.abs())}'}'
+              ? '${isGain ? '+' : '-'}${isAr ? '$formattedDiff $currencySymbol' : '$currencySymbol $formattedDiff'}'
               : (isAr ? '0 $currencySymbol' : '$currencySymbol 0');
           final pctPillText = (hasDiff && currentVal > 0)
               ? '${isGain ? '+' : '-'}${pct.abs().toStringAsFixed(1)}%'
@@ -540,7 +546,7 @@ class HomeTab extends StatefulWidget {
                         keyboardAppearance: isDark
                             ? Brightness.dark
                             : Brightness.light,
-                        inputFormatters: [_ThousandsSeparatorInputFormatter()],
+                        inputFormatters: const [MoneyInputFormatter()],
                         onChanged: (_) => setDialogState(() {}),
                         style: TextStyle(
                           fontSize: 34,
@@ -735,7 +741,7 @@ class HomeTab extends StatefulWidget {
     double? result;
     if (isIOS) {
       final surface = isDark
-          ? const Color(0xFF1B1D21)
+          ? const Color(0xFF16161A)
           : const Color(0xFFF7F8F8);
       final glassSettings = LiquidGlassSettings(
         thickness: 0,
@@ -782,7 +788,7 @@ class HomeTab extends StatefulWidget {
         enableSaturationGlow: false,
         fillThreshold: 1.0,
         expandedColor: const Color(0xFFF7F8F8),
-        expandedDarkColor: const Color(0xFF1B1D21),
+        expandedDarkColor: const Color(0xFF16161A),
         quality: GlassQuality.minimal,
         settings: glassSettings,
         halfSettings: glassSettings,
@@ -830,6 +836,7 @@ abstract class _HomeTabState extends State<HomeTab>
   WalletHomeData? _homeData;
   BudgetDto? _budgetData = BudgetDto.defaultSeed();
   SubscriptionItem? _upcomingSubscription;
+  List<CreditCardUpcomingItemModel> _upcomingCreditCardItems = [];
   List<SubscriptionItem> _subscriptions = [];
   String? _errorMessage;
 
@@ -1024,6 +1031,7 @@ abstract class _HomeTabState extends State<HomeTab>
         final apiAccounts = await AccountRepository().getAccounts();
         _customAccounts.clear();
         _customAccounts.addAll(apiAccounts);
+        _refreshForeignExchangeRates();
         if (apiAccounts.isNotEmpty &&
             _selectedAccountId != 'all' &&
             !apiAccounts.any((a) => a.id == _selectedAccountId)) {
@@ -1216,21 +1224,58 @@ abstract class _HomeTabState extends State<HomeTab>
   /// Insight cards removed from the Home overview.
   final Set<String> _hiddenInsights = <String>{'accounts', 'investments'};
 
+  final Map<String, double> _foreignRatesToBase = {};
+
+  CreditDebtSummary get _creditDebtSummary => computeCreditDebtSummary(
+        accounts: _customAccounts,
+        baseCurrency: _currencyCode ?? 'EGP',
+        overrides: _accountBalancesOverrides,
+        exchangeRatesToBase: _foreignRatesToBase,
+      );
+
+  CurrencyAmountSummary get _spendableBalanceSummary =>
+      computeSpendableBalanceSummary(
+        accounts: _customAccounts,
+        baseCurrency: _currencyCode ?? 'EGP',
+        overrides: _accountBalancesOverrides,
+        exchangeRatesToBase: _foreignRatesToBase,
+      );
+
+  Future<void> _refreshForeignExchangeRates() async {
+    final base = (_currencyCode ?? 'EGP').trim().toUpperCase();
+    final foreignCurrencies = _customAccounts
+        .where((a) => a.isFinancialAccount && !a.excludeFromTotal)
+        .map((a) => a.currency.trim().toUpperCase())
+        .where((c) => c.isNotEmpty && c != base)
+        .toSet();
+    if (foreignCurrencies.isEmpty) return;
+
+    final repo = AccountRepository();
+    bool changed = false;
+    for (final curr in foreignCurrencies) {
+      try {
+        final rate = await repo.getExchangeRate(curr, base);
+        if (rate != null && rate > 0 && _foreignRatesToBase[curr] != rate) {
+          _foreignRatesToBase[curr] = rate;
+          changed = true;
+        }
+      } catch (_) {}
+    }
+    if (changed && mounted) {
+      setState(() {});
+    }
+  }
+
+  CurrencyAmountSummary get _allAccountsDisplay => resolveAllAccountsDisplay(
+        backendBalance: _homeData?.balance,
+        localSpendableSummary: _spendableBalanceSummary,
+        hasCustomAccounts: _customAccounts.isNotEmpty,
+      );
+
   List<AccountItem> get _accounts {
-    final balance = _homeData?.balance.totalBalance ?? 0.0;
     final income = _homeData?.balance.totalDeposits ?? 0.0;
     final expense = _homeData?.balance.totalWithdrawals ?? 0.0;
-
-    final customTotal = _customAccounts.fold<double>(
-      0.0,
-      (sum, a) =>
-          sum +
-          (!a.isFinancialAccount || a.excludeFromTotal
-              ? 0.0
-              : (_accountBalancesOverrides[a.id] ?? a.balance)),
-    );
-
-    final totalEffectiveBalance = _homeData != null ? balance : customTotal;
+    final totalEffectiveBalance = _allAccountsDisplay.convertedTotal ?? 0.0;
 
     IconData getAccountIcon(String id, IconData fallback) {
       final codePoint = _accountIconsOverrides[id];
@@ -1704,7 +1749,7 @@ abstract class _HomeTabState extends State<HomeTab>
       if (!mounted) return;
       MessageService.showError(
         context: context,
-        message: '${context.l10n.failedToLoadCategories}: $errorMsg',
+        message: context.l10n.failedToLoadCategories(errorMsg),
       );
     }
   }
@@ -1779,10 +1824,12 @@ abstract class _HomeTabState extends State<HomeTab>
         final daysB = (b.renewalDay - now.day + 30) % 30;
         return daysA.compareTo(daysB);
       });
+      final ccUpcoming = await CreditCardRepository().getUpcomingItems();
       if (!mounted) return;
       setState(() {
         _subscriptions = list;
         _upcomingSubscription = list.isEmpty ? null : list.first;
+        _upcomingCreditCardItems = ccUpcoming;
       });
     } catch (_) {}
   }
@@ -1910,10 +1957,11 @@ abstract class _HomeTabState extends State<HomeTab>
       final success = await _walletRepository.deleteTransaction(transaction.id);
 
       if (success) {
-        final isAssetSaleTx =
+        final isAssetOrCardRepayTx =
             (transaction.tags?.contains('asset_sale') ?? false) ||
-            (transaction.tags?.contains('asset_liquidation') ?? false);
-        await _loadHomeData(forceRefresh: isAssetSaleTx);
+            (transaction.tags?.contains('asset_liquidation') ?? false) ||
+            (transaction.tags?.contains('cc_repayment') ?? false);
+        await _loadHomeData(forceRefresh: isAssetOrCardRepayTx);
         if (!mounted) return;
         MessageService.showSuccess(
           context: context,
@@ -2192,9 +2240,7 @@ abstract class _HomeTabState extends State<HomeTab>
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final targetCode = currencyCode ?? _currencyCode ?? 'EGP';
     final symbol = getCurrencySymbol(targetCode, isAr: isAr);
-    // Trailing zeros trimmed: 500.00 → 500, 500.50 → 500.5
-    final formatter = NumberFormat('#,##0.##', 'en_US');
-    final formattedNum = formatter.format(amount.abs());
+    final formattedNum = MoneyFormatter.format(amount.abs());
 
     String sign = prefix.trim();
     if (sign.isEmpty && amount < 0) {
@@ -2259,7 +2305,7 @@ abstract class _HomeTabState extends State<HomeTab>
     final isIOS = Platform.isIOS;
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final opaqueSurfaceColor = isDarkMode
-        ? const Color(0xFF121214)
+        ? const Color(0xFF16161A)
         : Colors.white;
 
     if (isIOS) {
@@ -2327,7 +2373,7 @@ abstract class _HomeTabState extends State<HomeTab>
         fillThreshold: 1.0,
         expandedColor: useOpaqueSurface ? Colors.white : Colors.transparent,
         expandedDarkColor: useOpaqueSurface
-            ? const Color(0xFF121214)
+            ? const Color(0xFF16161A)
             : Colors.transparent,
         quality: useOpaqueSurface ? GlassQuality.minimal : null,
         settings: glassSettings,

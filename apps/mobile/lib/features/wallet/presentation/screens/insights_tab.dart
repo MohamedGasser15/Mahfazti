@@ -6,6 +6,7 @@ import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
 import 'package:shimmer/shimmer.dart';
@@ -179,8 +180,7 @@ class _InsightsPageState extends State<InsightsPage> {
 
   String _formatCurrency(double amount) {
     final symbol = currencySymbols[_currencyCode] ?? '\$';
-    final formatter = NumberFormat('#,##0', 'en_US');
-    return '$symbol ${formatter.format(amount)}';
+    return '$symbol ${MoneyFormatter.format(amount)}';
   }
 
   double get _dailyAverage {

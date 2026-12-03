@@ -11,6 +11,7 @@ import 'package:my_wallet/core/services/iap_subscription_service.dart';
 import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/themes/app_icons.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/subscription/data/models/pricing_plan.dart';
 
@@ -213,9 +214,7 @@ class _PlansScreenState extends State<PlansScreen> {
   }
 
   String _formatPrice(PricingPlan plan) {
-    final price = plan.priceEgp;
-    if (price == price.roundToDouble()) return price.toStringAsFixed(0);
-    return price.toStringAsFixed(2);
+    return MoneyFormatter.format(plan.priceEgp);
   }
 
   @override

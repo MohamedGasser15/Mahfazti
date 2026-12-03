@@ -14,6 +14,7 @@ import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/themes/app_surfaces.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/wallet/data/models/budget_models.dart';
@@ -296,10 +297,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
     final symbol = _currencyCode == 'EGP'
         ? (context.l10n.egp)
         : getCurrencySymbol(_currencyCode, isAr: isAr);
-    final formattedNumber = NumberFormat(
-      '#,##0',
-      isAr ? 'ar' : 'en',
-    ).format(amount.abs());
+    final formattedNumber = MoneyFormatter.format(amount.abs());
     final sign = showSign ? (amount >= 0 ? '+' : '-') : '';
     return isAr
         ? '$sign$formattedNumber $symbol'
@@ -2392,7 +2390,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
     );
 
     if (result != null && result.trim().isNotEmpty) {
-      final parsed = double.tryParse(result.replaceAll(',', '').trim());
+      final parsed = MoneyFormatter.parse(result);
       if (parsed != null && parsed > 0) {
         HapticFeedback.mediumImpact();
         final updated = _budgetData != null
@@ -2504,7 +2502,10 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                 ),
                 child: TextField(
                   controller: controller,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: const [MoneyInputFormatter()],
                   autofocus: true,
                   style: TextStyle(
                     fontSize: 22,
@@ -2539,7 +2540,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                     ),
                     onPressed: () {
                       HapticFeedback.selectionClick();
-                      controller.text = preset.toString();
+                      controller.text = MoneyFormatter.formatForInput(preset);
                     },
                   );
                 }).toList(),
@@ -2584,9 +2585,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                   const Spacer(),
                   ElevatedButton(
                     onPressed: () async {
-                      final parsed = double.tryParse(
-                        controller.text.replaceAll(',', ''),
-                      );
+                      final parsed = MoneyFormatter.parse(controller.text);
                       if (parsed == null || parsed <= 0) return;
                       HapticFeedback.mediumImpact();
                       Navigator.pop(ctx);

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_text_field.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:intl/intl.dart';
@@ -9,8 +10,13 @@ import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
+import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
+import 'package:my_wallet/features/wallet/data/models/certificate_models.dart';
+import 'package:my_wallet/features/wallet/data/models/credit_card_models.dart';
+import 'package:my_wallet/features/wallet/data/repositories/certificate_repository.dart';
+import 'package:my_wallet/features/wallet/data/repositories/credit_card_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/recurring_bill_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -92,6 +98,8 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
   final RecurringBillRepository _billRepository = RecurringBillRepository();
   static const String _storageKey = 'user_subscriptions_list';
   List<SubscriptionItem> _subscriptions = [];
+  List<CreditCardUpcomingItemModel> _creditCardUpcoming = [];
+  List<CertificateUpcomingItemModel> _certificateUpcoming = [];
   bool _isLoading = true;
   String _currencyCode = 'EGP';
 
@@ -116,11 +124,15 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
   Future<void> _loadData() async {
     final code = await SharedPrefs.getCurrency();
     final list = await _billRepository.getSubscriptions();
+    final ccUpcoming = await CreditCardRepository().getUpcomingItems();
+    final certUpcoming = await CertificateRepository().getUpcomingItems();
 
     if (mounted) {
       setState(() {
         _currencyCode = code ?? 'EGP';
         _subscriptions = list;
+        _creditCardUpcoming = ccUpcoming;
+        _certificateUpcoming = certUpcoming;
         _isLoading = false;
       });
     }
@@ -136,8 +148,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
 
   String _formatAmount(double amount) {
     final symbol = currencySymbols[_currencyCode] ?? _currencyCode;
-    final formatter = NumberFormat('#,##0.00', 'en_US');
-    return '$symbol ${formatter.format(amount)}';
+    return '$symbol ${MoneyFormatter.format(amount)}';
   }
 
   double get _totalMonthlyCommitment {
@@ -374,7 +385,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                           horizontal: 16,
                           vertical: 4,
                         ),
-                        child: TextField(
+                        child: AppAdaptiveTextField(
                           controller: titleController,
                           keyboardAppearance: isDarkMode
                               ? Brightness.dark
@@ -431,7 +442,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                                     horizontal: 16,
                                     vertical: 4,
                                   ),
-                                  child: TextField(
+                                  child: AppAdaptiveTextField(
                                     controller: amountController,
                                     keyboardAppearance: isDarkMode
                                         ? Brightness.dark
@@ -440,6 +451,9 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                                         const TextInputType.numberWithOptions(
                                           decimal: true,
                                         ),
+                                    inputFormatters: const [
+                                      MoneyInputFormatter(),
+                                    ],
                                     style: TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w800,
@@ -493,7 +507,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                                     horizontal: 16,
                                     vertical: 4,
                                   ),
-                                  child: TextField(
+                                  child: AppAdaptiveTextField(
                                     controller: dayController,
                                     keyboardAppearance: isDarkMode
                                         ? Brightness.dark
@@ -607,8 +621,8 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                         child: ElevatedButton(
                           onPressed: () async {
                             final title = titleController.text.trim();
-                            final amount = double.tryParse(
-                              amountController.text.trim(),
+                            final amount = MoneyFormatter.parse(
+                              amountController.text,
                             );
                             final day =
                                 int.tryParse(dayController.text.trim()) ?? 1;
@@ -875,7 +889,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                       horizontal: 16,
                       vertical: 4,
                     ),
-                    child: TextField(
+                    child: AppAdaptiveTextField(
                       controller: titleController,
                       keyboardAppearance: isDarkMode
                           ? Brightness.dark
@@ -919,7 +933,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                             horizontal: 16,
                             vertical: 4,
                           ),
-                          child: TextField(
+                          child: AppAdaptiveTextField(
                             controller: amountController,
                             keyboardAppearance: isDarkMode
                                 ? Brightness.dark
@@ -927,6 +941,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
+                            inputFormatters: const [MoneyInputFormatter()],
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
@@ -982,7 +997,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                             horizontal: 16,
                             vertical: 4,
                           ),
-                          child: TextField(
+                          child: AppAdaptiveTextField(
                             controller: dayController,
                             keyboardAppearance: isDarkMode
                                 ? Brightness.dark
@@ -1095,8 +1110,8 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                     child: ElevatedButton(
                       onPressed: () async {
                         final title = titleController.text.trim();
-                        final amount = double.tryParse(
-                          amountController.text.trim(),
+                        final amount = MoneyFormatter.parse(
+                          amountController.text,
                         );
                         final day =
                             int.tryParse(dayController.text.trim()) ?? 1;
@@ -1667,6 +1682,113 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                                     ),
                                   ),
                                 ],
+                              ),
+                            ),
+                          ],
+                          if (_certificateUpcoming.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            ..._certificateUpcoming.take(3).map(
+                              (certItem) => Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDarkMode
+                                        ? const Color(0xFF1B1B22)
+                                        : const Color(0xFFF8F9FA),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: borderColor,
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.verified_rounded,
+                                        size: 18,
+                                        color: Color(0xFF10B981),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          '${certItem.certificateName} · ${DateFormat('yyyy-MM-dd').format(certItem.nextExpectedDate)}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '+${MoneyFormatter.format(certItem.expectedAmount)} ${certItem.currency}',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF10B981),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                          if (_creditCardUpcoming.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            ..._creditCardUpcoming.take(3).map(
+                              (ccItem) => Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDarkMode
+                                        ? const Color(0xFF1B1B22)
+                                        : const Color(0xFFF8F9FA),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: borderColor,
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.credit_card_rounded,
+                                        size: 18,
+                                        color: Color(0xFF6366F1),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          '${ccItem.title} · ${DateFormat('yyyy-MM-dd').format(ccItem.dueDate)}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '${MoneyFormatter.format(ccItem.amount)} ${ccItem.currency}',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ),
                           ],
