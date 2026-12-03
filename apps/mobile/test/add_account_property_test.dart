@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_wallet/l10n/app_localizations.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/add_account_screen.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/add_stocks_crypto_flow_sheet.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 
 void main() {
@@ -46,6 +47,21 @@ void main() {
       expect(find.text('Business'), findsOneWidget);
       expect(find.text('Stocks and crypto'), findsOneWidget);
       expect(find.text('Something else you own'), findsOneWidget);
+
+      final sayOrder = [
+        'Stocks and crypto',
+        'Money market fund',
+        'Apartment or land',
+        'Car',
+        'Business',
+        'Something else you own',
+      ];
+      final cardTops = sayOrder
+          .map((title) => tester.getTopLeft(find.text(title)).dy)
+          .toList();
+      for (var i = 1; i < cardTops.length; i++) {
+        expect(cardTops[i], greaterThan(cardTops[i - 1]));
+      }
     });
 
     testWidgets('Arabic locale: Tapping investment opens 6 categories in Arabic', (tester) async {
@@ -154,11 +170,26 @@ void main() {
       expect(find.text('ملاحظة (اختياري)'), findsOneWidget);
     });
 
-    testWidgets('Stocks & Crypto flow: select platform, enter worth and invested amount, see live P&L', (tester) async {
+    testWidgets('Stocks & Crypto opens the asset search flow', (tester) async {
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({
+        'portfolio_popular_v1_EGP': jsonEncode({
+          'fetchedAt': DateTime.now().toIso8601String(),
+          'items': [
+            {
+              'symbol': 'COMI',
+              'name': 'Commercial International Bank',
+              'assetClass': 'stock',
+              'market': 'EGX',
+              'currency': 'EGP',
+              'priceStatus': 'unavailable',
+            },
+          ],
+        }),
+      });
 
       await tester.pumpWidget(buildTestWidget(isAr: true));
       await tester.pumpAndSettle();
@@ -170,35 +201,9 @@ void main() {
       await tester.tap(find.text('أسهم وعملات رقمية'));
       await tester.pumpAndSettle();
 
-      // Verify Market / Platform selection screen
-      expect(find.text('البورصة المصرية (EGX)'), findsOneWidget);
-      expect(find.text('الأسهم الأمريكية والعالمية'), findsOneWidget);
-      expect(find.text('العملات الرقمية (Crypto)'), findsOneWidget);
-      expect(find.text('محفظة استثمارية أخرى'), findsOneWidget);
-
-      // Tap Egyptian Stocks (EGX)
-      await tester.tap(find.text('البورصة المصرية (EGX)'));
-      await tester.pumpAndSettle();
-
-      // Verify Account Details screen
-      expect(find.text('ما هي قيمته الآن؟'), findsOneWidget);
-      expect(find.text('إجمالي المبلغ المستثمر'), findsOneWidget);
-      expect(find.text('كم مرة تريد تحديث قيمة المحفظة؟'), findsOneWidget);
-
-      // Find the two numeric TextFields for worth and invested amount
-      final textFields = find.byType(TextField);
-      // textFields: [0] name, [1] worth, [2] invested amount, [3] note
-      expect(textFields, findsAtLeast(3));
-
-      // Enter worth 115000 and invested 100000
-      await tester.enterText(textFields.at(1), '115000');
-      await tester.enterText(textFields.at(2), '100000');
-      await tester.pumpAndSettle();
-
-      // Verify live P&L badge is rendered with gain
-      expect(find.textContaining('+15,000.00'), findsOneWidget);
-      expect(find.textContaining('(+15.0%)'), findsOneWidget);
-      expect(find.textContaining('صافي ربح تقديري:'), findsOneWidget);
+      expect(find.byType(AddStocksCryptoFlowSheet), findsOneWidget);
+      expect(find.text('Commercial International Bank'), findsOneWidget);
+      expect(find.text('البورصة المصرية (EGX)'), findsNothing);
     });
 
     testWidgets('Entering details step (e.g. Cash or Stocks) does not autofocus any field', (tester) async {

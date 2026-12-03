@@ -228,7 +228,7 @@ void main() {
 
       test('formattedAmount should prefix with + for deposits', () {
         final tx = WalletTransaction.fromJson(depositJson);
-        expect(tx.formattedAmount, '+\$5000.00');
+        expect(tx.formattedAmount, '+\$5,000');
       });
 
       test('formattedAmount should prefix with - for withdrawals', () {

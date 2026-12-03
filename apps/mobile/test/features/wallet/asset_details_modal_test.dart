@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_wallet/core/services/push_notification_service.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_text_field.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/home_tab.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/asset_account_details_modal.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/asset_valuation_reminder_handler.dart';
@@ -712,8 +713,8 @@ void main() {
           const ValueKey('asset_converted_amount'),
         );
         expect(
-          tester.widget<TextField>(convertedField).controller!.text,
-          '5,500.00',
+          tester.widget<AppAdaptiveTextField>(convertedField).controller.text,
+          '5,500',
         );
         expect(find.text('1 USD = 55 EGP'), findsOneWidget);
         expect(find.text(' · market'), findsOneWidget);
@@ -730,8 +731,8 @@ void main() {
         await tester.tap(find.text('Use market rate'));
         await tester.pumpAndSettle();
         expect(
-          tester.widget<TextField>(convertedField).controller!.text,
-          '5,500.00',
+          tester.widget<AppAdaptiveTextField>(convertedField).controller.text,
+          '5,500',
         );
         expect(find.text('1 USD = 55 EGP'), findsOneWidget);
         expect(find.text(' · market'), findsOneWidget);
@@ -757,10 +758,10 @@ void main() {
         expect(find.text('Equivalent (USD)'), findsOneWidget);
         expect(
           tester
-              .widget<TextField>(
+              .widget<AppAdaptiveTextField>(
                 find.byKey(const ValueKey('asset_converted_amount')),
               )
-              .controller!
+              .controller
               .text,
           '16.36',
         );

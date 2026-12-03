@@ -57,7 +57,10 @@ void main() {
         expect(bank.id.isNotEmpty, isTrue);
         expect(bank.nameAr.isNotEmpty, isTrue);
         expect(bank.nameEn.isNotEmpty, isTrue);
-        expect(bank.logoUrl != null && bank.logoUrl!.startsWith('http'), isTrue);
+        expect(
+          bank.logoUrl != null && bank.logoUrl!.startsWith('http'),
+          isTrue,
+        );
       }
     });
   });
@@ -66,8 +69,9 @@ void main() {
     testWidgets('renders search bar and unified banks list', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('ar'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: BankPickerScreen(autoSync: false),
@@ -87,8 +91,9 @@ void main() {
     testWidgets('filters banks list when query is entered', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('ar'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: BankPickerScreen(autoSync: false),
@@ -107,8 +112,9 @@ void main() {
     testWidgets('shows empty state when no bank matches query', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('ar'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: BankPickerScreen(autoSync: false),
@@ -126,8 +132,9 @@ void main() {
     testWidgets('renders category chips and section headers', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('ar'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: BankPickerScreen(autoSync: false),
