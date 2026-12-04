@@ -207,9 +207,10 @@ namespace Mahfazti.Core.Services
                     ? orderedAsc[i + 1].ClosingDate
                     : DateTime.MaxValue;
 
-                decimal paid = 0m;
+                decimal paid = stmt.IsMarkedPaid ? stmt.StatementAmount : 0m;
                 foreach (var r in repayments)
                 {
+                    if (stmt.IsMarkedPaid) break;
                     if (consumedByStatements.Contains(r.Id)) continue;
                     if (ParseTaggedId(r.Tags, "inst:") != null) continue;
 
@@ -560,6 +561,7 @@ namespace Mahfazti.Core.Services
                     ClosingDate = dto.ClosingDate,
                     DueDate = dto.DueDate,
                     StatementAmount = dto.StatementAmount,
+                    IsMarkedPaid = dto.IsPaid,
                     Note = dto.Note,
                     CreatedAt = DateTime.UtcNow
                 };
@@ -1112,6 +1114,19 @@ namespace Mahfazti.Core.Services
             {
                 var card = await GetCreditCardAsync(userId, accountId, isTracking: true);
 
+                var unpaidStatementAmount = (!dto.PreviousStatementPaid &&
+                    dto.PreviousStatementAmount.HasValue &&
+                    dto.PreviousStatementAmount.Value > 0m)
+                    ? dto.PreviousStatementAmount.Value
+                    : 0m;
+                var installmentsTotal = dto.InstallmentPlans?.Sum(p => p.TotalAmount + p.InterestAmount) ?? 0m;
+
+                if (unpaidStatementAmount + installmentsTotal > card.Balance)
+                {
+                    throw new InvalidOperationException(
+                        $"Unpaid bill and installment obligations ({unpaidStatementAmount + installmentsTotal:0.##} {card.Currency}) exceed current card debt ({card.Balance:0.##} {card.Currency}).");
+                }
+
                 if (dto.PreviousStatementAmount.HasValue && dto.PreviousStatementAmount.Value > 0m)
                 {
                     var closing = dto.ClosingDate ?? DateTime.UtcNow.Date;
@@ -1121,7 +1136,10 @@ namespace Mahfazti.Core.Services
                         ClosingDate = closing,
                         DueDate = due,
                         StatementAmount = dto.PreviousStatementAmount.Value,
-                        Note = "Existing balance statement"
+                        IsPaid = dto.PreviousStatementPaid,
+                        Note = dto.PreviousStatementPaid
+                            ? "Opening statement (already paid)"
+                            : "Existing balance statement"
                     });
                 }
 

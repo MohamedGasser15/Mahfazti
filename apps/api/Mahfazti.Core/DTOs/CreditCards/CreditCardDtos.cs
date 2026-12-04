@@ -95,6 +95,7 @@ namespace Mahfazti.Core.DTOs.CreditCards
         public DateTime ClosingDate { get; set; }
         public DateTime DueDate { get; set; }
         public decimal StatementAmount { get; set; }
+        public bool IsPaid { get; set; } = false;
         public string? Note { get; set; }
     }
 
@@ -157,6 +158,7 @@ namespace Mahfazti.Core.DTOs.CreditCards
     public class SplitExistingCreditBalanceDto
     {
         public decimal? PreviousStatementAmount { get; set; }
+        public bool PreviousStatementPaid { get; set; } = false;
         public DateTime? ClosingDate { get; set; }
         public DateTime? DueDate { get; set; }
         public List<TrackInstallmentDto>? InstallmentPlans { get; set; }

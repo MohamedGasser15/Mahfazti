@@ -153,7 +153,7 @@ namespace Mahfazti.Core.Services
 
             var itemPaid = orderedItems.ToDictionary(i => i.Id, _ => 0m);
             var itemPaidDate = new Dictionary<int, DateTime?>();
-            var stmtPaid = orderedStmts.ToDictionary(s => s.Id, _ => 0m);
+            var stmtPaid = orderedStmts.ToDictionary(s => s.Id, s => s.IsMarkedPaid ? s.StatementAmount : 0m);
             decimal unallocatedPool = 0m;
             DateTime? latestUnallocatedDate = null;
 
@@ -235,6 +235,7 @@ namespace Mahfazti.Core.Services
             // 3. Propagate each statement's paid amount into its billed installments (after non-installment statement portion)
             foreach (var stmt in orderedStmts)
             {
+                if (stmt.IsMarkedPaid) continue;
                 var billed = stmtBilledItems[stmt.Id];
                 if (billed.Count == 0) continue;
 

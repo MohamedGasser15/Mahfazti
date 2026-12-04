@@ -29,6 +29,12 @@ namespace Mahfazti.Core.Entities
         [MaxLength(500)]
         public string? Note { get; set; }
 
+        /// <summary>
+        /// True when the user marked an opening/historical statement as already paid during card setup.
+        /// Keeps statement history without creating fake repayment transactions or showing it as due.
+        /// </summary>
+        public bool IsMarkedPaid { get; set; } = false;
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public DateTime? UpdatedAt { get; set; }
@@ -80,6 +86,12 @@ namespace Mahfazti.Core.Entities
 
         [MaxLength(500)]
         public string? Note { get; set; }
+
+        /// <summary>
+        /// True when the user marked an opening/historical statement as already paid during card setup.
+        /// Keeps statement history without creating fake repayment transactions or showing it as due.
+        /// </summary>
+        public bool IsMarkedPaid { get; set; } = false;
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
