@@ -11,7 +11,9 @@ namespace Mahfazti.Core.DTOs.Certificates
         public decimal PrincipalAmount { get; set; }
         public decimal AnnualYieldRate { get; set; }
         public DateTime StartDate { get; set; }
-        public string PayoutFrequency { get; set; } = "monthly"; // monthly | quarterly | semi_annual | annual
+        public DateTime? FirstPayoutDate { get; set; }
+        public DateTime? MaturityDate { get; set; }
+        public string PayoutFrequency { get; set; } = "monthly"; // weekly | monthly | quarterly | semi_annual | annual
         public int DepositAccountId { get; set; }
         public bool AutoAddIncome { get; set; } = true;
         public string FundingSource { get; set; } = "already_in_bank"; // from_account | already_in_bank
@@ -29,6 +31,7 @@ namespace Mahfazti.Core.DTOs.Certificates
         public decimal ExpectedPayoutPerPeriod { get; set; }
         public decimal ExpectedMonthlyEquivalent { get; set; }
         public DateTime FirstExpectedPayoutDate { get; set; }
+        public DateTime? MaturityDate { get; set; }
         public int DepositAccountId { get; set; }
         public string DepositAccountName { get; set; } = string.Empty;
         public string DepositAccountCurrency { get; set; } = "EGP";
@@ -49,6 +52,9 @@ namespace Mahfazti.Core.DTOs.Certificates
         public int? DepositAccountId { get; set; }
         public bool? AutoAddIncome { get; set; }
         public bool? SubscriptionActive { get; set; }
+        public DateTime? FirstPayoutDate { get; set; }
+        public DateTime? MaturityDate { get; set; }
+        public bool ClearMaturityDate { get; set; }
         public string? Note { get; set; }
     }
 
@@ -103,6 +109,11 @@ namespace Mahfazti.Core.DTOs.Certificates
         public decimal ExpectedMonthlyEquivalent { get; set; }
         public DateTime? StartedDate { get; set; }
         public DateTime? NextExpectedDate { get; set; }
+        public DateTime? MaturityDate { get; set; }
+        public bool IsMatured { get; set; }
+        public bool MaturityAcknowledged { get; set; }
+        public bool IsDueToday { get; set; }
+        public string LifecycleStatus { get; set; } = "active"; // active | matured | stopped
         public int? DepositAccountId { get; set; }
         public string? DepositAccountName { get; set; }
         public string? DepositAccountCurrency { get; set; }
@@ -112,6 +123,26 @@ namespace Mahfazti.Core.DTOs.Certificates
         public decimal TotalEarned { get; set; }
         public string? Note { get; set; }
         public List<CertificatePayoutDto> PaymentHistory { get; set; } = new();
+        public List<CertificateLinkedGoalDto> LinkedGoals { get; set; } = new();
+    }
+
+    public class CertificateLinkedGoalDto
+    {
+        public int GoalAccountId { get; set; }
+        public string TargetKind { get; set; } = "savings_goal"; // savings_goal | legacy_account
+        public string GoalName { get; set; } = string.Empty;
+        public string Currency { get; set; } = "EGP";
+        public decimal GoalBalance { get; set; }
+        public decimal? TargetSavingsGoal { get; set; }
+        public decimal LinkedPrincipalContribution { get; set; }
+        public int SharedAcrossGoalsCount { get; set; } = 1;
+    }
+
+    public class LinkCertificateToGoalDto
+    {
+        public int GoalAccountId { get; set; }
+        public int? SavingsGoalId { get; set; }
+        public string? TargetKind { get; set; } // savings_goal | legacy_account
     }
 
     public class CertificateUpcomingItemDto
@@ -125,8 +156,19 @@ namespace Mahfazti.Core.DTOs.Certificates
         public decimal ExpectedAmount { get; set; }
         public decimal ExpectedMonthlyEquivalent { get; set; }
         public DateTime NextExpectedDate { get; set; }
+        public DateTime? MaturityDate { get; set; }
+        public bool IsDueToday { get; set; }
         public int? DepositAccountId { get; set; }
         public string? DepositAccountName { get; set; }
         public bool AutoAddIncome { get; set; }
+    }
+
+    public class TransferMaturedPrincipalDto
+    {
+        public int ToAccountId { get; set; }
+        public decimal Amount { get; set; }
+        public decimal? ExpectedAvailablePrincipal { get; set; }
+        public string? IdempotencyKey { get; set; }
+        public string? Note { get; set; }
     }
 }

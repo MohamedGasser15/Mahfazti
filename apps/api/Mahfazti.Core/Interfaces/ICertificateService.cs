@@ -15,6 +15,10 @@ namespace Mahfazti.Core.Interfaces
         Task<CertificatePayoutDto> UpdateIncomeAsync(string userId, int accountId, int payoutId, UpdateCertificateIncomeDto dto);
         Task<bool> DeleteIncomeAsync(string userId, int accountId, int payoutId);
         Task<CertificateDetailsDto> DeleteSubscriptionAsync(string userId, int accountId);
+        Task<CertificateDetailsDto> AcknowledgeMaturityAsync(string userId, int accountId);
+        Task<CertificateDetailsDto> TransferMaturedPrincipalToGoalAsync(string userId, int accountId, TransferMaturedPrincipalDto dto);
+        Task<CertificateDetailsDto> LinkCertificateToGoalAsync(string userId, int accountId, int goalAccountId, string? targetKind = null);
+        Task<CertificateDetailsDto> UnlinkCertificateFromGoalAsync(string userId, int accountId, int goalAccountId, string? targetKind = null);
         Task<List<CertificateUpcomingItemDto>> GetUpcomingCertificatePayoutsAsync(string userId);
         Task<int> ProcessDueAutoPayoutsAsync(DateTime? asOfUtc = null);
     }

@@ -169,6 +169,80 @@ namespace Mahfazti.Api.Controllers
             }
         }
 
+        [HttpPost("{accountId:int}/acknowledge-maturity")]
+        public async Task<IActionResult> AcknowledgeMaturity(int accountId)
+        {
+            try
+            {
+                var result = await _certificateService.AcknowledgeMaturityAsync(GetUserId(), accountId);
+                return Ok(new { success = true, data = result });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { success = false, message = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { success = false, message = ex.Message });
+            }
+        }
+
+        [HttpPost("{accountId:int}/transfer-to-goal")]
+        public async Task<IActionResult> TransferMaturedPrincipalToGoal(int accountId, [FromBody] TransferMaturedPrincipalDto dto)
+        {
+            try
+            {
+                var result = await _certificateService.TransferMaturedPrincipalToGoalAsync(GetUserId(), accountId, dto);
+                return Ok(new { success = true, data = result });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { success = false, message = ex.Message });
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                return BadRequest(new { success = false, message = ex.Message });
+            }
+        }
+
+        [HttpPost("{accountId:int}/goal-links")]
+        public async Task<IActionResult> LinkToGoal(int accountId, [FromBody] LinkCertificateToGoalDto dto)
+        {
+            try
+            {
+                var targetId = dto.SavingsGoalId ?? dto.GoalAccountId;
+                var kind = dto.TargetKind ?? (dto.SavingsGoalId.HasValue ? "savings_goal" : null);
+                var result = await _certificateService.LinkCertificateToGoalAsync(GetUserId(), accountId, targetId, kind);
+                return Ok(new { success = true, data = result });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { success = false, message = ex.Message });
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                return BadRequest(new { success = false, message = ex.Message });
+            }
+        }
+
+        [HttpDelete("{accountId:int}/goal-links/{goalAccountId:int}")]
+        public async Task<IActionResult> UnlinkFromGoal(int accountId, int goalAccountId, [FromQuery] string? targetKind = null)
+        {
+            try
+            {
+                var result = await _certificateService.UnlinkCertificateFromGoalAsync(GetUserId(), accountId, goalAccountId, targetKind);
+                return Ok(new { success = true, data = result });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { success = false, message = ex.Message });
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                return BadRequest(new { success = false, message = ex.Message });
+            }
+        }
+
         [HttpGet("upcoming")]
         public async Task<IActionResult> GetUpcoming()
         {
