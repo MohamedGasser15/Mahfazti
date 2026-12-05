@@ -13,6 +13,7 @@ namespace Mahfazti.Core.Interfaces
         Task<AccountDto?> UpdateAccountAsync(int id, string userId, UpdateAccountDto dto);
         Task<bool> DeleteAccountAsync(int id, string userId);
         Task<TotalWealthSummaryDto> GetTotalWealthSummaryAsync(string userId);
+        Task<WealthHistoryDto> GetWealthHistoryAsync(string userId, string range = "1M");
         Task<MetalAccountDetailsDto?> GetMetalAccountDetailsAsync(int accountId, string userId);
         Task<List<MetalValuationPointDto>?> GetMetalValuationHistoryAsync(int accountId, string userId, string range);
         Task<decimal?> GetHistoricalMetalPricePerGramAsync(string metalType, string karat, string currency, System.DateTime date);

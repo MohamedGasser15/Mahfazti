@@ -75,6 +75,10 @@ namespace Mahfazti.Core.DTOs.Accounts
         public bool CertificateAutoAddIncome { get; set; }
         public bool CertificateSubscriptionActive { get; set; }
         public DateTime? CertificateNextPayoutDate { get; set; }
+        public DateTime? CertificateMaturityDate { get; set; }
+        public bool CertificateMaturityAcknowledged { get; set; }
+        public decimal LinkedCertificatesBalance { get; set; }
+        public List<GoalLinkedCertificateDto> LinkedCertificates { get; set; } = new();
 
         // Investment Portfolios
         public decimal? PortfolioCashBalance { get; set; }
@@ -149,6 +153,17 @@ namespace Mahfazti.Core.DTOs.Accounts
     {
     }
 
+    public class GoalLinkedCertificateDto
+    {
+        public int CertificateAccountId { get; set; }
+        public string CertificateName { get; set; } = string.Empty;
+        public string Currency { get; set; } = "EGP";
+        public decimal CertificatePrincipal { get; set; }
+        public decimal EffectiveContribution { get; set; }
+        public int SharedAcrossGoalsCount { get; set; } = 1;
+        public bool IsMatured { get; set; }
+    }
+
     public class TotalWealthSummaryDto
     {
         public decimal NetWorth { get; set; }
@@ -159,5 +174,30 @@ namespace Mahfazti.Core.DTOs.Accounts
         public int AccountsCount { get; set; }
         public string ConversionStatus { get; set; } = "complete";
         public List<string> UnconvertedCurrencies { get; set; } = new();
+    }
+
+    public class WealthHistoryPointDto
+    {
+        public DateTime Date { get; set; }
+        public decimal NetWorth { get; set; }
+        public decimal TotalLiquidBalance { get; set; }
+        public decimal TotalAssetsValue { get; set; }
+        public decimal TotalDebtsAndCredit { get; set; }
+        public bool IsPartial { get; set; }
+        public string CoverageSource { get; set; } = "ledger";
+        public List<string> UnconvertedCurrencies { get; set; } = new();
+    }
+
+    public class WealthHistoryDto
+    {
+        public string Range { get; set; } = "1M";
+        public string BaseCurrency { get; set; } = "EGP";
+        public DateTime? FromDate { get; set; }
+        public DateTime? ToDate { get; set; }
+        public bool HasHistory { get; set; }
+        public bool IsPartialHistory { get; set; }
+        public List<string> PartialReasonCodes { get; set; } = new();
+        public List<string> UnconvertedCurrencies { get; set; } = new();
+        public List<WealthHistoryPointDto> Points { get; set; } = new();
     }
 }

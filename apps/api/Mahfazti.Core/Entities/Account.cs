@@ -149,7 +149,7 @@ namespace Mahfazti.Core.Entities
 
         // Bank Certificates & Deposits specific
         [MaxLength(20)]
-        public string? CertificatePayoutFrequency { get; set; } // monthly, quarterly, semi_annual, annual
+        public string? CertificatePayoutFrequency { get; set; } // weekly, monthly, quarterly, semi_annual, annual
 
         public int? CertificateDepositAccountId { get; set; }
 
@@ -158,6 +158,10 @@ namespace Mahfazti.Core.Entities
         public bool CertificateSubscriptionActive { get; set; } = false;
 
         public DateTime? CertificateNextPayoutDate { get; set; }
+
+        public DateTime? CertificateMaturityDate { get; set; }
+
+        public bool CertificateMaturityAcknowledged { get; set; } = false;
 
         [MaxLength(500)]
         public string? Note { get; set; }

@@ -21,6 +21,8 @@ namespace Mahfazti.Core.Services
         private readonly IPreciousMetalsService? _metalsService;
         private readonly ICreditCardInstallmentReconciler? _ccReconciler;
         private readonly IRepository<PortfolioTransaction>? _portfolioTxRepo;
+        private readonly IRepository<SavingsGoalTransaction>? _goalTxRepo;
+        private readonly IRepository<Currency>? _currencyRepository;
 
         public WalletService(
             IRepository<WalletTransaction> transactionRepository,
@@ -30,7 +32,9 @@ namespace Mahfazti.Core.Services
             IRepository<AccountAssetTransaction>? assetTxRepo = null,
             IPreciousMetalsService? metalsService = null,
             ICreditCardInstallmentReconciler? ccReconciler = null,
-            IRepository<PortfolioTransaction>? portfolioTxRepo = null)
+            IRepository<PortfolioTransaction>? portfolioTxRepo = null,
+            IRepository<SavingsGoalTransaction>? goalTxRepo = null,
+            IRepository<Currency>? currencyRepository = null)
         {
             _transactionRepository = transactionRepository;
             _categoryRepository = categoryRepository;
@@ -40,6 +44,54 @@ namespace Mahfazti.Core.Services
             _metalsService = metalsService;
             _ccReconciler = ccReconciler;
             _portfolioTxRepo = portfolioTxRepo;
+            _goalTxRepo = goalTxRepo;
+            _currencyRepository = currencyRepository;
+        }
+
+        private static DateTime? NormalizeUtc(DateTime? dt)
+        {
+            if (!dt.HasValue) return null;
+            return dt.Value.Kind switch
+            {
+                DateTimeKind.Utc => dt.Value,
+                DateTimeKind.Local => dt.Value.ToUniversalTime(),
+                _ => DateTime.SpecifyKind(dt.Value, DateTimeKind.Utc)
+            };
+        }
+
+        private async Task<decimal> ResolveTransactionExchangeRateAsync(string currencyCode, decimal? requestedRate)
+        {
+            if (requestedRate.HasValue && requestedRate.Value > 0m)
+            {
+                return requestedRate.Value;
+            }
+            if (string.IsNullOrWhiteSpace(currencyCode) ||
+                string.Equals(currencyCode.Trim(), "EGP", StringComparison.OrdinalIgnoreCase))
+            {
+                return 1.0m;
+            }
+
+            var normalized = currencyCode.Trim().ToUpperInvariant();
+            if (_currencyRepository != null)
+            {
+                var currency = await _currencyRepository.GetAsync(c => c.Code == normalized, isTracking: false);
+                if (currency != null && currency.ExchangeRateToEgp > 0m)
+                {
+                    return currency.ExchangeRateToEgp;
+                }
+            }
+            if (_metalsService != null)
+            {
+                var liveRate = await _metalsService.GetExchangeRateAsync(normalized, "EGP");
+                if (liveRate.HasValue && liveRate.Value > 0m)
+                {
+                    return liveRate.Value;
+                }
+            }
+
+            // Do NOT fabricate 1.0m when no valid rate exists for a non-EGP currency;
+            // BudgetService treats ExchangeRate <= 0 as unconverted (HasUnconvertedCurrencies = true).
+            return 0m;
         }
 
         public async Task<WalletHomeDataDto> GetHomeDataAsync(
@@ -347,6 +399,17 @@ namespace Mahfazti.Core.Services
                 ? dto.Title.Trim()
                 : GenerateTitle(dto.Type, category);
 
+            var sourceAccountSnapshot = dto.AccountId.HasValue
+                ? await _accountRepository.GetAsync(a => a.Id == dto.AccountId.Value && a.UserId == userId, isTracking: false)
+                : null;
+
+            var effectiveCurrency = !string.IsNullOrWhiteSpace(dto.Currency)
+                ? dto.Currency.Trim().ToUpperInvariant()
+                : (!string.IsNullOrWhiteSpace(sourceAccountSnapshot?.Currency)
+                    ? sourceAccountSnapshot!.Currency.Trim().ToUpperInvariant()
+                    : "EGP");
+            var effectiveExchangeRate = await ResolveTransactionExchangeRateAsync(effectiveCurrency, dto.ExchangeRate);
+
             var transaction = new WalletTransaction
             {
                 UserId = userId,
@@ -356,12 +419,12 @@ namespace Mahfazti.Core.Services
                 Description = dto.Description,
                 Amount = dto.Amount,
                 TransferFee = dto.TransferFee,
-                Currency = string.IsNullOrWhiteSpace(dto.Currency) ? "EGP" : dto.Currency.ToUpperInvariant(),
-                ExchangeRate = (dto.ExchangeRate.HasValue && dto.ExchangeRate.Value > 0m) ? dto.ExchangeRate.Value : 1.0m,
+                Currency = effectiveCurrency,
+                ExchangeRate = effectiveExchangeRate,
                 DestinationAmount = dto.DestinationAmount,
                 Type = dto.Type,
                 CategoryId = dto.CategoryId,
-                TransactionDate = dto.TransactionDate ?? DateTime.UtcNow,
+                TransactionDate = NormalizeUtc(dto.TransactionDate) ?? DateTime.UtcNow,
                 ReceiptImageUrl = dto.ReceiptImageUrl,
                 RecurringBillId = dto.RecurringBillId,
                 IsRecurring = dto.IsRecurring,
@@ -387,7 +450,7 @@ namespace Mahfazti.Core.Services
                             dto.TransferFee,
                             dto.ToAccountId,
                             sign: 1,
-                            exchangeRate: (dto.ExchangeRate.HasValue && dto.ExchangeRate.Value > 0m) ? dto.ExchangeRate.Value : 1.0m,
+                            exchangeRate: effectiveExchangeRate,
                             explicitDestinationAmount: dto.DestinationAmount);
                         account.UpdatedAt = DateTime.UtcNow;
                         await _accountRepository.UpdateAsync(account);
@@ -406,6 +469,26 @@ namespace Mahfazti.Core.Services
             );
 
             return MapToDto(created ?? transaction);
+        }
+
+        private const string SavingsGoalTransactionGuardMessage =
+            "Savings goal transactions must be changed from the goal details screen so goal cash, account balances, and history stay in sync.";
+
+        private async Task EnsureNoSavingsGoalLinkAsync(WalletTransaction transaction)
+        {
+            // The tag also protects historical entries if the ledger is temporarily unavailable.
+            if (transaction.Tags?.Split(';').Any(part =>
+                    part.Trim().StartsWith("goal:", StringComparison.OrdinalIgnoreCase)) == true)
+                throw new InvalidOperationException(SavingsGoalTransactionGuardMessage);
+
+            if (_goalTxRepo == null) return;
+            var linked = await _goalTxRepo.GetAsync(
+                t => t.UserId == transaction.UserId &&
+                     (t.WalletTransactionId == transaction.Id ||
+                      t.SecondaryWalletTransactionId == transaction.Id),
+                isTracking: false);
+            if (linked != null)
+                throw new InvalidOperationException(SavingsGoalTransactionGuardMessage);
         }
 
         private const string PortfolioTransferGuardMessage =
@@ -439,6 +522,10 @@ namespace Mahfazti.Core.Services
             {
                 throw new InvalidOperationException(PortfolioTransferGuardMessage);
             }
+            if (linked.Any(a => string.Equals(a.Type, "certificate", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException("Certificate balances can only be changed through certificate operations.");
+            }
         }
 
         public async Task<WalletTransactionDto> UpdateTransactionAsync(int id, string userId, AddTransactionDto dto)
@@ -451,6 +538,7 @@ namespace Mahfazti.Core.Services
             if (transaction == null)
                 throw new KeyNotFoundException("Transaction not found");
 
+            await EnsureNoSavingsGoalLinkAsync(transaction);
             await EnsureNoPortfolioLinkAsync(transaction.Id, userId);
             await EnsureNoPortfolioAccountsAsync(
                 userId,
@@ -540,9 +628,33 @@ namespace Mahfazti.Core.Services
             var effectiveType = isCreditCardRepayment ? transaction.Type : dto.Type;
             var effectiveAccountId = dto.AccountId ?? (isCreditCardRepayment ? transaction.AccountId : null);
             var effectiveToAccountId = dto.ToAccountId ?? (isCreditCardRepayment ? transaction.ToAccountId : null);
-            var effectiveCurrency = isCreditCardRepayment
-                ? (string.IsNullOrWhiteSpace(transaction.Currency) ? "EGP" : transaction.Currency.ToUpperInvariant())
-                : (string.IsNullOrWhiteSpace(dto.Currency) ? "EGP" : dto.Currency.ToUpperInvariant());
+            string effectiveCurrency;
+            if (isCreditCardRepayment)
+            {
+                effectiveCurrency = string.IsNullOrWhiteSpace(transaction.Currency)
+                    ? "EGP"
+                    : transaction.Currency.Trim().ToUpperInvariant();
+            }
+            else if (!string.IsNullOrWhiteSpace(dto.Currency))
+            {
+                effectiveCurrency = dto.Currency.Trim().ToUpperInvariant();
+            }
+            else if (effectiveAccountId.HasValue)
+            {
+                var targetAcc = await _accountRepository.GetAsync(
+                    a => a.Id == effectiveAccountId.Value && a.UserId == userId,
+                    isTracking: false);
+                effectiveCurrency = !string.IsNullOrWhiteSpace(targetAcc?.Currency)
+                    ? targetAcc!.Currency.Trim().ToUpperInvariant()
+                    : (string.IsNullOrWhiteSpace(transaction.Currency) ? "EGP" : transaction.Currency.Trim().ToUpperInvariant());
+            }
+            else
+            {
+                effectiveCurrency = string.IsNullOrWhiteSpace(transaction.Currency)
+                    ? "EGP"
+                    : transaction.Currency.Trim().ToUpperInvariant();
+            }
+
             var effectiveTags = string.IsNullOrWhiteSpace(dto.Tags) && isCreditCardRepayment
                 ? transaction.Tags
                 : dto.Tags;
@@ -556,11 +668,29 @@ namespace Mahfazti.Core.Services
                 throw new ArgumentException("Destination amount must be greater than zero.");
             }
 
-            var effectiveExchangeRate = dto.ExchangeRate.HasValue
-                ? dto.ExchangeRate.Value
-                : (isCreditCardRepayment && transaction.ExchangeRate > 0m
-                    ? transaction.ExchangeRate
-                    : 1.0m);
+            decimal effectiveExchangeRate;
+            if (dto.ExchangeRate.HasValue)
+            {
+                effectiveExchangeRate = dto.ExchangeRate.Value;
+            }
+            else if (isCreditCardRepayment && transaction.ExchangeRate > 0m)
+            {
+                effectiveExchangeRate = transaction.ExchangeRate;
+            }
+            else if (string.Equals(effectiveCurrency, "EGP", StringComparison.OrdinalIgnoreCase))
+            {
+                effectiveExchangeRate = 1.0m;
+            }
+            else if (string.Equals(effectiveCurrency, transaction.Currency, StringComparison.OrdinalIgnoreCase) &&
+                     transaction.ExchangeRate > 0m &&
+                     transaction.ExchangeRate != 1.0m)
+            {
+                effectiveExchangeRate = transaction.ExchangeRate;
+            }
+            else
+            {
+                effectiveExchangeRate = await ResolveTransactionExchangeRateAsync(effectiveCurrency, null);
+            }
 
             decimal? effectiveDestinationAmount = dto.DestinationAmount.HasValue
                 ? Math.Round(dto.DestinationAmount.Value, 2, MidpointRounding.AwayFromZero)
@@ -653,7 +783,7 @@ namespace Mahfazti.Core.Services
             transaction.Tags = effectiveTags;
             if (dto.TransactionDate.HasValue)
             {
-                transaction.TransactionDate = dto.TransactionDate.Value;
+                transaction.TransactionDate = NormalizeUtc(dto.TransactionDate.Value) ?? transaction.TransactionDate;
             }
             transaction.UpdatedAt = DateTime.UtcNow;
 
@@ -694,10 +824,37 @@ namespace Mahfazti.Core.Services
                 throw new InvalidOperationException(PortfolioTransferGuardMessage);
             }
 
+            if (string.Equals(toAccount.Type, "certificate", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Cannot transfer funds directly into a bank certificate.");
+            }
+
+            if (string.Equals(fromAccount.Type, "certificate", StringComparison.OrdinalIgnoreCase))
+            {
+                var isMatured = string.Equals(fromAccount.Status, "matured", StringComparison.OrdinalIgnoreCase) ||
+                    (fromAccount.CertificateMaturityDate.HasValue && fromAccount.CertificateMaturityDate.Value.Date <= DateTime.UtcNow.Date);
+                if (!isMatured)
+                {
+                    throw new InvalidOperationException("Certificate principal cannot be transferred before maturity.");
+                }
+                if (dto.Amount <= 0m || dto.TransferFee < 0m)
+                {
+                    throw new InvalidOperationException("Transfer amount must be greater than zero.");
+                }
+                if (!string.Equals(fromAccount.Currency, toAccount.Currency, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException($"Currency mismatch: certificate is in {fromAccount.Currency} while destination account is in {toAccount.Currency}.");
+                }
+            }
+
             var nextFromBalance = CalculateNextBalance(fromAccount, -(dto.Amount + dto.TransferFee));
             var nextToBalance = CalculateNextBalance(toAccount, dto.Amount);
             EnsureCreditCardDebtValid(fromAccount, nextFromBalance);
             EnsureCreditCardDebtValid(toAccount, nextToBalance);
+            if (string.Equals(fromAccount.Type, "certificate", StringComparison.OrdinalIgnoreCase) && nextFromBalance < 0m)
+            {
+                throw new InvalidOperationException("Transfer amount exceeds available certificate principal.");
+            }
 
             var title = !string.IsNullOrWhiteSpace(dto.Title)
                 ? dto.Title.Trim()
@@ -722,6 +879,14 @@ namespace Mahfazti.Core.Services
             {
                 fromAccount.Balance = nextFromBalance;
                 toAccount.Balance = nextToBalance;
+                if (string.Equals(fromAccount.Type, "certificate", StringComparison.OrdinalIgnoreCase))
+                {
+                    fromAccount.Status = "matured";
+                    fromAccount.CertificateMaturityAcknowledged = true;
+                    fromAccount.CertificateSubscriptionActive = false;
+                    fromAccount.CertificateAutoAddIncome = false;
+                    fromAccount.CertificateNextPayoutDate = null;
+                }
 
                 fromAccount.UpdatedAt = DateTime.UtcNow;
                 toAccount.UpdatedAt = DateTime.UtcNow;
@@ -748,6 +913,7 @@ namespace Mahfazti.Core.Services
             if (transaction == null)
                 return false;
 
+            await EnsureNoSavingsGoalLinkAsync(transaction);
             await EnsureNoPortfolioLinkAsync(transaction.Id, userId);
             await EnsureNoPortfolioAccountsAsync(userId, transaction.AccountId, transaction.ToAccountId);
 

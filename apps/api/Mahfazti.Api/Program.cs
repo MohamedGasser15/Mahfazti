@@ -141,6 +141,22 @@ builder.Services.AddAuthentication(options =>
         NameClaimType = ClaimTypes.Name,
         RoleClaimType = ClaimTypes.Role
     };
+    options.Events = new Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var claim = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(claim, out var userId))
+            {
+                context.Fail("User not found");
+                return;
+            }
+
+            var db = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
+            if (!await db.Users.AnyAsync(u => u.Id == userId && !u.IsDeleted && !u.IsBanned))
+                context.Fail("User no longer active");
+        }
+    };
 })
 .AddFacebook(facebookOptions =>
 {
@@ -174,6 +190,7 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructureRepositories();
 builder.Services.AddScoped<IFirebaseNotificationService, FirebaseNotificationService>();
+builder.Services.AddScoped<AccountClosureService>();
 builder.Services.AddHostedService<ExchangeRateSyncBackgroundService>();
 builder.Services.AddHostedService<MetalValuationSnapshotBackgroundService>();
 builder.Services.AddHostedService<Mahfazti.Infrastructure.BackgroundJobs.CertificatePayoutBackgroundService>();

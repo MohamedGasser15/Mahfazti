@@ -21,6 +21,13 @@ namespace Mahfazti.Core.Services
         private readonly IMetalHistoricalDataService? _historicalMetalsService;
         private readonly IRepository<PortfolioPosition>? _portfolioPositionRepo;
         private readonly IRepository<Currency>? _currencyRepo;
+        private readonly IRepository<CertificateGoalLink>? _goalLinkRepo;
+        private readonly IRepository<SavingsGoal>? _savingsGoalRepo;
+        private readonly IRepository<PortfolioTransaction>? _portfolioTxRepo;
+        private readonly IRepository<SavingsGoalTransaction>? _savingsGoalTxRepo;
+        private readonly IRepository<DailyExchangeRateHistory>? _dailyFxRepo;
+        private readonly IRepository<MarketHistoryPointCache>? _marketHistoryRepo;
+        private readonly IRepository<WealthSnapshot>? _wealthSnapshotRepo;
         private readonly ILogger<AccountService> _logger;
 
         public AccountService(
@@ -34,7 +41,14 @@ namespace Mahfazti.Core.Services
             IRepository<AccountMetalValuationSnapshot>? metalSnapshotRepo = null,
             IMetalHistoricalDataService? historicalMetalsService = null,
             IRepository<PortfolioPosition>? portfolioPositionRepo = null,
-            IRepository<Currency>? currencyRepo = null)
+            IRepository<Currency>? currencyRepo = null,
+            IRepository<CertificateGoalLink>? goalLinkRepo = null,
+            IRepository<SavingsGoal>? savingsGoalRepo = null,
+            IRepository<PortfolioTransaction>? portfolioTxRepo = null,
+            IRepository<SavingsGoalTransaction>? savingsGoalTxRepo = null,
+            IRepository<DailyExchangeRateHistory>? dailyFxRepo = null,
+            IRepository<MarketHistoryPointCache>? marketHistoryRepo = null,
+            IRepository<WealthSnapshot>? wealthSnapshotRepo = null)
         {
             _accountRepo = accountRepo;
             _institutionRepo = institutionRepo;
@@ -46,6 +60,13 @@ namespace Mahfazti.Core.Services
             _historicalMetalsService = historicalMetalsService;
             _portfolioPositionRepo = portfolioPositionRepo;
             _currencyRepo = currencyRepo;
+            _goalLinkRepo = goalLinkRepo;
+            _savingsGoalRepo = savingsGoalRepo;
+            _portfolioTxRepo = portfolioTxRepo;
+            _savingsGoalTxRepo = savingsGoalTxRepo;
+            _dailyFxRepo = dailyFxRepo;
+            _marketHistoryRepo = marketHistoryRepo;
+            _wealthSnapshotRepo = wealthSnapshotRepo;
             _logger = logger;
         }
 
@@ -78,11 +99,70 @@ namespace Mahfazti.Core.Services
                 await EnsureDefaultAccountAsync(userId);
                 var accounts = await _accountRepo.GetAllAsync(
                     filter: a => a.UserId == userId && !a.IsDeleted &&
-                                 (includeArchived || string.IsNullOrWhiteSpace(a.Status) || a.Status == "active"),
+                                 (includeArchived || string.IsNullOrWhiteSpace(a.Status) || a.Status == "active" ||
+                                  (a.Type == "certificate" && a.Status == "matured")),
                     includeProperties: "Institution",
                     orderBy: q => q.OrderByDescending(a => a.IsMain).ThenBy(a => a.CreatedAt),
                     isTracking: true
                 );
+
+                var linkedCertBalanceByGoal = new Dictionary<int, decimal>();
+                var linkedCertsByGoal = new Dictionary<int, List<GoalLinkedCertificateDto>>();
+                if (_goalLinkRepo != null && accounts.Any(a => string.Equals(a.Type, "savings", StringComparison.OrdinalIgnoreCase)))
+                {
+                    var links = await _goalLinkRepo.GetAllAsync(l => l.UserId == userId, isTracking: false);
+                    var accountsById = accounts.ToDictionary(a => a.Id);
+                    var validLinks = links
+                        .Where(link =>
+                            link.GoalAccountId.HasValue &&
+                            accountsById.TryGetValue(link.CertificateAccountId, out var certAcc) &&
+                            accountsById.TryGetValue(link.GoalAccountId.Value, out var goalAcc) &&
+                            string.Equals(certAcc.Type, "certificate", StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(goalAcc.Type, "savings", StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(certAcc.Currency, goalAcc.Currency, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+
+                    var goalIdsByCert = validLinks
+                        .GroupBy(l => l.CertificateAccountId)
+                        .ToDictionary(g => g.Key, g => g.Select(x => x.GoalAccountId!.Value).Distinct().OrderBy(id => id).ToList());
+
+                    var todayUtc = DateTime.UtcNow.Date;
+                    foreach (var kv in goalIdsByCert)
+                    {
+                        var certAcc = accountsById[kv.Key];
+                        var orderedGoalIds = kv.Value;
+                        var distribution = CertificateAllocationHelper.DistributePrincipalAcrossGoals(
+                            certAcc.Balance,
+                            certAcc.Currency,
+                            orderedGoalIds);
+                        var sharedCount = orderedGoalIds.Count;
+                        var isMatured = string.Equals(certAcc.Status, "matured", StringComparison.OrdinalIgnoreCase) ||
+                            (certAcc.CertificateMaturityDate.HasValue && certAcc.CertificateMaturityDate.Value.Date <= todayUtc);
+
+                        foreach (var gId in orderedGoalIds)
+                        {
+                            var share = distribution.GetValueOrDefault(gId, 0m);
+                            linkedCertBalanceByGoal[gId] =
+                                linkedCertBalanceByGoal.GetValueOrDefault(gId) + share;
+
+                            if (!linkedCertsByGoal.TryGetValue(gId, out var list))
+                            {
+                                list = new List<GoalLinkedCertificateDto>();
+                                linkedCertsByGoal[gId] = list;
+                            }
+                            list.Add(new GoalLinkedCertificateDto
+                            {
+                                CertificateAccountId = certAcc.Id,
+                                CertificateName = certAcc.Name,
+                                Currency = certAcc.Currency,
+                                CertificatePrincipal = certAcc.Balance,
+                                EffectiveContribution = share,
+                                SharedAcrossGoalsCount = sharedCount,
+                                IsMatured = isMatured
+                            });
+                        }
+                    }
+                }
 
                 var dtoList = new List<AccountDto>();
                 var hasPortfolios = accounts.Any(a => string.Equals(a.Type, "portfolio", StringComparison.OrdinalIgnoreCase));
@@ -103,6 +183,14 @@ namespace Mahfazti.Core.Services
                         await RefreshMetalAccountValuationAsync(acc);
                     }
                     var dto = MapToDto(acc);
+                    if (linkedCertBalanceByGoal.TryGetValue(acc.Id, out var linkedBal))
+                    {
+                        dto.LinkedCertificatesBalance = Math.Round(linkedBal, 2, MidpointRounding.AwayFromZero);
+                    }
+                    if (linkedCertsByGoal.TryGetValue(acc.Id, out var linkedList))
+                    {
+                        dto.LinkedCertificates = linkedList;
+                    }
                     if (string.Equals(acc.Type, "portfolio", StringComparison.OrdinalIgnoreCase))
                     {
                         var posList = portfolioPositionsByAccount.GetValueOrDefault(acc.Id) ?? new List<PortfolioPosition>();
@@ -569,6 +657,27 @@ namespace Mahfazti.Core.Services
 
             if (entity == null) return null;
 
+            if (string.Equals(entity.Type, "certificate", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(dto.Type, "certificate", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "A bank certificate cannot be converted to another account type.");
+            }
+
+            if (!string.Equals(entity.Type, "certificate", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(dto.Type, "certificate", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "An existing account cannot be converted into a bank certificate directly; use the certificate creation flow.");
+            }
+
+            if (string.Equals(entity.Type, "certificate", StringComparison.OrdinalIgnoreCase) &&
+                dto.Balance != entity.Balance)
+            {
+                throw new InvalidOperationException(
+                    "Certificate principal balance cannot be modified directly through account edit.");
+            }
+
             if (string.Equals(entity.Type, "credit_card", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(dto.Type, "credit_card", StringComparison.OrdinalIgnoreCase))
             {
@@ -716,7 +825,9 @@ namespace Mahfazti.Core.Services
             const string baseCurrency = "EGP";
             var accounts = await _accountRepo.GetAllAsync(
                 filter: a => a.UserId == userId && !a.IsDeleted && !a.ExcludeFromTotal &&
-                             (string.IsNullOrWhiteSpace(a.Status) || a.Status == "active" || (a.Type == "portfolio" && a.Status == "archived")),
+                             (string.IsNullOrWhiteSpace(a.Status) || a.Status == "active" ||
+                              (a.Type == "portfolio" && a.Status == "archived") ||
+                              (a.Type == "certificate" && a.Status == "matured")),
                 isTracking: true
             );
 
@@ -831,7 +942,7 @@ namespace Mahfazti.Core.Services
                 {
                     debt += convertedValue;
                 }
-                else if (IsMetalAccount(type) || type is "investment" or "certificate")
+                else if (IsMetalAccount(type) || type is "investment" or "certificate" or "savings")
                 {
                     assets += convertedValue;
                 }
@@ -843,7 +954,30 @@ namespace Mahfazti.Core.Services
 
             await _accountRepo.SaveAsync();
 
-            return new TotalWealthSummaryDto
+            // Include direct cash contributed to independent SavingsGoals (never linked certificates/gold).
+            if (_savingsGoalRepo != null)
+            {
+                var goals = await _savingsGoalRepo.GetAllAsync(
+                    g => g.UserId == userId && !g.IsDeleted && g.ContributedAmount > 0m,
+                    isTracking: false);
+                foreach (var g in goals)
+                {
+                    var gCurr = string.IsNullOrWhiteSpace(g.Currency)
+                        ? baseCurrency
+                        : g.Currency.Trim().ToUpperInvariant();
+                    var gRate = await ResolveRateToBaseAsync(gCurr);
+                    if (gRate.HasValue && gRate.Value > 0m)
+                    {
+                        assets += Math.Round(g.ContributedAmount * gRate.Value, 2, MidpointRounding.AwayFromZero);
+                    }
+                    else if (!unconvertedCurrencies.Contains(gCurr, StringComparer.OrdinalIgnoreCase))
+                    {
+                        unconvertedCurrencies.Add(gCurr);
+                    }
+                }
+            }
+
+            var summary = new TotalWealthSummaryDto
             {
                 NetWorth = (liquid + assets) - debt,
                 TotalLiquidBalance = liquid,
@@ -854,6 +988,921 @@ namespace Mahfazti.Core.Services
                 ConversionStatus = unconvertedCurrencies.Count == 0 ? "complete" : "partial",
                 UnconvertedCurrencies = unconvertedCurrencies
             };
+
+            await UpsertDailyWealthSnapshotAsync(userId, summary);
+            return summary;
+        }
+
+        private async Task UpsertDailyWealthSnapshotAsync(string userId, TotalWealthSummaryDto summary)
+        {
+            if (_wealthSnapshotRepo == null || string.IsNullOrWhiteSpace(userId)) return;
+            try
+            {
+                var today = DateTime.UtcNow.Date;
+                var existing = await _wealthSnapshotRepo.GetAsync(
+                    s => s.UserId == userId && s.SnapshotDate == today);
+                var unconvertedJson = summary.UnconvertedCurrencies.Count > 0
+                    ? System.Text.Json.JsonSerializer.Serialize(summary.UnconvertedCurrencies)
+                    : null;
+
+                if (existing == null)
+                {
+                    await _wealthSnapshotRepo.CreateAsync(new WealthSnapshot
+                    {
+                        UserId = userId,
+                        SnapshotDate = today,
+                        BaseCurrency = summary.BaseCurrency,
+                        NetWorth = summary.NetWorth,
+                        TotalLiquidBalance = summary.TotalLiquidBalance,
+                        TotalAssetsValue = summary.TotalAssetsValue,
+                        TotalDebtsAndCredit = summary.TotalDebtsAndCredit,
+                        ConversionStatus = summary.ConversionStatus,
+                        UnconvertedCurrenciesJson = unconvertedJson,
+                        CreatedAt = DateTime.UtcNow,
+                        UpdatedAt = DateTime.UtcNow
+                    });
+                }
+                else
+                {
+                    existing.BaseCurrency = summary.BaseCurrency;
+                    existing.NetWorth = summary.NetWorth;
+                    existing.TotalLiquidBalance = summary.TotalLiquidBalance;
+                    existing.TotalAssetsValue = summary.TotalAssetsValue;
+                    existing.TotalDebtsAndCredit = summary.TotalDebtsAndCredit;
+                    existing.ConversionStatus = summary.ConversionStatus;
+                    existing.UnconvertedCurrenciesJson = unconvertedJson;
+                    existing.UpdatedAt = DateTime.UtcNow;
+                    await _wealthSnapshotRepo.UpdateAsync(existing);
+                }
+
+                await _wealthSnapshotRepo.SaveAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to persist daily wealth snapshot for user {UserId}", userId);
+            }
+        }
+
+        public async Task<WealthHistoryDto> GetWealthHistoryAsync(string userId, string range = "1M")
+        {
+            const string baseCurrency = "EGP";
+            var normalizedRange = string.IsNullOrWhiteSpace(range)
+                ? "1M"
+                : range.Trim().ToUpperInvariant();
+            if (normalizedRange is not ("1M" or "3M" or "1Y" or "ALL"))
+            {
+                throw new ArgumentException("Unsupported wealth history range. Expected 1M, 3M, 1Y, or ALL.");
+            }
+
+            var accounts = await _accountRepo.GetAllIgnoringFiltersAsync(
+                filter: a => a.UserId == userId && !a.ExcludeFromTotal,
+                isTracking: false);
+
+            var goals = _savingsGoalRepo != null
+                ? await _savingsGoalRepo.GetAllAsync(g => g.UserId == userId && !g.IsDeleted, isTracking: false)
+                : new List<SavingsGoal>();
+
+            if (accounts.Count == 0 && goals.Count == 0)
+            {
+                return new WealthHistoryDto
+                {
+                    Range = normalizedRange,
+                    BaseCurrency = baseCurrency,
+                    HasHistory = false
+                };
+            }
+
+            var allWalletTxs = _walletTxRepo != null
+                ? await _walletTxRepo.GetAllAsync(t => t.UserId == userId, isTracking: false)
+                : new List<WalletTransaction>();
+            var walletTxs = allWalletTxs.Where(t => !t.IsDeleted).ToList();
+
+            var allAssetTxs = _assetTxRepo != null
+                ? await _assetTxRepo.GetAllAsync(t => t.UserId == userId, isTracking: false)
+                : new List<AccountAssetTransaction>();
+            var assetTxs = allAssetTxs.Where(t => !t.IsDeleted).ToList();
+
+            var allMetalTxs = _metalTxRepo != null
+                ? await _metalTxRepo.GetAllAsync(t => t.UserId == userId, isTracking: false)
+                : new List<AccountMetalTransaction>();
+            var metalTxs = allMetalTxs.Where(t => !t.IsDeleted).ToList();
+
+            var metalSnapshots = _metalSnapshotRepo != null
+                ? await _metalSnapshotRepo.GetAllAsync(s => s.UserId == userId, isTracking: false)
+                : new List<AccountMetalValuationSnapshot>();
+            var portfolioPositions = _portfolioPositionRepo != null
+                ? await _portfolioPositionRepo.GetAllAsync(p => p.UserId == userId && !p.IsDeleted, isTracking: false)
+                : new List<PortfolioPosition>();
+            var allPortfolioTxs = _portfolioTxRepo != null
+                ? await _portfolioTxRepo.GetAllAsync(t => t.UserId == userId, isTracking: false)
+                : new List<PortfolioTransaction>();
+            var portfolioTxs = allPortfolioTxs.Where(t => !t.IsDeleted).ToList();
+
+            var allGoalTxs = _savingsGoalTxRepo != null
+                ? await _savingsGoalTxRepo.GetAllAsync(t => t.UserId == userId, isTracking: false)
+                : new List<SavingsGoalTransaction>();
+            var goalTxs = allGoalTxs.Where(t => !t.IsDeleted).ToList();
+
+            var snapshots = _wealthSnapshotRepo != null
+                ? await _wealthSnapshotRepo.GetAllAsync(s => s.UserId == userId, isTracking: false)
+                : new List<WealthSnapshot>();
+
+            var endDate = DateTime.UtcNow.Date;
+            var allDates = new List<DateTime>();
+            allDates.AddRange(accounts.Select(a => a.CreatedAt.Date));
+            allDates.AddRange(goals.Select(g => g.CreatedAt.Date));
+            allDates.AddRange(walletTxs.Select(t => t.TransactionDate.Date));
+            allDates.AddRange(assetTxs.Select(t => t.TransactionDate.Date));
+            allDates.AddRange(metalTxs.Select(t => t.TransactionDate.Date));
+            allDates.AddRange(metalSnapshots.Select(s => s.RecordedAt.Date));
+            allDates.AddRange(portfolioTxs.Select(t => t.TransactionDate.Date));
+            allDates.AddRange(goalTxs.Select(t => t.Date.Date));
+            allDates.AddRange(snapshots.Select(s => s.SnapshotDate.Date));
+
+            var earliestDate = allDates.Count > 0 ? allDates.Min() : endDate;
+            if (earliestDate > endDate) earliestDate = endDate;
+
+            var windowStart = normalizedRange switch
+            {
+                "1M" => endDate.AddDays(-29),
+                "3M" => endDate.AddDays(-89),
+                "1Y" => endDate.AddDays(-364),
+                _ => earliestDate
+            };
+            var fromDate = windowStart < earliestDate ? earliestDate : windowStart;
+
+            var eventDates = new HashSet<DateTime> { fromDate, endDate };
+            foreach (var d in allDates)
+            {
+                if (d >= fromDate && d <= endDate) eventDates.Add(d);
+            }
+
+            var evalDates = BuildEvaluationDates(fromDate, endDate, eventDates);
+
+            // Load historical FX rates from DailyExchangeRateHistory
+            var dailyFxMap = new Dictionary<(string Currency, DateTime Date), decimal>();
+            if (_dailyFxRepo != null)
+            {
+                var fxRows = await _dailyFxRepo.GetAllAsync(
+                    h => h.RateDate >= fromDate && h.RateDate <= endDate,
+                    isTracking: false);
+                foreach (var r in fxRows)
+                {
+                    if (r.ExchangeRateToEgp > 0m)
+                    {
+                        dailyFxMap[(r.CurrencyCode.Trim().ToUpperInvariant(), r.RateDate.Date)] = r.ExchangeRateToEgp;
+                    }
+                }
+            }
+
+            // Live FX cache for today (endDate) — identical to GetTotalWealthSummaryAsync
+            var liveRateCache = new Dictionary<string, decimal?>(StringComparer.OrdinalIgnoreCase);
+            async Task<decimal?> ResolveLiveRateAsync(string curr)
+            {
+                var norm = string.IsNullOrWhiteSpace(curr) ? baseCurrency : curr.Trim().ToUpperInvariant();
+                if (string.Equals(norm, baseCurrency, StringComparison.OrdinalIgnoreCase)) return 1.0m;
+                if (liveRateCache.TryGetValue(norm, out var cached)) return cached;
+                var rate = await ResolveCurrencyPairRateAsync(norm, baseCurrency);
+                liveRateCache[norm] = rate;
+                return rate;
+            }
+
+            // Preload MarketHistoryPointCache for portfolio positions
+            var marketPriceMap = new Dictionary<(string Symbol, string Market, DateTime Day), (decimal Price, DateTime Ts)>();
+            if (_marketHistoryRepo != null && portfolioPositions.Count > 0)
+            {
+                var symbols = portfolioPositions.Select(p => p.Symbol).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                var histRows = await _marketHistoryRepo.GetAllAsync(
+                    m => symbols.Contains(m.Symbol) && m.PointDateUtc >= fromDate && m.PointDateUtc <= endDate,
+                    isTracking: false);
+                foreach (var m in histRows)
+                {
+                    if (m.Price <= 0m) continue;
+                    var key = (m.Symbol.Trim().ToUpperInvariant(), m.Market.Trim().ToUpperInvariant(), m.PointDateUtc.Date);
+                    if (!marketPriceMap.TryGetValue(key, out var existing) || m.TimestampUtc >= existing.Ts)
+                    {
+                        marketPriceMap[key] = (m.Price, m.TimestampUtc);
+                    }
+                }
+            }
+
+            // Preload historical metal prices if service is available
+            var metalHistPrices = new Dictionary<(string MetalType, string Currency, DateTime Day), decimal>();
+            var metalAccounts = accounts.Where(a => IsMetalAccount(a.Type.ToLowerInvariant())).ToList();
+            if (_historicalMetalsService != null && metalAccounts.Any(a => a.AutoUpdateMetalPrice && !a.UseManualSellingPrice))
+            {
+                var pairs = metalAccounts
+                    .Where(a => a.AutoUpdateMetalPrice && !a.UseManualSellingPrice)
+                    .Select(a => (Type: a.Type.ToLowerInvariant(), Curr: string.IsNullOrWhiteSpace(a.Currency) ? baseCurrency : a.Currency.Trim().ToUpperInvariant()))
+                    .Distinct()
+                    .ToList();
+                foreach (var pair in pairs)
+                {
+                    try
+                    {
+                        var prices = await _historicalMetalsService.GetPricesAsync(pair.Type, pair.Curr, fromDate);
+                        foreach (var p in prices)
+                        {
+                            var perGram24 = p.UsdPerOunce / 31.1034768m * p.UsdToCurrency;
+                            if (perGram24 > 0m)
+                            {
+                                metalHistPrices[(pair.Type, pair.Curr, p.Date.Date)] = perGram24;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Historical metal service unavailable; rely on snapshots or mark partial
+                    }
+                }
+            }
+
+            // Group ledgers for fast O(1) lookup per account/goal
+            var accountById = accounts.ToDictionary(a => a.Id);
+            var walletTxsByAcc = new Dictionary<int, List<WalletTransaction>>();
+            foreach (var tx in walletTxs)
+            {
+                if (tx.AccountId.HasValue)
+                {
+                    if (!walletTxsByAcc.TryGetValue(tx.AccountId.Value, out var list))
+                    {
+                        list = new List<WalletTransaction>();
+                        walletTxsByAcc[tx.AccountId.Value] = list;
+                    }
+                    list.Add(tx);
+                }
+                if (tx.ToAccountId.HasValue && tx.ToAccountId != tx.AccountId)
+                {
+                    if (!walletTxsByAcc.TryGetValue(tx.ToAccountId.Value, out var list))
+                    {
+                        list = new List<WalletTransaction>();
+                        walletTxsByAcc[tx.ToAccountId.Value] = list;
+                    }
+                    list.Add(tx);
+                }
+            }
+
+            var assetTxsByAcc = assetTxs.GroupBy(t => t.AccountId).ToDictionary(g => g.Key, g => g.OrderBy(t => t.TransactionDate).ThenBy(t => t.Id).ToList());
+            var metalTxsByAcc = metalTxs.GroupBy(t => t.AccountId).ToDictionary(g => g.Key, g => g.OrderBy(t => t.TransactionDate).ThenBy(t => t.Id).ToList());
+            var metalSnapsByAcc = metalSnapshots.GroupBy(s => s.AccountId).ToDictionary(
+                g => g.Key,
+                g => g.GroupBy(s => s.RecordedAt.Date).ToDictionary(d => d.Key, d => d.OrderByDescending(x => x.RecordedAt).ThenByDescending(x => x.Id).First()));
+            var positionsByAcc = portfolioPositions.GroupBy(p => p.PortfolioAccountId).ToDictionary(g => g.Key, g => g.ToList());
+            var portfolioTxsByAcc = portfolioTxs.GroupBy(t => t.PortfolioAccountId).ToDictionary(g => g.Key, g => g.OrderBy(t => t.TransactionDate).ThenBy(t => t.Id).ToList());
+            var goalTxsByGoal = goalTxs.GroupBy(t => t.SavingsGoalId).ToDictionary(g => g.Key, g => g.OrderBy(t => t.Date).ThenBy(t => t.Id).ToList());
+            var snapshotsByDate = snapshots.GroupBy(s => s.SnapshotDate.Date).ToDictionary(g => g.Key, g => g.OrderByDescending(s => s.UpdatedAt).First());
+
+            // Track per-day mutation timestamps (including soft-deleted rows) so a later-day transaction
+            // never invalidates an earlier day's valid WealthSnapshot, while backdated edits/deletes do.
+            var mutationsByDay = new List<(DateTime EffectiveDay, DateTime MutatedAtUtc)>();
+            foreach (var t in allWalletTxs) mutationsByDay.Add((t.TransactionDate.Date, t.UpdatedAt ?? t.CreatedAt));
+            foreach (var t in allAssetTxs) mutationsByDay.Add((t.TransactionDate.Date, t.UpdatedAt ?? t.CreatedAt));
+            foreach (var t in allMetalTxs) mutationsByDay.Add((t.TransactionDate.Date, t.UpdatedAt ?? t.CreatedAt));
+            foreach (var t in allPortfolioTxs) mutationsByDay.Add((t.TransactionDate.Date, t.UpdatedAt));
+            foreach (var t in allGoalTxs) mutationsByDay.Add((t.Date.Date, t.CreatedAt));
+            foreach (var acc in accounts)
+            {
+                if (acc.IsDeleted || !string.IsNullOrWhiteSpace(acc.Status) && !acc.Status.Equals("active", StringComparison.OrdinalIgnoreCase))
+                {
+                    var effDate = (acc.SoldDate ?? acc.ArchivedAt ?? acc.UpdatedAt ?? acc.CreatedAt).Date;
+                    mutationsByDay.Add((effDate, acc.UpdatedAt ?? acc.CreatedAt));
+                }
+            }
+
+            bool HasMutationAffectingDay(DateTime day, DateTime snapshotUpdatedAtUtc) =>
+                mutationsByDay.Any(m => m.EffectiveDay <= day && m.MutatedAtUtc > snapshotUpdatedAtUtc);
+
+            // Compute start and end dates per account and goal
+            var accountStartDates = new Dictionary<int, DateTime>();
+            var accountEndDates = new Dictionary<int, DateTime?>();
+            foreach (var acc in accounts)
+            {
+                var d = acc.CreatedAt.Date;
+                if (walletTxsByAcc.TryGetValue(acc.Id, out var wList) && wList.Count > 0)
+                    d = MinDate(d, wList.Min(t => t.TransactionDate.Date));
+                if (assetTxsByAcc.TryGetValue(acc.Id, out var aList) && aList.Count > 0)
+                    d = MinDate(d, aList.Min(t => t.TransactionDate.Date));
+                if (metalTxsByAcc.TryGetValue(acc.Id, out var mList) && mList.Count > 0)
+                    d = MinDate(d, mList.Min(t => t.TransactionDate.Date));
+                if (portfolioTxsByAcc.TryGetValue(acc.Id, out var pList) && pList.Count > 0)
+                    d = MinDate(d, pList.Min(t => t.TransactionDate.Date));
+                accountStartDates[acc.Id] = d;
+
+                var isCurrentlyIncluded = !acc.IsDeleted &&
+                    (string.IsNullOrWhiteSpace(acc.Status) || acc.Status == "active" ||
+                     (acc.Type == "portfolio" && acc.Status == "archived") ||
+                     (acc.Type == "certificate" && acc.Status == "matured"));
+                if (isCurrentlyIncluded)
+                {
+                    accountEndDates[acc.Id] = null;
+                }
+                else if (acc.IsDeleted)
+                {
+                    accountEndDates[acc.Id] = (acc.UpdatedAt ?? acc.CreatedAt).Date;
+                }
+                else
+                {
+                    accountEndDates[acc.Id] = (acc.SoldDate ?? acc.ArchivedAt ?? acc.UpdatedAt ?? acc.CreatedAt).Date;
+                }
+            }
+
+            var goalStartDates = new Dictionary<int, DateTime>();
+            foreach (var g in goals)
+            {
+                var d = g.CreatedAt.Date;
+                if (goalTxsByGoal.TryGetValue(g.Id, out var gList) && gList.Count > 0)
+                    d = MinDate(d, gList.Min(t => t.Date.Date));
+                goalStartDates[g.Id] = d;
+            }
+
+            var points = new List<WealthHistoryPointDto>(evalDates.Count);
+            var allPartialReasons = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var allUnconverted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var day in evalDates)
+            {
+                var isToday = day == endDate;
+                decimal liquid = 0m;
+                decimal assets = 0m;
+                decimal debt = 0m;
+                var pointUnconverted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var pointPartial = false;
+
+                async Task<decimal?> ResolveRateOnDayAsync(string curr)
+                {
+                    var norm = string.IsNullOrWhiteSpace(curr) ? baseCurrency : curr.Trim().ToUpperInvariant();
+                    if (string.Equals(norm, baseCurrency, StringComparison.OrdinalIgnoreCase)) return 1.0m;
+                    if (isToday)
+                    {
+                        var live = await ResolveLiveRateAsync(norm);
+                        if (!live.HasValue || live.Value <= 0m)
+                        {
+                            pointPartial = true;
+                            pointUnconverted.Add(norm);
+                            allPartialReasons.Add("missing_live_fx");
+                            return null;
+                        }
+                        return live.Value;
+                    }
+
+                    if (dailyFxMap.TryGetValue((norm, day), out var histRate) && histRate > 0m)
+                    {
+                        return histRate;
+                    }
+
+                    pointPartial = true;
+                    pointUnconverted.Add(norm);
+                    allPartialReasons.Add("missing_historical_fx");
+                    return null;
+                }
+
+                foreach (var acc in accounts)
+                {
+                    if (day < accountStartDates[acc.Id]) continue;
+                    var accEnd = accountEndDates[acc.Id];
+                    if (accEnd.HasValue && day >= accEnd.Value) continue;
+
+                    var type = acc.Type.ToLowerInvariant();
+                    var accCurr = string.IsNullOrWhiteSpace(acc.Currency) ? baseCurrency : acc.Currency.Trim().ToUpperInvariant();
+
+                    if (type == "portfolio")
+                    {
+                        var cashVal = isToday
+                            ? acc.Balance
+                            : ReplayPortfolioCashOnDay(acc, portfolioTxsByAcc.GetValueOrDefault(acc.Id), day);
+                        if (cashVal != 0m)
+                        {
+                            var cashRate = await ResolveRateOnDayAsync(accCurr);
+                            if (cashRate.HasValue)
+                            {
+                                assets += Math.Round(cashVal * cashRate.Value, 2, MidpointRounding.AwayFromZero);
+                            }
+                        }
+
+                        if (positionsByAcc.TryGetValue(acc.Id, out var posList))
+                        {
+                            var portTxs = portfolioTxsByAcc.GetValueOrDefault(acc.Id);
+                            foreach (var pos in posList)
+                            {
+                                var posCurr = string.IsNullOrWhiteSpace(pos.Currency) ? accCurr : pos.Currency.Trim().ToUpperInvariant();
+                                decimal? nativeVal;
+                                if (isToday)
+                                {
+                                    nativeVal = ComputePositionNativeMarketValue(pos);
+                                }
+                                else
+                                {
+                                    nativeVal = ComputeHistoricalPositionNativeValue(pos, portTxs, marketPriceMap, day);
+                                }
+
+                                if (!nativeVal.HasValue)
+                                {
+                                    if (isToday && (pos.Quantity > 0m || (pos.IsQuantityUnknown && pos.ManualMarketValue > 0m)))
+                                    {
+                                        pointPartial = true;
+                                        allPartialReasons.Add("missing_live_valuation");
+                                    }
+                                    else if (!isToday && HasPositionQuantityOnDay(pos, portTxs, day))
+                                    {
+                                        pointPartial = true;
+                                        allPartialReasons.Add("missing_historical_valuation");
+                                    }
+                                    continue;
+                                }
+
+                                var posRate = await ResolveRateOnDayAsync(posCurr);
+                                if (posRate.HasValue)
+                                {
+                                    assets += Math.Round(nativeVal.Value * posRate.Value, 2, MidpointRounding.AwayFromZero);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+
+                    decimal? rawValue;
+                    if (isToday)
+                    {
+                        rawValue = type switch
+                        {
+                            "credit_card" => acc.Balance,
+                            "investment" or "certificate" => Math.Max(0m, acc.Balance + acc.PendingCapitalAdjustment),
+                            _ => acc.Balance
+                        };
+                    }
+                    else if (IsMetalAccount(type))
+                    {
+                        rawValue = ComputeHistoricalMetalValue(
+                            acc,
+                            metalTxsByAcc.GetValueOrDefault(acc.Id),
+                            metalSnapsByAcc.GetValueOrDefault(acc.Id),
+                            metalHistPrices,
+                            accCurr,
+                            day);
+                        if (!rawValue.HasValue)
+                        {
+                            pointPartial = true;
+                            allPartialReasons.Add("missing_historical_valuation");
+                            continue;
+                        }
+                    }
+                    else if (type == "investment")
+                    {
+                        rawValue = ComputeHistoricalInvestmentValue(
+                            acc,
+                            assetTxsByAcc.GetValueOrDefault(acc.Id),
+                            day);
+                        if (!rawValue.HasValue)
+                        {
+                            pointPartial = true;
+                            allPartialReasons.Add("missing_historical_valuation");
+                            continue;
+                        }
+                    }
+                    else
+                    {
+                        rawValue = ReplayStandardAccountBalanceOnDay(
+                            acc,
+                            walletTxsByAcc.GetValueOrDefault(acc.Id),
+                            accountById,
+                            day);
+                        if (type == "certificate")
+                        {
+                            rawValue = Math.Max(0m, rawValue.Value);
+                        }
+                    }
+
+                    var rate = await ResolveRateOnDayAsync(accCurr);
+                    if (!rate.HasValue) continue;
+
+                    var converted = Math.Round(rawValue.Value * rate.Value, 2, MidpointRounding.AwayFromZero);
+                    if (type == "credit_card")
+                    {
+                        debt += converted;
+                    }
+                    else if (IsMetalAccount(type) || type is "investment" or "certificate" or "savings")
+                    {
+                        assets += converted;
+                    }
+                    else
+                    {
+                        liquid += converted;
+                    }
+                }
+
+                // Independent SavingsGoals direct cash (never linked certificates/gold)
+                foreach (var g in goals)
+                {
+                    if (day < goalStartDates[g.Id]) continue;
+
+                    var goalCash = isToday
+                        ? g.ContributedAmount
+                        : ReplaySavingsGoalCashOnDay(g, goalTxsByGoal.GetValueOrDefault(g.Id), day);
+                    if (goalCash <= 0m) continue;
+
+                    var gCurr = string.IsNullOrWhiteSpace(g.Currency) ? baseCurrency : g.Currency.Trim().ToUpperInvariant();
+                    var gRate = await ResolveRateOnDayAsync(gCurr);
+                    if (gRate.HasValue)
+                    {
+                        assets += Math.Round(goalCash * gRate.Value, 2, MidpointRounding.AwayFromZero);
+                    }
+                }
+
+                var source = isToday ? "current" : "ledger";
+
+                // If historical reconstruction had a gap (e.g., missing historical FX/valuation)
+                // and we have a real stored WealthSnapshot for that day with no subsequent mutation affecting <= day, use it.
+                if (!isToday && pointPartial && snapshotsByDate.TryGetValue(day, out var snap) &&
+                    string.Equals(snap.BaseCurrency, baseCurrency, StringComparison.OrdinalIgnoreCase) &&
+                    !HasMutationAffectingDay(day, snap.UpdatedAt))
+                {
+                    liquid = snap.TotalLiquidBalance;
+                    assets = snap.TotalAssetsValue;
+                    debt = snap.TotalDebtsAndCredit;
+                    pointPartial = string.Equals(snap.ConversionStatus, "partial", StringComparison.OrdinalIgnoreCase);
+                    pointUnconverted.Clear();
+                    if (!string.IsNullOrWhiteSpace(snap.UnconvertedCurrenciesJson))
+                    {
+                        try
+                        {
+                            var parsed = System.Text.Json.JsonSerializer.Deserialize<List<string>>(snap.UnconvertedCurrenciesJson);
+                            if (parsed != null)
+                            {
+                                foreach (var c in parsed) pointUnconverted.Add(c);
+                            }
+                        }
+                        catch { }
+                    }
+                    source = "snapshot";
+                }
+
+                foreach (var c in pointUnconverted) allUnconverted.Add(c);
+
+                points.Add(new WealthHistoryPointDto
+                {
+                    Date = day,
+                    NetWorth = (liquid + assets) - debt,
+                    TotalLiquidBalance = liquid,
+                    TotalAssetsValue = assets,
+                    TotalDebtsAndCredit = debt,
+                    IsPartial = pointPartial,
+                    CoverageSource = source,
+                    UnconvertedCurrencies = pointUnconverted.OrderBy(c => c).ToList()
+                });
+            }
+
+            return new WealthHistoryDto
+            {
+                Range = normalizedRange,
+                BaseCurrency = baseCurrency,
+                FromDate = fromDate,
+                ToDate = endDate,
+                HasHistory = points.Count > 0,
+                IsPartialHistory = points.Any(p => p.IsPartial),
+                PartialReasonCodes = allPartialReasons.OrderBy(r => r).ToList(),
+                UnconvertedCurrencies = allUnconverted.OrderBy(c => c).ToList(),
+                Points = points
+            };
+        }
+
+        private static DateTime MinDate(DateTime a, DateTime b) => a <= b ? a : b;
+
+        private static List<DateTime> BuildEvaluationDates(DateTime fromDate, DateTime endDate, HashSet<DateTime> eventDates)
+        {
+            var totalDays = (int)(endDate - fromDate).TotalDays + 1;
+            if (totalDays <= 366)
+            {
+                var list = new List<DateTime>(totalDays);
+                for (var d = fromDate; d <= endDate; d = d.AddDays(1))
+                {
+                    list.Add(d);
+                }
+                return list;
+            }
+
+            var step = Math.Max(1, totalDays / 180);
+            var set = new SortedSet<DateTime>(eventDates);
+            for (var d = fromDate; d <= endDate; d = d.AddDays(step))
+            {
+                set.Add(d);
+            }
+            set.Add(fromDate);
+            set.Add(endDate);
+            return set.ToList();
+        }
+
+        private static decimal ReplayStandardAccountBalanceOnDay(
+            Account acc,
+            List<WalletTransaction>? txs,
+            Dictionary<int, Account> accountById,
+            DateTime day)
+        {
+            var balance = acc.Balance;
+            if (txs == null || txs.Count == 0) return balance;
+
+            var isCreditCard = string.Equals(acc.Type, "credit_card", StringComparison.OrdinalIgnoreCase);
+
+            foreach (var tx in txs)
+            {
+                if (tx.TransactionDate.Date <= day) continue;
+
+                var type = tx.Type?.Trim() ?? string.Empty;
+                var isOutflow = type.Equals("Withdrawal", StringComparison.OrdinalIgnoreCase) ||
+                                type.Equals("Expense", StringComparison.OrdinalIgnoreCase);
+                var isInflow = type.Equals("Deposit", StringComparison.OrdinalIgnoreCase) ||
+                               type.Equals("Income", StringComparison.OrdinalIgnoreCase);
+                var isTransfer = type.Equals("Transfer", StringComparison.OrdinalIgnoreCase);
+
+                if (tx.AccountId == acc.Id)
+                {
+                    if (isOutflow || isTransfer)
+                    {
+                        var totalOut = tx.Amount + tx.TransferFee;
+                        balance += isCreditCard ? -totalOut : totalOut;
+                    }
+                    else if (isInflow)
+                    {
+                        balance += isCreditCard ? tx.Amount : -tx.Amount;
+                    }
+                }
+                else if (isTransfer && tx.ToAccountId == acc.Id)
+                {
+                    decimal destAmt;
+                    if (tx.DestinationAmount.HasValue && tx.DestinationAmount.Value > 0m)
+                    {
+                        destAmt = tx.DestinationAmount.Value;
+                    }
+                    else
+                    {
+                        var sourceCurr = tx.AccountId.HasValue && accountById.TryGetValue(tx.AccountId.Value, out var src)
+                            ? src.Currency
+                            : tx.Currency;
+                        if (string.Equals(sourceCurr, acc.Currency, StringComparison.OrdinalIgnoreCase) || tx.ExchangeRate <= 0m)
+                        {
+                            destAmt = tx.Amount;
+                        }
+                        else
+                        {
+                            destAmt = Math.Round(tx.Amount / tx.ExchangeRate, 2);
+                        }
+                    }
+
+                    balance += isCreditCard ? destAmt : -destAmt;
+                }
+            }
+
+            return balance;
+        }
+
+        private static decimal? ComputeHistoricalInvestmentValue(
+            Account acc,
+            List<AccountAssetTransaction>? txs,
+            DateTime day)
+        {
+            if (txs == null || txs.Count == 0)
+            {
+                if (acc.HasExplicitPurchasePrice && acc.PurchasePrice.HasValue)
+                {
+                    return Math.Max(0m, acc.PurchasePrice.Value);
+                }
+                return acc.CreatedAt.Date <= day && acc.LastValuationDate?.Date <= day
+                    ? Math.Max(0m, acc.Balance)
+                    : null;
+            }
+
+            var valuations = txs.Where(t => t.Type.Equals("Valuation", StringComparison.OrdinalIgnoreCase)).ToList();
+            var latestValBeforeOrOnDay = valuations.LastOrDefault(v => v.TransactionDate.Date <= day);
+            if (latestValBeforeOrOnDay != null)
+            {
+                var valDate = latestValBeforeOrOnDay.TransactionDate.Date;
+                var val = latestValBeforeOrOnDay.Amount;
+                foreach (var tx in txs)
+                {
+                    if (tx.TransactionDate.Date <= valDate || tx.TransactionDate.Date > day) continue;
+                    if (tx.Type.Equals("AddCapital", StringComparison.OrdinalIgnoreCase)) val += tx.Amount;
+                    else if (tx.Type.Equals("WithdrawCapital", StringComparison.OrdinalIgnoreCase)) val -= tx.Amount;
+                }
+                return Math.Max(0m, val);
+            }
+
+            var firstValAfterDay = valuations.FirstOrDefault(v => v.TransactionDate.Date > day && v.OldValue.HasValue);
+            if (firstValAfterDay != null)
+            {
+                var val = firstValAfterDay.OldValue!.Value;
+                foreach (var tx in txs)
+                {
+                    if (tx.TransactionDate.Date <= day || tx.TransactionDate.Date > firstValAfterDay.TransactionDate.Date) continue;
+                    if (tx.Type.Equals("AddCapital", StringComparison.OrdinalIgnoreCase)) val -= tx.Amount;
+                    else if (tx.Type.Equals("WithdrawCapital", StringComparison.OrdinalIgnoreCase)) val += tx.Amount;
+                }
+                return Math.Max(0m, val);
+            }
+
+            // No Valuation rows exist at all — reconstruct from explicit purchase/capital transactions up to day
+            var hasOnlyCapitalOrTrades = txs.Any(t =>
+                t.TransactionDate.Date <= day &&
+                t.Type is "AddCapital" or "WithdrawCapital" or "Buy" or "Sell" or "TopUp" or "Withdraw");
+            if (hasOnlyCapitalOrTrades)
+            {
+                decimal running = acc.HasExplicitPurchasePrice && acc.PurchasePrice.HasValue ? acc.PurchasePrice.Value : 0m;
+                foreach (var tx in txs)
+                {
+                    if (tx.TransactionDate.Date > day) continue;
+                    decimal? txAmtInAccCurrency = null;
+                    if (string.Equals(tx.Currency, acc.Currency, StringComparison.OrdinalIgnoreCase))
+                    {
+                        txAmtInAccCurrency = tx.Amount;
+                    }
+                    else if (tx.FinancialAccountAmount.HasValue &&
+                             string.Equals(tx.FinancialAccountCurrency, acc.Currency, StringComparison.OrdinalIgnoreCase))
+                    {
+                        txAmtInAccCurrency = tx.FinancialAccountAmount.Value;
+                    }
+                    else if (tx.ExchangeRate > 0m && tx.ExchangeRate != 1.0m)
+                    {
+                        txAmtInAccCurrency = Math.Round(tx.Amount / tx.ExchangeRate, 2);
+                    }
+
+                    if (!txAmtInAccCurrency.HasValue)
+                    {
+                        return null;
+                    }
+
+                    if (tx.Type is "AddCapital" or "Buy" or "TopUp") running += txAmtInAccCurrency.Value;
+                    else if (tx.Type is "WithdrawCapital" or "Sell" or "Withdraw") running -= txAmtInAccCurrency.Value;
+                }
+                return Math.Max(0m, running);
+            }
+
+            return null;
+        }
+
+        private static decimal? ComputeHistoricalMetalValue(
+            Account acc,
+            List<AccountMetalTransaction>? txs,
+            Dictionary<DateTime, AccountMetalValuationSnapshot>? snapshotsByDay,
+            Dictionary<(string MetalType, string Currency, DateTime Day), decimal> histPrices,
+            string currency,
+            DateTime day)
+        {
+            var weight = acc.MetalWeightGrams ?? 0m;
+            if (txs != null)
+            {
+                foreach (var tx in txs)
+                {
+                    if (tx.TransactionDate.Date <= day) continue;
+                    if (tx.Type.Equals("Buy", StringComparison.OrdinalIgnoreCase)) weight -= tx.WeightGrams;
+                    else if (tx.Type.Equals("Sell", StringComparison.OrdinalIgnoreCase) ||
+                             tx.Type.Equals("Disposal", StringComparison.OrdinalIgnoreCase)) weight += tx.WeightGrams;
+                }
+            }
+            if (weight <= 0m) return 0m;
+
+            if (acc.UseManualSellingPrice && acc.ManualSellingPricePerGram.HasValue && acc.ManualSellingPricePerGram.Value > 0m)
+            {
+                return Math.Round(weight * acc.ManualSellingPricePerGram.Value, 2, MidpointRounding.AwayFromZero);
+            }
+
+            if (snapshotsByDay != null && snapshotsByDay.TryGetValue(day, out var snap) && snap.Value > 0m)
+            {
+                return snap.Value;
+            }
+
+            var type = acc.Type.ToLowerInvariant();
+            if (histPrices.TryGetValue((type, currency, day), out var perGram24) &&
+                decimal.TryParse(acc.MetalKarat, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var purity))
+            {
+                var divisor = type == "silver" ? 999m : 24m;
+                if (purity > 0m && purity <= divisor)
+                {
+                    return Math.Round(perGram24 * (purity / divisor) * weight, 2, MidpointRounding.AwayFromZero);
+                }
+            }
+
+            // If a metal Buy occurred on this exact day with an explicit price per gram, we know that day's valuation
+            var buyOnDay = txs?.LastOrDefault(t => t.TransactionDate.Date == day && t.Type.Equals("Buy", StringComparison.OrdinalIgnoreCase) && t.PricePerGram > 0m);
+            if (buyOnDay != null)
+            {
+                return Math.Round(weight * buyOnDay.PricePerGram, 2, MidpointRounding.AwayFromZero);
+            }
+
+            return null;
+        }
+
+        private static decimal ReplayPortfolioCashOnDay(
+            Account acc,
+            List<PortfolioTransaction>? txs,
+            DateTime day)
+        {
+            var cash = acc.Balance;
+            if (txs == null || txs.Count == 0) return cash;
+            foreach (var tx in txs)
+            {
+                if (tx.TransactionDate.Date <= day) continue;
+                var affectsCash = tx.UsesPortfolioCash ||
+                                  string.Equals(tx.SettlementMode, "opening_cash", StringComparison.OrdinalIgnoreCase) ||
+                                  string.Equals(tx.SettlementMode, "portfolio_cash", StringComparison.OrdinalIgnoreCase);
+                if (!affectsCash) continue;
+
+                if (tx.Type.Equals("TopUp", StringComparison.OrdinalIgnoreCase)) cash -= tx.GrossAmount;
+                else if (tx.Type.Equals("Withdraw", StringComparison.OrdinalIgnoreCase)) cash += tx.GrossAmount;
+                else if (tx.Type.Equals("Buy", StringComparison.OrdinalIgnoreCase)) cash += (tx.GrossAmount + tx.FeeAmount);
+                else if (tx.Type.Equals("Sell", StringComparison.OrdinalIgnoreCase)) cash -= Math.Max(0m, tx.GrossAmount - tx.FeeAmount);
+            }
+            return cash;
+        }
+
+        private static decimal ComputePositionQuantityOnDay(
+            PortfolioPosition pos,
+            List<PortfolioTransaction>? txs,
+            DateTime day)
+        {
+            var qty = pos.Quantity;
+            if (txs == null) return qty;
+            foreach (var tx in txs)
+            {
+                if (tx.PositionId != pos.Id || tx.TransactionDate.Date <= day || !tx.Quantity.HasValue) continue;
+                if (tx.Type is "Buy" or "OpeningHolding") qty -= tx.Quantity.Value;
+                else if (tx.Type == "Sell") qty += tx.Quantity.Value;
+            }
+            return qty;
+        }
+
+        private static bool HasPositionQuantityOnDay(
+            PortfolioPosition pos,
+            List<PortfolioTransaction>? txs,
+            DateTime day)
+        {
+            if (pos.IsQuantityUnknown) return pos.CreatedAt.Date <= day;
+            return ComputePositionQuantityOnDay(pos, txs, day) > 0m;
+        }
+
+        private static decimal? ComputeHistoricalPositionNativeValue(
+            PortfolioPosition pos,
+            List<PortfolioTransaction>? txs,
+            Dictionary<(string Symbol, string Market, DateTime Day), (decimal Price, DateTime Ts)> marketPriceMap,
+            DateTime day)
+        {
+            if (pos.IsQuantityUnknown)
+            {
+                var valTx = txs?
+                    .Where(t => t.PositionId == pos.Id && t.TransactionDate.Date <= day &&
+                                (t.Type == "Valuation" || t.Type == "OpeningHolding") && t.GrossAmount > 0m)
+                    .OrderByDescending(t => t.TransactionDate)
+                    .ThenByDescending(t => t.Id)
+                    .FirstOrDefault();
+                return valTx?.GrossAmount;
+            }
+
+            var qty = ComputePositionQuantityOnDay(pos, txs, day);
+            if (qty <= 0m) return 0m;
+
+            var key = (pos.Symbol.Trim().ToUpperInvariant(), pos.Market.Trim().ToUpperInvariant(), day);
+            if (marketPriceMap.TryGetValue(key, out var marketPt) && marketPt.Price > 0m)
+            {
+                return Math.Round(qty * marketPt.Price, 2, MidpointRounding.AwayFromZero);
+            }
+
+            var dayPriceTx = txs?
+                .Where(t => t.PositionId == pos.Id && t.TransactionDate.Date == day &&
+                            t.UnitPrice.HasValue && t.UnitPrice.Value > 0m)
+                .OrderByDescending(t => t.TransactionDate)
+                .ThenByDescending(t => t.Id)
+                .FirstOrDefault();
+            if (dayPriceTx != null)
+            {
+                return Math.Round(qty * dayPriceTx.UnitPrice!.Value, 2, MidpointRounding.AwayFromZero);
+            }
+
+            return null;
+        }
+
+        private static decimal ReplaySavingsGoalCashOnDay(
+            SavingsGoal goal,
+            List<SavingsGoalTransaction>? txs,
+            DateTime day)
+        {
+            var cash = goal.ContributedAmount;
+            if (txs == null || txs.Count == 0) return cash;
+
+            foreach (var tx in txs)
+            {
+                if (tx.Date.Date <= day) continue;
+                var type = tx.Type?.Trim() ?? string.Empty;
+                if (type.Equals("TopUp", StringComparison.OrdinalIgnoreCase) ||
+                    type.Equals("Contribution", StringComparison.OrdinalIgnoreCase))
+                {
+                    var delta = tx.FromNewContributedAmount > 0m ? tx.FromNewContributedAmount : tx.Amount;
+                    cash -= delta;
+                }
+                else if (type.Equals("Withdraw", StringComparison.OrdinalIgnoreCase) ||
+                         type.Equals("Spend", StringComparison.OrdinalIgnoreCase))
+                {
+                    cash += tx.FromNewContributedAmount;
+                }
+            }
+
+            return Math.Max(0m, cash);
         }
 
         public async Task<List<MetalValuationPointDto>?> GetMetalValuationHistoryAsync(int accountId, string userId, string range)
@@ -3417,13 +4466,20 @@ namespace Mahfazti.Core.Services
                 EstimateRateYearly = a.EstimateRateYearly,
                 EstimateDirection = a.EstimateDirection,
                 ReminderFrequency = a.ReminderFrequency,
-                TargetSavingsGoal = a.TargetSavingsGoal,
+                TargetSavingsGoal = a.TargetSavingsGoal ??
+                    (string.Equals(a.Type, "savings", StringComparison.OrdinalIgnoreCase) &&
+                     decimal.TryParse(a.AccountNumber?.Replace(",", ""), out var legacyGoalTarget) &&
+                     legacyGoalTarget > 0m
+                        ? legacyGoalTarget
+                        : (decimal?)null),
                 Note = a.Note,
                 CertificatePayoutFrequency = a.CertificatePayoutFrequency,
                 CertificateDepositAccountId = a.CertificateDepositAccountId,
                 CertificateAutoAddIncome = a.CertificateAutoAddIncome,
                 CertificateSubscriptionActive = a.CertificateSubscriptionActive,
                 CertificateNextPayoutDate = a.CertificateNextPayoutDate,
+                CertificateMaturityDate = a.CertificateMaturityDate,
+                CertificateMaturityAcknowledged = a.CertificateMaturityAcknowledged,
                 Status = string.IsNullOrWhiteSpace(a.Status) ? "active" : a.Status,
                 ArchivedAt = a.ArchivedAt,
                 SoldDate = a.SoldDate,

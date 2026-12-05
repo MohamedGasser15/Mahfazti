@@ -1305,23 +1305,23 @@ namespace Mahfazti.Core.Services
             if (pos == null)
                 throw new KeyNotFoundException("Portfolio position not found.");
 
-            // Try real market history for supported crypto
+            // Prefer daily market history when at least two real observations exist.
             var liveHistory = await _marketDataService.GetHistoryAsync(
                 pos.Symbol, pos.Market, pos.Currency, pos.ExternalId, days, ct);
 
-            if (liveHistory.Count > 0)
+            if (liveHistory.Count >= 2)
             {
                 return liveHistory;
             }
 
-            // Otherwise return ONLY user-recorded valuations / trades with real prices (never fabricated!)
+            // When daily history is unavailable, use only dated trades, valuations and quotes.
             var recorded = await _portfolioTxRepo.GetAllAsync(
                 t => t.UserId == userId && t.PositionId == positionId && t.UnitPrice.HasValue &&
                      (t.Type == "Valuation" || t.Type == "Buy" || t.Type == "Sell"),
                 orderBy: q => q.OrderBy(t => t.TransactionDate).ThenBy(t => t.Id),
                 cancellationToken: ct);
 
-            return recorded
+            var points = recorded
                 .Select(t => new MarketPricePointDto
                 {
                     Timestamp = t.TransactionDate,
@@ -1329,6 +1329,39 @@ namespace Mahfazti.Core.Services
                     Source = t.Type == "Valuation" ? "manual_valuation" : $"trade_{t.Type.ToLowerInvariant()}"
                 })
                 .ToList();
+
+            void AddPoint(DateTime? timestamp, decimal? price, string source)
+            {
+                if (!timestamp.HasValue || !price.HasValue || price.Value <= 0 ||
+                    points.Any(p => p.Timestamp == timestamp.Value && p.Price == price.Value))
+                    return;
+                points.Add(new MarketPricePointDto
+                {
+                    Timestamp = timestamp.Value,
+                    Price = price.Value,
+                    Source = source
+                });
+            }
+
+            AddPoint(pos.ManualValuationUpdatedAt, pos.ManualUnitPrice, "manual_valuation");
+            AddPoint(pos.MarketPriceUpdatedAt, pos.CurrentPrice, "market_snapshot");
+            foreach (var point in liveHistory)
+                AddPoint(point.Timestamp, point.Price, "market_snapshot");
+
+            try
+            {
+                var quote = await _marketDataService.GetQuoteAsync(
+                    pos.Symbol, pos.Market, pos.Currency, pos.ExternalId, ct);
+                if (string.Equals(quote.Currency, pos.Currency, StringComparison.OrdinalIgnoreCase) &&
+                    quote.PriceStatus != "unavailable")
+                    AddPoint(quote.PriceUpdatedAt, quote.Price, "market_snapshot");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "Current quote unavailable for portfolio position {PositionId}", positionId);
+            }
+
+            return points.OrderBy(p => p.Timestamp).ToList();
         }
 
         public async Task<PortfolioMigrationResultDto> MigrateLegacyStocksCryptoAsync(

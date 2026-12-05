@@ -110,6 +110,21 @@ namespace Mahfazti.Api.Controllers
             return Ok(summary);
         }
 
+        [HttpGet("wealth-history")]
+        public async Task<IActionResult> GetWealthHistory([FromQuery] string range = "1M")
+        {
+            try
+            {
+                var userId = GetUserId();
+                var history = await _accountService.GetWealthHistoryAsync(userId, range);
+                return Ok(history);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+
         [HttpGet("{id:int}/metals")]
         public async Task<IActionResult> GetMetalAccountDetails(int id)
         {

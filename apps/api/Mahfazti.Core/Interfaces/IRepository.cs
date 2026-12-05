@@ -12,6 +12,15 @@ namespace Mahfazti.Core.Interfaces
             int? take = null,
             CancellationToken cancellationToken = default);
 
+        Task<List<T>> GetAllIgnoringFiltersAsync(
+            Expression<Func<T, bool>>? filter = null,
+            string? includeProperties = null,
+            bool isTracking = false,
+            Func<IQueryable<T>, IOrderedQueryable<T>>? orderBy = null,
+            int? take = null,
+            CancellationToken cancellationToken = default) =>
+            GetAllAsync(filter, includeProperties, isTracking, orderBy, take, cancellationToken);
+
         Task<T?> GetAsync(
             Expression<Func<T, bool>> filter,
             string? includeProperties = null,
@@ -30,5 +39,15 @@ namespace Mahfazti.Core.Interfaces
         Task<IAsyncDisposable?> BeginTransactionAsync(CancellationToken cancellationToken = default);
         Task CommitTransactionAsync(CancellationToken cancellationToken = default);
         Task RollbackTransactionAsync(CancellationToken cancellationToken = default);
+    }
+
+    public interface ICertificateAtomicRepository
+    {
+        Task<int> TryAtomicDebitMaturedCertificateAsync(
+            int accountId,
+            string userId,
+            decimal amount,
+            DateTime updatedAtUtc,
+            CancellationToken cancellationToken = default);
     }
 }

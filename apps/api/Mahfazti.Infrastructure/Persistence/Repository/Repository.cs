@@ -11,7 +11,7 @@ namespace Mahfazti.Infrastructure.Persistence.Repository
     /// Generic repository implementation for CRUD operations with Entity Framework Core
     /// </summary>
     /// <typeparam name="T">Entity type</typeparam>
-    public class Repository<T> : IRepository<T> where T : class
+    public class Repository<T> : IRepository<T>, ICertificateAtomicRepository where T : class
     {
         #region Fields
         private readonly ApplicationDbContext _db;
@@ -45,13 +45,32 @@ namespace Mahfazti.Infrastructure.Persistence.Repository
         /// <param name="take">Number of records to take (limit results)</param>
         /// <param name="cancellationToken">Cancellation token to cancel the operation</param>
         /// <returns>List of entities matching the criteria</returns>
-        public async Task<List<T>> GetAllAsync(
+        public Task<List<T>> GetAllAsync(
             Expression<Func<T, bool>>? filter = null,
             string? includeProperties = null,
             bool isTracking = false,
             Func<IQueryable<T>, IOrderedQueryable<T>>? orderBy = null,
             int? take = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default) =>
+            GetAllInternalAsync(filter, includeProperties, isTracking, orderBy, take, cancellationToken, ignoreQueryFilters: false);
+
+        public Task<List<T>> GetAllIgnoringFiltersAsync(
+            Expression<Func<T, bool>>? filter = null,
+            string? includeProperties = null,
+            bool isTracking = false,
+            Func<IQueryable<T>, IOrderedQueryable<T>>? orderBy = null,
+            int? take = null,
+            CancellationToken cancellationToken = default) =>
+            GetAllInternalAsync(filter, includeProperties, isTracking, orderBy, take, cancellationToken, ignoreQueryFilters: true);
+
+        private async Task<List<T>> GetAllInternalAsync(
+            Expression<Func<T, bool>>? filter,
+            string? includeProperties,
+            bool isTracking,
+            Func<IQueryable<T>, IOrderedQueryable<T>>? orderBy,
+            int? take,
+            CancellationToken cancellationToken,
+            bool ignoreQueryFilters)
         {
             const string operationName = "GetAllAsync";
 
@@ -61,6 +80,10 @@ namespace Mahfazti.Infrastructure.Persistence.Repository
                     operationName, typeof(T).Name);
 
                 IQueryable<T> query = isTracking ? dbSet : dbSet.AsNoTracking();
+                if (ignoreQueryFilters)
+                {
+                    query = query.IgnoreQueryFilters();
+                }
 
                 if (filter != null)
                 {
@@ -448,6 +471,37 @@ namespace Mahfazti.Infrastructure.Persistence.Repository
             {
                 await _db.Database.RollbackTransactionAsync(cancellationToken);
             }
+        }
+
+        public async Task<int> TryAtomicDebitMaturedCertificateAsync(
+            int accountId,
+            string userId,
+            decimal amount,
+            DateTime updatedAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_db.Database.IsRelational())
+            {
+                return 0;
+            }
+
+            return await _db.Set<Mahfazti.Core.Entities.Account>()
+                .Where(a =>
+                    a.Id == accountId &&
+                    a.UserId == userId &&
+                    !a.IsDeleted &&
+                    a.Type == "certificate" &&
+                    !a.CertificateMaturityAcknowledged &&
+                    a.Balance >= amount)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(a => a.Balance, a => a.Balance - amount)
+                    .SetProperty(a => a.Status, "matured")
+                    .SetProperty(a => a.CertificateMaturityAcknowledged, true)
+                    .SetProperty(a => a.CertificateSubscriptionActive, false)
+                    .SetProperty(a => a.CertificateAutoAddIncome, false)
+                    .SetProperty(a => a.CertificateNextPayoutDate, (DateTime?)null)
+                    .SetProperty(a => a.UpdatedAt, updatedAtUtc),
+                    cancellationToken);
         }
 
         private sealed class NoOpAsyncDisposable : IAsyncDisposable
