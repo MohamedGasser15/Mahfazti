@@ -1,3 +1,16 @@
+DateTime? parseCertificateCalendarDate(dynamic raw) {
+  if (raw == null) return null;
+  final s = raw.toString().trim();
+  if (s.isEmpty) return null;
+  final parsed = DateTime.tryParse(s);
+  if (parsed == null) return null;
+  return DateTime(parsed.year, parsed.month, parsed.day);
+}
+
+String formatCertificateCalendarDateIso(DateTime d) {
+  return DateTime.utc(d.year, d.month, d.day).toIso8601String();
+}
+
 class CertificatePreviewModel {
   final double principalAmount;
   final String currency;
@@ -6,6 +19,7 @@ class CertificatePreviewModel {
   final double expectedPayoutPerPeriod;
   final double expectedMonthlyEquivalent;
   final DateTime firstExpectedPayoutDate;
+  final DateTime? maturityDate;
   final int depositAccountId;
   final String depositAccountName;
   final String depositAccountCurrency;
@@ -25,6 +39,7 @@ class CertificatePreviewModel {
     required this.expectedPayoutPerPeriod,
     required this.expectedMonthlyEquivalent,
     required this.firstExpectedPayoutDate,
+    this.maturityDate,
     required this.depositAccountId,
     required this.depositAccountName,
     required this.depositAccountCurrency,
@@ -48,8 +63,9 @@ class CertificatePreviewModel {
       expectedMonthlyEquivalent:
           (json['expectedMonthlyEquivalent'] as num?)?.toDouble() ?? 0.0,
       firstExpectedPayoutDate:
-          DateTime.tryParse(json['firstExpectedPayoutDate']?.toString() ?? '') ??
+          parseCertificateCalendarDate(json['firstExpectedPayoutDate']) ??
               DateTime.now(),
+      maturityDate: parseCertificateCalendarDate(json['maturityDate']),
       depositAccountId: (json['depositAccountId'] as num?)?.toInt() ?? 0,
       depositAccountName: json['depositAccountName']?.toString() ?? '',
       depositAccountCurrency:
@@ -109,10 +125,9 @@ class CertificatePayoutModel {
       depositAccountCurrency:
           json['depositAccountCurrency']?.toString() ?? 'EGP',
       scheduledDate:
-          DateTime.tryParse(json['scheduledDate']?.toString() ?? '') ??
-              DateTime.now(),
+          parseCertificateCalendarDate(json['scheduledDate']) ?? DateTime.now(),
       paidDate:
-          DateTime.tryParse(json['paidDate']?.toString() ?? '') ?? DateTime.now(),
+          parseCertificateCalendarDate(json['paidDate']) ?? DateTime.now(),
       amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
       depositedAmount: (json['depositedAmount'] as num?)?.toDouble() ?? 0.0,
       exchangeRate: (json['exchangeRate'] as num?)?.toDouble() ?? 1.0,
@@ -137,6 +152,11 @@ class CertificateDetailsModel {
   final double expectedMonthlyEquivalent;
   final DateTime? startedDate;
   final DateTime? nextExpectedDate;
+  final DateTime? maturityDate;
+  final bool isMatured;
+  final bool maturityAcknowledged;
+  final bool isDueToday;
+  final String lifecycleStatus; // active | matured | stopped
   final int? depositAccountId;
   final String? depositAccountName;
   final String? depositAccountCurrency;
@@ -146,6 +166,7 @@ class CertificateDetailsModel {
   final double totalEarned;
   final String? note;
   final List<CertificatePayoutModel> paymentHistory;
+  final List<CertificateLinkedGoalModel> linkedGoals;
 
   const CertificateDetailsModel({
     required this.accountId,
@@ -161,6 +182,11 @@ class CertificateDetailsModel {
     required this.expectedMonthlyEquivalent,
     this.startedDate,
     this.nextExpectedDate,
+    this.maturityDate,
+    this.isMatured = false,
+    this.maturityAcknowledged = false,
+    this.isDueToday = false,
+    this.lifecycleStatus = 'active',
     this.depositAccountId,
     this.depositAccountName,
     this.depositAccountCurrency,
@@ -170,10 +196,12 @@ class CertificateDetailsModel {
     this.totalEarned = 0.0,
     this.note,
     this.paymentHistory = const [],
+    this.linkedGoals = const [],
   });
 
   factory CertificateDetailsModel.fromJson(Map<String, dynamic> json) {
     final rawHistory = json['paymentHistory'] as List<dynamic>? ?? const [];
+    final rawLinkedGoals = json['linkedGoals'] as List<dynamic>? ?? const [];
     return CertificateDetailsModel(
       accountId: (json['accountId'] as num?)?.toInt() ?? 0,
       name: json['name']?.toString() ?? '',
@@ -188,12 +216,13 @@ class CertificateDetailsModel {
           (json['expectedPayoutPerPeriod'] as num?)?.toDouble() ?? 0.0,
       expectedMonthlyEquivalent:
           (json['expectedMonthlyEquivalent'] as num?)?.toDouble() ?? 0.0,
-      startedDate: json['startedDate'] != null
-          ? DateTime.tryParse(json['startedDate'].toString())
-          : null,
-      nextExpectedDate: json['nextExpectedDate'] != null
-          ? DateTime.tryParse(json['nextExpectedDate'].toString())
-          : null,
+      startedDate: parseCertificateCalendarDate(json['startedDate']),
+      nextExpectedDate: parseCertificateCalendarDate(json['nextExpectedDate']),
+      maturityDate: parseCertificateCalendarDate(json['maturityDate']),
+      isMatured: json['isMatured'] as bool? ?? false,
+      maturityAcknowledged: json['maturityAcknowledged'] as bool? ?? false,
+      isDueToday: json['isDueToday'] as bool? ?? false,
+      lifecycleStatus: json['lifecycleStatus']?.toString() ?? 'active',
       depositAccountId: (json['depositAccountId'] as num?)?.toInt(),
       depositAccountName: json['depositAccountName']?.toString(),
       depositAccountCurrency: json['depositAccountCurrency']?.toString(),
@@ -206,6 +235,47 @@ class CertificateDetailsModel {
           .whereType<Map<String, dynamic>>()
           .map(CertificatePayoutModel.fromJson)
           .toList(),
+      linkedGoals: rawLinkedGoals
+          .whereType<Map<String, dynamic>>()
+          .map(CertificateLinkedGoalModel.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class CertificateLinkedGoalModel {
+  final int goalAccountId;
+  final String targetKind; // savings_goal | legacy_account
+  final String goalName;
+  final String currency;
+  final double goalBalance;
+  final double? targetSavingsGoal;
+  final double linkedPrincipalContribution;
+  final int sharedAcrossGoalsCount;
+
+  const CertificateLinkedGoalModel({
+    required this.goalAccountId,
+    this.targetKind = 'savings_goal',
+    required this.goalName,
+    required this.currency,
+    required this.goalBalance,
+    this.targetSavingsGoal,
+    required this.linkedPrincipalContribution,
+    this.sharedAcrossGoalsCount = 1,
+  });
+
+  factory CertificateLinkedGoalModel.fromJson(Map<String, dynamic> json) {
+    return CertificateLinkedGoalModel(
+      goalAccountId: (json['goalAccountId'] as num?)?.toInt() ?? 0,
+      targetKind: json['targetKind']?.toString() ?? 'savings_goal',
+      goalName: json['goalName']?.toString() ?? '',
+      currency: json['currency']?.toString() ?? 'EGP',
+      goalBalance: (json['goalBalance'] as num?)?.toDouble() ?? 0.0,
+      targetSavingsGoal: (json['targetSavingsGoal'] as num?)?.toDouble(),
+      linkedPrincipalContribution:
+          (json['linkedPrincipalContribution'] as num?)?.toDouble() ?? 0.0,
+      sharedAcrossGoalsCount:
+          (json['sharedAcrossGoalsCount'] as num?)?.toInt() ?? 1,
     );
   }
 }
@@ -252,7 +322,7 @@ class CertificateUpcomingItemModel {
       expectedMonthlyEquivalent:
           (json['expectedMonthlyEquivalent'] as num?)?.toDouble() ?? 0.0,
       nextExpectedDate:
-          DateTime.tryParse(json['nextExpectedDate']?.toString() ?? '') ??
+          parseCertificateCalendarDate(json['nextExpectedDate']) ??
               DateTime.now(),
       depositAccountId: (json['depositAccountId'] as num?)?.toInt(),
       depositAccountName: json['depositAccountName']?.toString(),

@@ -257,6 +257,7 @@ class CreditCardRepository {
   Future<CreditCardDetailsModel> splitExistingBalance({
     required String accountId,
     double? previousStatementAmount,
+    bool previousStatementPaid = false,
     DateTime? closingDate,
     DateTime? dueDate,
     List<Map<String, dynamic>>? installmentPlans,
@@ -267,6 +268,8 @@ class CreditCardRepository {
         {
           if (previousStatementAmount != null && previousStatementAmount > 0)
             'previousStatementAmount': previousStatementAmount,
+          if (previousStatementAmount != null && previousStatementAmount > 0)
+            'previousStatementPaid': previousStatementPaid,
           if (closingDate != null)
             'closingDate': closingDate.toUtc().toIso8601String(),
           if (dueDate != null) 'dueDate': dueDate.toUtc().toIso8601String(),
