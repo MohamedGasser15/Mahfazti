@@ -11,6 +11,7 @@ import 'package:my_wallet/core/utils/api_error_handler.dart';
 import 'package:my_wallet/features/wallet/data/models/asset_models.dart';
 import 'package:my_wallet/features/wallet/data/models/metal_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/certificate_repository.dart';
+import 'package:my_wallet/features/wallet/data/repositories/savings_goal_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 
 class TotalWealthSummaryModel {
@@ -77,6 +78,197 @@ class TotalWealthSummaryModel {
       unconvertedCurrencies: unconverted,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'netWorth': netWorth,
+    'totalLiquidBalance': totalLiquidBalance,
+    'totalAssetsValue': totalAssetsValue,
+    'totalDebtsAndCredit': totalDebtsAndCredit,
+    'baseCurrency': baseCurrency,
+    'accountsCount': accountsCount,
+    'conversionStatus': conversionStatus,
+    'unconvertedCurrencies': unconvertedCurrencies,
+  };
+}
+
+class WealthHistoryPointModel {
+  const WealthHistoryPointModel({
+    required this.date,
+    required this.netWorth,
+    required this.totalLiquidBalance,
+    required this.totalAssetsValue,
+    required this.totalDebtsAndCredit,
+    this.isPartial = false,
+    this.coverageSource = 'ledger',
+    this.unconvertedCurrencies = const [],
+  });
+
+  final DateTime date;
+  final double netWorth;
+  final double totalLiquidBalance;
+  final double totalAssetsValue;
+  final double totalDebtsAndCredit;
+  final bool isPartial;
+  final String coverageSource;
+  final List<String> unconvertedCurrencies;
+
+  double get totalAssets => totalLiquidBalance + totalAssetsValue;
+
+  static final RegExp _calendarDatePattern = RegExp(
+    r'^(\d{4})-(\d{2})-(\d{2})',
+  );
+
+  /// Parses a calendar date (`YYYY-MM-DD...`) without timezone day shifting or
+  /// silently falling back to `DateTime.now()`.
+  static DateTime parseCalendarDate(dynamic raw) {
+    if (raw is DateTime) {
+      return DateTime(raw.year, raw.month, raw.day);
+    }
+    final text = raw?.toString().trim() ?? '';
+    if (text.isEmpty) {
+      throw const FormatException('Missing wealth history point date');
+    }
+    final match = _calendarDatePattern.firstMatch(text);
+    if (match != null) {
+      final year = int.parse(match.group(1)!);
+      final month = int.parse(match.group(2)!);
+      final day = int.parse(match.group(3)!);
+      final candidate = DateTime(year, month, day);
+      if (candidate.year == year &&
+          candidate.month == month &&
+          candidate.day == day) {
+        return candidate;
+      }
+    }
+    final parsed = DateTime.tryParse(text);
+    if (parsed == null) {
+      throw FormatException('Invalid wealth history point date: $text');
+    }
+    return DateTime(parsed.year, parsed.month, parsed.day);
+  }
+
+  factory WealthHistoryPointModel.fromJson(Map<String, dynamic> json) {
+    final rawUnconverted =
+        json['unconvertedCurrencies'] ?? json['UnconvertedCurrencies'];
+    final unconverted = rawUnconverted is List
+        ? rawUnconverted
+              .map((e) => e.toString().trim().toUpperCase())
+              .where((e) => e.isNotEmpty)
+              .toList()
+        : const <String>[];
+    final rawDate = json['date'] ?? json['Date'];
+    return WealthHistoryPointModel(
+      date: parseCalendarDate(rawDate),
+      netWorth:
+          ((json['netWorth'] ?? json['NetWorth']) as num?)?.toDouble() ?? 0.0,
+      totalLiquidBalance:
+          ((json['totalLiquidBalance'] ?? json['TotalLiquidBalance']) as num?)
+              ?.toDouble() ??
+          0.0,
+      totalAssetsValue:
+          ((json['totalAssetsValue'] ?? json['TotalAssetsValue']) as num?)
+              ?.toDouble() ??
+          0.0,
+      totalDebtsAndCredit:
+          ((json['totalDebtsAndCredit'] ?? json['TotalDebtsAndCredit']) as num?)
+              ?.toDouble() ??
+          0.0,
+      isPartial: (json['isPartial'] ?? json['IsPartial']) == true,
+      coverageSource:
+          (json['coverageSource'] ?? json['CoverageSource'] ?? 'ledger')
+              .toString(),
+      unconvertedCurrencies: unconverted,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'date':
+        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+    'netWorth': netWorth,
+    'totalLiquidBalance': totalLiquidBalance,
+    'totalAssetsValue': totalAssetsValue,
+    'totalDebtsAndCredit': totalDebtsAndCredit,
+    'isPartial': isPartial,
+    'coverageSource': coverageSource,
+    'unconvertedCurrencies': unconvertedCurrencies,
+  };
+}
+
+class WealthHistoryModel {
+  const WealthHistoryModel({
+    required this.range,
+    required this.baseCurrency,
+    this.fromDate,
+    this.toDate,
+    this.hasHistory = false,
+    this.isPartialHistory = false,
+    this.partialReasonCodes = const [],
+    this.unconvertedCurrencies = const [],
+    this.points = const [],
+  });
+
+  final String range;
+  final String baseCurrency;
+  final DateTime? fromDate;
+  final DateTime? toDate;
+  final bool hasHistory;
+  final bool isPartialHistory;
+  final List<String> partialReasonCodes;
+  final List<String> unconvertedCurrencies;
+  final List<WealthHistoryPointModel> points;
+
+  factory WealthHistoryModel.fromJson(Map<String, dynamic> json) {
+    final rawPoints = json['points'] ?? json['Points'];
+    final rawReasons =
+        json['partialReasonCodes'] ?? json['PartialReasonCodes'];
+    final rawUnconverted =
+        json['unconvertedCurrencies'] ?? json['UnconvertedCurrencies'];
+    return WealthHistoryModel(
+      range: (json['range'] ?? json['Range'] ?? '1M').toString(),
+      baseCurrency:
+          (json['baseCurrency'] ?? json['BaseCurrency'] ?? 'EGP').toString(),
+      fromDate: json['fromDate'] != null || json['FromDate'] != null
+          ? DateTime.tryParse(
+              (json['fromDate'] ?? json['FromDate']).toString(),
+            )?.toLocal()
+          : null,
+      toDate: json['toDate'] != null || json['ToDate'] != null
+          ? DateTime.tryParse(
+              (json['toDate'] ?? json['ToDate']).toString(),
+            )?.toLocal()
+          : null,
+      hasHistory: (json['hasHistory'] ?? json['HasHistory']) == true,
+      isPartialHistory:
+          (json['isPartialHistory'] ?? json['IsPartialHistory']) == true,
+      partialReasonCodes: rawReasons is List
+          ? rawReasons.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+          : const <String>[],
+      unconvertedCurrencies: rawUnconverted is List
+          ? rawUnconverted
+                .map((e) => e.toString().trim().toUpperCase())
+                .where((e) => e.isNotEmpty)
+                .toList()
+          : const <String>[],
+      points: rawPoints is List
+          ? rawPoints
+                .whereType<Map<String, dynamic>>()
+                .map(WealthHistoryPointModel.fromJson)
+                .toList()
+          : const <WealthHistoryPointModel>[],
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'range': range,
+    'baseCurrency': baseCurrency,
+    if (fromDate != null) 'fromDate': fromDate!.toIso8601String(),
+    if (toDate != null) 'toDate': toDate!.toIso8601String(),
+    'hasHistory': hasHistory,
+    'isPartialHistory': isPartialHistory,
+    'partialReasonCodes': partialReasonCodes,
+    'unconvertedCurrencies': unconvertedCurrencies,
+    'points': points.map((p) => p.toJson()).toList(),
+  };
 }
 
 class AccountRepository {
@@ -330,6 +522,18 @@ class AccountRepository {
     }
 
     try {
+      if (account.type == 'savings') {
+        final createdGoal = await SavingsGoalRepository().createGoal(
+          name: account.name,
+          currency: account.currency,
+          targetAmount: account.targetSavingsGoal ?? 0.0,
+          initialContributedAmount: account.balance,
+          targetDate: account.targetDate,
+        );
+        WalletDataSyncService.notifyDataChanged();
+        return createdGoal.toGoalAccountItem().copyWith(icon: account.icon);
+      }
+
       if (account.type == 'certificate' &&
           account.certificateDepositAccountId != null) {
         final createdCert = await CertificateRepository().createCertificate(
@@ -339,6 +543,8 @@ class AccountRepository {
           principalAmount: account.balance,
           annualYieldRate: account.annualYieldRate ?? 0.0,
           startDate: account.purchaseDate ?? DateTime.now(),
+          firstPayoutDate: account.certificateNextPayoutDate,
+          maturityDate: account.certificateMaturityDate,
           payoutFrequency: account.certificatePayoutFrequency ?? 'monthly',
           depositAccountId: account.certificateDepositAccountId!,
           autoAddIncome: account.certificateAutoAddIncome,
@@ -420,6 +626,8 @@ class AccountRepository {
         'estimateRateYearly': account.estimateRateYearly,
         'estimateDirection': account.estimateDirection,
         'reminderFrequency': account.reminderFrequency,
+        if (account.targetSavingsGoal != null)
+          'targetSavingsGoal': account.targetSavingsGoal,
         'note': account.note,
       };
 
@@ -475,6 +683,35 @@ class AccountRepository {
     }
 
     try {
+      if (account.type == 'savings') {
+        final goalRepo = SavingsGoalRepository();
+        final allGoals = await goalRepo.getGoals();
+        final parsedId = int.tryParse(account.id);
+        final matchedGoal = allGoals.where((g) =>
+            g.id == parsedId || g.legacySavingsAccountId == parsedId).toList();
+        if (matchedGoal.isNotEmpty) {
+          final updatedGoal = await goalRepo.updateGoal(
+            id: matchedGoal.first.id,
+            name: account.name,
+            targetAmount: account.targetSavingsGoal ?? 0.0,
+          );
+          WalletDataSyncService.notifyDataChanged();
+          return AccountItem(
+            id: account.id,
+            name: updatedGoal.name,
+            type: 'savings',
+            balance: updatedGoal.totalContributedAmount,
+            icon: account.icon,
+            currency: updatedGoal.currency,
+            targetSavingsGoal: updatedGoal.targetAmount > 0
+                ? updatedGoal.targetAmount
+                : null,
+            linkedCertificatesBalance: updatedGoal.linkedCertificatesBalance,
+            linkedCertificates: updatedGoal.linkedCertificates,
+          );
+        }
+      }
+
       if (account.type == 'certificate' &&
           account.certificateDepositAccountId != null) {
         final createdCert = await CertificateRepository().createCertificate(
@@ -484,6 +721,8 @@ class AccountRepository {
           principalAmount: account.balance,
           annualYieldRate: account.annualYieldRate ?? 0.0,
           startDate: account.purchaseDate ?? DateTime.now(),
+          firstPayoutDate: account.certificateNextPayoutDate,
+          maturityDate: account.certificateMaturityDate,
           payoutFrequency: account.certificatePayoutFrequency ?? 'monthly',
           depositAccountId: account.certificateDepositAccountId!,
           autoAddIncome: account.certificateAutoAddIncome,
@@ -555,6 +794,8 @@ class AccountRepository {
         'estimateRateYearly': account.estimateRateYearly,
         'estimateDirection': account.estimateDirection,
         'reminderFrequency': account.reminderFrequency,
+        if (account.targetSavingsGoal != null)
+          'targetSavingsGoal': account.targetSavingsGoal,
         'note': account.note,
       };
 
@@ -894,7 +1135,7 @@ class AccountRepository {
     if (_useMock) return null;
     try {
       final response = await _apiService.get(
-        'api/accounts/wealth-summary',
+        ApiEndpoints.wealthSummary,
         requiresAuth: true,
       );
       final data = response.data;
@@ -905,6 +1146,21 @@ class AccountRepository {
     } catch (_) {
       return null;
     }
+  }
+
+  Future<WealthHistoryModel> getWealthHistory({String range = '1M'}) async {
+    if (_useMock) {
+      return WealthHistoryModel(range: range, baseCurrency: 'EGP');
+    }
+    final response = await _apiService.get(
+      ApiEndpoints.wealthHistory(range),
+      requiresAuth: true,
+    );
+    final data = response.data;
+    if (data is Map<String, dynamic>) {
+      return WealthHistoryModel.fromJson(data);
+    }
+    throw Exception('Invalid wealth history response');
   }
 
   Future<double?> getExchangeRate(String fromCurrency, String toCurrency) async {

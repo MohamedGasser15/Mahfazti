@@ -166,8 +166,17 @@ class MessageService {
   }
 
   static void _dismiss() {
-    _currentEntry?.remove();
+    final entry = _currentEntry;
     _currentEntry = null;
+    if (entry == null) return;
+    try {
+      entry.remove();
+    } on AssertionError {
+      // The owning overlay can be disposed between screens or widget tests.
+    } on StateError {
+      // The entry was already removed with its overlay.
+    }
+    entry.dispose();
   }
 
   /// Automatically localizes any raw API, Dio, or backend message to current app language
@@ -520,7 +529,10 @@ class _ToastWidgetState extends State<_ToastWidget>
             onVerticalDragUpdate: (details) {
               if (_isDismissing) return;
               setState(() {
-                _dragOffsetY = (_dragOffsetY + details.delta.dy).clamp(-90.0, 12.0);
+                _dragOffsetY = (_dragOffsetY + details.delta.dy).clamp(
+                  -90.0,
+                  12.0,
+                );
               });
             },
             onVerticalDragEnd: (details) {
@@ -540,93 +552,93 @@ class _ToastWidgetState extends State<_ToastWidget>
             child: Transform.translate(
               offset: Offset(0, _dragOffsetY),
               child: ClipRRect(
-              borderRadius: toastRadius,
-              child: BackdropFilter(
-                filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: background,
-                    borderRadius: toastRadius,
-                    border: Border.all(
-                      color: widget.isDark
-                          ? const Color(0xFF2E2E36)
-                          : const Color(0xFFE5E7EB),
+                borderRadius: toastRadius,
+                child: BackdropFilter(
+                  filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: widget.isDark ? 0.28 : 0.08,
-                        ),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
+                    decoration: BoxDecoration(
+                      color: background,
+                      borderRadius: toastRadius,
+                      border: Border.all(
+                        color: widget.isDark
+                            ? const Color(0xFF2E2E36)
+                            : const Color(0xFFE5E7EB),
                       ),
-                    ],
-                  ),
-                  child: Directionality(
-                    textDirection: widget.isRtl
-                        ? TextDirection.rtl
-                        : TextDirection.ltr,
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: widget.accentColor.withValues(
-                              alpha: widget.isDark ? 0.18 : 0.14,
-                            ),
-                            shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: widget.isDark ? 0.28 : 0.08,
                           ),
-                          child: Icon(
-                            widget.icon,
-                            color: widget.accentColor,
-                            size: 19,
-                          ),
+                          blurRadius: 20,
+                          offset: const Offset(0, 8),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            widget.message,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: widget.isDark
-                                  ? Colors.white
-                                  : const Color(0xFF111111),
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              decoration: TextDecoration.none,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: _handleDismiss,
-                          child: Container(
-                            width: 28,
-                            height: 28,
+                      ],
+                    ),
+                    child: Directionality(
+                      textDirection: widget.isRtl
+                          ? TextDirection.rtl
+                          : TextDirection.ltr,
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
                             decoration: BoxDecoration(
-                              color: closeBg,
+                              color: widget.accentColor.withValues(
+                                alpha: widget.isDark ? 0.18 : 0.14,
+                              ),
                               shape: BoxShape.circle,
                             ),
                             child: Icon(
-                              Icons.close_rounded,
-                              size: 16,
-                              color: closeFg,
+                              widget.icon,
+                              color: widget.accentColor,
+                              size: 19,
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              widget.message,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: widget.isDark
+                                    ? Colors.white
+                                    : const Color(0xFF111111),
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _handleDismiss,
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: closeBg,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.close_rounded,
+                                size: 16,
+                                color: closeFg,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
             ),
           ),
         ),

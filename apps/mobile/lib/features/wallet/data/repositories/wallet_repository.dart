@@ -3,8 +3,11 @@ import 'package:my_wallet/core/constants/api_constants.dart';
 import 'package:my_wallet/core/constants/app_constants.dart';
 import 'package:my_wallet/core/services/api_service.dart';
 import 'package:my_wallet/core/services/mock_backend_engine.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
+import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/api_error_handler.dart';
 import 'package:my_wallet/features/wallet/data/models/budget_models.dart';
+import 'package:my_wallet/features/wallet/data/repositories/category_group_service.dart';
 import 'package:my_wallet/features/wallet/data/models/voice_expense_model.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 
@@ -142,15 +145,19 @@ class WalletRepository {
     String? recurringInterval,
   }) async {
     if (_useMock) {
-      return MockBackendEngine.instance.addTransaction(
+      final created = await MockBackendEngine.instance.addTransaction(
         title: title,
         description: description,
         amount: amount,
         type: type,
-        categoryId: categoryId ?? 0,
+        categoryId: categoryId,
+        accountId: accountId,
+        currency: currency,
         transactionDate: transactionDate,
         isRecurring: isRecurring,
       );
+      await WalletCacheService.invalidateScopedBudget();
+      return created;
     }
 
     try {
@@ -206,7 +213,10 @@ class WalletRepository {
         requiresAuth: true,
       );
 
-      return WalletTransaction.fromJson(response.data);
+      final created = WalletTransaction.fromJson(response.data);
+      await WalletCacheService.invalidateScopedBudget();
+      WalletDataSyncService.notifyDataChanged();
+      return created;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {
@@ -236,15 +246,19 @@ class WalletRepository {
     DateTime? recurringEndDate,
   }) async {
     if (_useMock) {
-      return MockBackendEngine.instance.updateTransaction(
+      final updated = await MockBackendEngine.instance.updateTransaction(
         id: transactionId,
         title: title,
         description: description,
         amount: amount,
         type: type,
         categoryId: categoryId ?? 0,
+        accountId: accountId,
+        currency: currency,
         transactionDate: transactionDate,
       );
+      await WalletCacheService.invalidateScopedBudget();
+      return updated;
     }
 
     try {
@@ -287,13 +301,13 @@ class WalletRepository {
         body['tags'] = tags;
       }
       if (transactionDate != null) {
-        body['transactionDate'] = transactionDate.toIso8601String();
+        body['transactionDate'] = transactionDate.toUtc().toIso8601String();
       }
       if (recurringInterval != null) {
         body['recurringInterval'] = recurringInterval;
       }
       if (recurringEndDate != null) {
-        body['recurringEndDate'] = recurringEndDate.toIso8601String();
+        body['recurringEndDate'] = recurringEndDate.toUtc().toIso8601String();
       }
 
       final response = await _apiService.put(
@@ -302,7 +316,10 @@ class WalletRepository {
         requiresAuth: true,
       );
 
-      return WalletTransaction.fromJson(response.data);
+      final updated = WalletTransaction.fromJson(response.data);
+      await WalletCacheService.invalidateScopedBudget();
+      WalletDataSyncService.notifyDataChanged();
+      return updated;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {
@@ -364,6 +381,7 @@ class WalletRepository {
   Future<bool> deleteTransaction(int transactionId) async {
     if (_useMock) {
       await MockBackendEngine.instance.deleteTransaction(transactionId);
+      await WalletCacheService.invalidateScopedBudget();
       return true;
     }
 
@@ -373,11 +391,17 @@ class WalletRepository {
         requiresAuth: true,
       );
       if (response.statusCode == 204 || response.statusCode == 200) {
+        await WalletCacheService.invalidateScopedBudget();
+        WalletDataSyncService.notifyDataChanged();
         return true;
       }
+      await WalletCacheService.invalidateScopedBudget();
+      WalletDataSyncService.notifyDataChanged();
       return true;
     } on DioException catch (e) {
       if (e.response?.statusCode == 204 || e.response?.statusCode == 200) {
+        await WalletCacheService.invalidateScopedBudget();
+        WalletDataSyncService.notifyDataChanged();
         return true;
       }
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -386,19 +410,26 @@ class WalletRepository {
     }
   }
 
-  Future<BudgetDto> getBudget({int? month, int? year}) async {
+  Future<BudgetDto> getBudget({
+    int? month,
+    int? year,
+    int? tzOffsetMinutes,
+  }) async {
     if (_useMock) {
       return MockBackendEngine.instance.getBudget();
     }
 
     try {
-      final queryParams = <String, dynamic>{};
+      final queryParams = <String, dynamic>{
+        'tzOffsetMinutes':
+            tzOffsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes,
+      };
       if (month != null) queryParams['month'] = month;
       if (year != null) queryParams['year'] = year;
 
       final response = await _apiService.get(
         ApiEndpoints.budget,
-        queryParams: queryParams.isNotEmpty ? queryParams : null,
+        queryParams: queryParams,
         requiresAuth: true,
       );
       return BudgetDto.fromJson(response.data);
@@ -409,7 +440,13 @@ class WalletRepository {
     }
   }
 
-  Future<void> updateMonthlyBudget(double monthlyBudget) async {
+  Future<void> updateMonthlyBudget(
+    double monthlyBudget, {
+    int? month,
+    int? year,
+    BudgetApplyScope scope = BudgetApplyScope.thisMonth,
+    int? tzOffsetMinutes,
+  }) async {
     if (_useMock) {
       return MockBackendEngine.instance.updateMonthlyBudget(monthlyBudget);
     }
@@ -417,6 +454,11 @@ class WalletRepository {
     try {
       await _apiService.put(ApiEndpoints.budget, {
         'monthlyBudget': monthlyBudget,
+        if (month != null) 'month': month,
+        if (year != null) 'year': year,
+        'scope': scope.apiValue,
+        'tzOffsetMinutes':
+            tzOffsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes,
       }, requiresAuth: true);
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -425,7 +467,14 @@ class WalletRepository {
     }
   }
 
-  Future<void> updateCategoryBudget(int categoryId, double budget) async {
+  Future<void> updateCategoryBudget(
+    int categoryId,
+    double budget, {
+    int? month,
+    int? year,
+    BudgetApplyScope scope = BudgetApplyScope.thisMonth,
+    int? tzOffsetMinutes,
+  }) async {
     if (_useMock) {
       return MockBackendEngine.instance.updateCategoryBudget(
         categoryId,
@@ -437,11 +486,155 @@ class WalletRepository {
       await _apiService.put(ApiEndpoints.budgetCategory, {
         'categoryId': categoryId,
         'budget': budget,
+        if (month != null) 'month': month,
+        if (year != null) 'year': year,
+        'scope': scope.apiValue,
+        'tzOffsetMinutes':
+            tzOffsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes,
       }, requiresAuth: true);
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {
       throw Exception('Failed to update category budget: $e');
+    }
+  }
+
+  Future<void> updateGroupBudget(
+    String groupId,
+    double budget, {
+    int? month,
+    int? year,
+    BudgetApplyScope scope = BudgetApplyScope.thisMonth,
+    int? tzOffsetMinutes,
+  }) async {
+    if (_useMock) return;
+
+    try {
+      await _apiService.put(ApiEndpoints.budgetGroup, {
+        'groupId': groupId,
+        'budget': budget,
+        if (month != null) 'month': month,
+        if (year != null) 'year': year,
+        'scope': scope.apiValue,
+        'tzOffsetMinutes':
+            tzOffsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes,
+      }, requiresAuth: true);
+    } on DioException catch (e) {
+      throw Exception(ApiErrorHandler.getErrorMessage(e));
+    } catch (e) {
+      throw Exception('Failed to update group budget: $e');
+    }
+  }
+
+  Future<int> applyBudgetCategoryMutation({
+    int? categoryId,
+    String? nameAr,
+    String? nameEn,
+    bool changeGroup = false,
+    String? groupId,
+    double? categoryBudget,
+    String? groupBudgetGroupId,
+    double? groupBudget,
+    int? month,
+    int? year,
+    BudgetApplyScope scope = BudgetApplyScope.thisMonth,
+  }) async {
+    if (_useMock) {
+      final id =
+          categoryId ??
+          (await MockBackendEngine.instance.createCategory(
+            nameAr!,
+            nameEn!,
+          )).id;
+      if (categoryId != null && nameAr != null && nameEn != null) {
+        await MockBackendEngine.instance.updateCategory(id, nameAr, nameEn);
+      }
+      if (changeGroup) {
+        await CategoryGroupService.assignCategoryToGroup(id, groupId);
+      }
+      if (categoryBudget != null) {
+        await updateCategoryBudget(
+          id,
+          categoryBudget,
+          month: month,
+          year: year,
+          scope: scope,
+        );
+      }
+      if (groupBudget != null && groupBudgetGroupId != null) {
+        await updateGroupBudget(
+          groupBudgetGroupId,
+          groupBudget,
+          month: month,
+          year: year,
+          scope: scope,
+        );
+      }
+      return id;
+    }
+
+    try {
+      final response = await _apiService
+          .post(ApiEndpoints.budgetCategoryMutation, {
+            if (categoryId != null) 'categoryId': categoryId,
+            if (nameAr != null) 'nameAr': nameAr,
+            if (nameEn != null) 'nameEn': nameEn,
+            'changeGroup': changeGroup,
+            'groupId': groupId,
+            if (categoryBudget != null) 'categoryBudget': categoryBudget,
+            if (groupBudgetGroupId != null)
+              'groupBudgetGroupId': groupBudgetGroupId,
+            if (groupBudget != null) 'groupBudget': groupBudget,
+            if (month != null) 'month': month,
+            if (year != null) 'year': year,
+            'scope': scope.apiValue,
+            'tzOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
+          }, requiresAuth: true);
+      return (response.data['categoryId'] as num).toInt();
+    } on DioException catch (e) {
+      throw Exception(ApiErrorHandler.getErrorMessage(e));
+    }
+  }
+
+  Future<BillingCyclePreviewDto> getBillingCyclePreview({
+    int startDay = 1,
+    int? tzOffsetMinutes,
+  }) async {
+    try {
+      final response = await _apiService.get(
+        ApiEndpoints.budgetBillingCyclePreview,
+        queryParams: {
+          'startDay': startDay,
+          'tzOffsetMinutes':
+              tzOffsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes,
+        },
+        requiresAuth: true,
+      );
+      return BillingCyclePreviewDto.fromJson(response.data);
+    } on DioException catch (e) {
+      throw Exception(ApiErrorHandler.getErrorMessage(e));
+    } catch (e) {
+      throw Exception('Failed to preview billing cycle: $e');
+    }
+  }
+
+  Future<BillingCyclePreviewDto> updateBillingCycle({
+    required int startDay,
+    required bool startNow,
+    int? tzOffsetMinutes,
+  }) async {
+    try {
+      final response = await _apiService.put(ApiEndpoints.budgetBillingCycle, {
+        'startDay': startDay,
+        'startNow': startNow,
+        'tzOffsetMinutes':
+            tzOffsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes,
+      }, requiresAuth: true);
+      return BillingCyclePreviewDto.fromJson(response.data);
+    } on DioException catch (e) {
+      throw Exception(ApiErrorHandler.getErrorMessage(e));
+    } catch (e) {
+      throw Exception('Failed to update billing cycle: $e');
     }
   }
 

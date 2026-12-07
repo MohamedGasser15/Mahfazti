@@ -343,6 +343,39 @@ class AuthRepository {
   }
 
   /// Logout
+  Future<bool> closeAccountRequiresPassword() async {
+    try {
+      final response = await _apiService.get(
+        ApiEndpoints.closeAccountRequirements,
+        requiresAuth: true,
+      );
+      final data = _apiService.handleResponse(response);
+      final requiresPassword = data['requiresPassword'];
+      if (requiresPassword is! bool) {
+        throw StateError('Account closure requirements are unavailable');
+      }
+      return requiresPassword;
+    } on DioException catch (error) {
+      throw Exception(_extractDioErrorMessage(error));
+    }
+  }
+
+  /// Close the current account and clear its local data only after server success.
+  Future<void> closeAccount({String? password}) async {
+    try {
+      await _apiService.delete(
+        ApiEndpoints.closeAccount,
+        body: {'password': password},
+        requiresAuth: true,
+      );
+      await SharedPrefs.clearAll();
+      await WalletCacheService.invalidateAll();
+    } on DioException catch (error) {
+      throw Exception(_extractDioErrorMessage(error));
+    }
+  }
+
+  /// Logout
   Future<void> logout() async {
     // Capture credentials before clearing local state. The logout request is
     // intentionally fire-and-forget so the user does not wait on the network.

@@ -192,11 +192,13 @@ class ApiService {
   Future<Response> delete(
     String endpoint, {
     Map<String, dynamic>? queryParams,
+    dynamic body,
     bool requiresAuth = false,
   }) async {
     return await _dio.delete(
       endpoint,
       queryParameters: queryParams,
+      data: body,
       options: _authOptions(requiresAuth),
     );
   }

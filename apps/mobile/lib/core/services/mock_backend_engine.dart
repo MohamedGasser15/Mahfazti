@@ -282,6 +282,8 @@ class MockBackendEngine {
     required double amount,
     required String type,
     required int categoryId,
+    int? accountId,
+    String? currency,
     DateTime? transactionDate,
     bool isRecurring = false,
   }) async {
@@ -299,6 +301,8 @@ class MockBackendEngine {
 
     final newTx = WalletTransaction(
       id: nextId,
+      accountId: accountId,
+      currency: currency ?? 'EGP',
       title: title ?? (description ?? category.nameAr),
       description: description,
       amount: amount,
@@ -326,6 +330,8 @@ class MockBackendEngine {
     double? amount,
     String? type,
     int? categoryId,
+    int? accountId,
+    String? currency,
     DateTime? transactionDate,
   }) async {
     await _ensureInitialized();
@@ -349,6 +355,8 @@ class MockBackendEngine {
     final updated = WalletTransaction(
       id: old.id,
       userId: old.userId,
+      accountId: accountId ?? old.accountId,
+      currency: currency ?? old.currency,
       title: title ?? old.title,
       description: description ?? old.description,
       amount: amount ?? old.amount,
@@ -506,18 +514,21 @@ class MockBackendEngine {
   //#region Default Realistic EGP Seed Data
   static List<Category> _getDefaultCategoriesSeed() {
     return [
-      Category(id: 1, nameAr: 'طعام ومطاعم', nameEn: 'Food & Dining'),
-      Category(id: 2, nameAr: 'تسوق ومستلزمات', nameEn: 'Shopping'),
-      Category(id: 3, nameAr: 'تعليم وتطوير', nameEn: 'Education'),
-      Category(id: 4, nameAr: 'مصاريف سيارة', nameEn: 'Car Things'),
-      Category(id: 5, nameAr: 'كهرباء وفواتير', nameEn: 'Electricity & Bills'),
-      Category(id: 6, nameAr: 'مواصلات', nameEn: 'Transportation'),
-      Category(id: 7, nameAr: 'بنزين ووقود', nameEn: 'Fuel'),
-      Category(id: 8, nameAr: 'ترفيه واشتراكات', nameEn: 'Entertainment'),
-      Category(id: 9, nameAr: 'صحة وعناية', nameEn: 'Health & Medical'),
-      Category(id: 10, nameAr: 'أخرى ومتنوعات', nameEn: 'Other'),
-      Category(id: 11, nameAr: 'خدمات إلكترونية', nameEn: 'Digital Services'),
-      Category(id: 12, nameAr: 'راتب ودخل', nameEn: 'Salary & Income'),
+      Category(id: 1, nameAr: 'طعام ومشروبات', nameEn: 'Food & Dining'),
+      Category(id: 2, nameAr: 'قهوة', nameEn: 'Coffee'),
+      Category(id: 3, nameAr: 'بقالة', nameEn: 'Groceries'),
+      Category(id: 4, nameAr: 'مطاعم', nameEn: 'Restaurants'),
+      Category(id: 5, nameAr: 'توصيل طلبات', nameEn: 'Delivery'),
+      Category(id: 6, nameAr: 'مواصلات ووقود', nameEn: 'Transport & Fuel'),
+      Category(id: 7, nameAr: 'وقود', nameEn: 'Fuel'),
+      Category(id: 8, nameAr: 'صيانة السيارة', nameEn: 'Car Care'),
+      Category(id: 9, nameAr: 'تسوق ومشتريات', nameEn: 'Shopping & Retail'),
+      Category(id: 10, nameAr: 'ترفيه وأنشطة', nameEn: 'Entertainment & Leisure'),
+      Category(id: 11, nameAr: 'صحة ورعاية طبية', nameEn: 'Health & Wellness'),
+      Category(id: 12, nameAr: 'فواتير واشتراكات', nameEn: 'Bills & Utilities'),
+      Category(id: 13, nameAr: 'تعليم وتطوير', nameEn: 'Education & Learning'),
+      Category(id: 14, nameAr: 'نفقات متنوعة أخرى', nameEn: 'General & Miscellaneous'),
+      Category(id: 15, nameAr: 'راتب شهري', nameEn: 'Monthly Salary', type: 'Income'),
     ];
   }
 
