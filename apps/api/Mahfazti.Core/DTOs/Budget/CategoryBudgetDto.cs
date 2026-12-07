@@ -8,5 +8,7 @@
         public string CategoryNameEn { get; set; } = string.Empty;
         public decimal BudgetAmount { get; set; }
         public decimal Spent { get; set; }
+        public string? GroupId { get; set; }
+        public bool IsCustomCategory { get; set; }
     }
 }

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using System.Collections.Concurrent;
 using Mahfazti.Core.DTOs.Category;
 using Mahfazti.Core.Interfaces;
 using Mahfazti.Core.Entities;
@@ -9,12 +10,25 @@ namespace Mahfazti.Core.Services
     {
         private readonly IRepository<Category> _categoryRepository;
         private readonly IRepository<WalletTransaction>? _transactionRepository;
+        private readonly IRepository<UserPreference>? _preferenceRepository;
         private readonly ILogger<CategoryService> _logger;
+        private static readonly ConcurrentDictionary<string, SemaphoreSlim> SeedLocks = new();
+        private const int DefaultCategoriesVersion = 1;
+        private static readonly HashSet<string> AddedBudgetDefaults = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Coffee", "Groceries", "Restaurants", "Delivery", "Fuel", "Car Care"
+        };
 
         public static readonly List<(string NameAr, string NameEn, string Type, string Icon)> DefaultCategories = new()
         {
             ("طعام ومشروبات", "Food & Dining", "Expense", "utensils"),
+            ("قهوة", "Coffee", "Expense", "coffee"),
+            ("بقالة", "Groceries", "Expense", "shopping-cart"),
+            ("مطاعم", "Restaurants", "Expense", "utensils"),
+            ("توصيل طلبات", "Delivery", "Expense", "truck"),
             ("مواصلات ووقود", "Transport & Fuel", "Expense", "car"),
+            ("وقود", "Fuel", "Expense", "fuel"),
+            ("صيانة السيارة", "Car Care", "Expense", "wrench"),
             ("تسوق ومشتريات", "Shopping & Retail", "Expense", "shopping-bag"),
             ("ترفيه وأنشطة", "Entertainment & Leisure", "Expense", "sparkles"),
             ("صحة ورعاية طبية", "Health & Wellness", "Expense", "activity"),
@@ -28,20 +42,24 @@ namespace Mahfazti.Core.Services
 
         public CategoryService(
             IRepository<Category> categoryRepository,
-            ILogger<CategoryService> logger)
+            ILogger<CategoryService> logger,
+            IRepository<UserPreference>? preferenceRepository = null)
         {
             _categoryRepository = categoryRepository;
             _transactionRepository = null;
+            _preferenceRepository = preferenceRepository;
             _logger = logger;
         }
 
         public CategoryService(
             IRepository<Category> categoryRepository,
             IRepository<WalletTransaction> transactionRepository,
-            ILogger<CategoryService> logger)
+            ILogger<CategoryService> logger,
+            IRepository<UserPreference>? preferenceRepository = null)
         {
             _categoryRepository = categoryRepository;
             _transactionRepository = transactionRepository;
+            _preferenceRepository = preferenceRepository;
             _logger = logger;
         }
 
@@ -49,36 +67,72 @@ namespace Mahfazti.Core.Services
         {
             if (string.IsNullOrEmpty(userId)) return;
 
-            bool hasCategories = await _categoryRepository.AnyAsync(c => c.UserId == userId);
-            if (hasCategories) return;
-
-            int order = 1;
-            foreach (var item in DefaultCategories)
+            var seedLock = SeedLocks.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
+            await seedLock.WaitAsync();
+            try
             {
-                await _categoryRepository.CreateAsync(new Category
+                var preference = _preferenceRepository == null
+                    ? null
+                    : await _preferenceRepository.GetAsync(p => p.UserId == userId, isTracking: true);
+                if (preference?.DefaultBudgetCategoriesVersion >= DefaultCategoriesVersion) return;
+
+                // Existing users may predate newly introduced defaults. Include inactive
+                // categories so a category intentionally hidden by the user is not restored.
+                var existing = await _categoryRepository.GetAllAsync(c => c.UserId == userId);
+                var names = existing
+                    .Select(c => (c.Type.ToUpperInvariant(), c.NameEn.Trim().ToUpperInvariant()))
+                    .ToHashSet();
+
+                var isNewUser = existing.Count == 0;
+                int order = isNewUser ? 1 : existing.Max(c => c.DisplayOrder) + 1;
+                foreach (var item in DefaultCategories)
                 {
-                    UserId = userId,
-                    NameAr = item.NameAr,
-                    NameEn = item.NameEn,
-                    Type = item.Type,
-                    Icon = item.Icon,
-                    DisplayOrder = order++,
-                    IsActive = true,
-                    CreatedAt = DateTime.UtcNow
-                });
+                    // Do not recreate an older default that an existing user renamed.
+                    if (!isNewUser && !AddedBudgetDefaults.Contains(item.NameEn)) continue;
+                    var key = (item.Type.ToUpperInvariant(), item.NameEn.Trim().ToUpperInvariant());
+                    if (!names.Add(key)) continue;
+                    await _categoryRepository.CreateAsync(new Category
+                    {
+                        UserId = userId,
+                        NameAr = item.NameAr,
+                        NameEn = item.NameEn,
+                        Type = item.Type,
+                        Icon = item.Icon,
+                        DisplayOrder = order++,
+                        IsActive = true,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
+                if (_preferenceRepository != null)
+                {
+                    if (preference == null)
+                    {
+                        await _preferenceRepository.CreateAsync(new UserPreference
+                        {
+                            UserId = userId,
+                            DefaultBudgetCategoriesVersion = DefaultCategoriesVersion
+                        });
+                    }
+                    else
+                    {
+                        preference.DefaultBudgetCategoriesVersion = DefaultCategoriesVersion;
+                        preference.UpdatedAt = DateTime.UtcNow;
+                        await _preferenceRepository.UpdateAsync(preference);
+                    }
+                }
+                _logger.LogInformation("Seeded default categories for user {UserId}", userId);
             }
-            _logger.LogInformation("Seeded default categories for user {UserId}", userId);
+            finally
+            {
+                seedLock.Release();
+            }
         }
 
         public async Task<IEnumerable<CategoryDto>> GetAllCategoriesAsync(string? userId = null)
         {
             if (!string.IsNullOrEmpty(userId))
             {
-                bool hasCategories = await _categoryRepository.AnyAsync(c => c.UserId == userId);
-                if (!hasCategories)
-                {
-                    await SeedDefaultCategoriesForUserAsync(userId);
-                }
+                await SeedDefaultCategoriesForUserAsync(userId);
 
                 var userCategories = await _categoryRepository.GetAllAsync(
                     filter: c => c.UserId == userId && c.IsActive,
@@ -95,6 +149,7 @@ namespace Mahfazti.Core.Services
                     Icon = c.Icon,
                     IsActive = c.IsActive,
                     TransactionCount = c.Transactions?.Count(t => !t.IsDeleted) ?? 0,
+                    GroupId = c.GroupId,
                 });
             }
 
@@ -113,6 +168,7 @@ namespace Mahfazti.Core.Services
                 Icon = c.Icon,
                 IsActive = c.IsActive,
                 TransactionCount = c.Transactions?.Count(t => !t.IsDeleted) ?? 0,
+                GroupId = c.GroupId,
             });
         }
 
@@ -132,6 +188,7 @@ namespace Mahfazti.Core.Services
                 Icon = category.Icon,
                 IsActive = category.IsActive,
                 TransactionCount = category.Transactions?.Count(t => !t.IsDeleted) ?? 0,
+                GroupId = category.GroupId,
             };
         }
 
@@ -157,6 +214,7 @@ namespace Mahfazti.Core.Services
                 Icon = category.Icon,
                 IsActive = category.IsActive,
                 TransactionCount = 0,
+                GroupId = category.GroupId,
             };
         }
 
@@ -189,6 +247,7 @@ namespace Mahfazti.Core.Services
                 Type = category.Type,
                 Icon = category.Icon,
                 IsActive = category.IsActive,
+                GroupId = category.GroupId,
             };
         }
 

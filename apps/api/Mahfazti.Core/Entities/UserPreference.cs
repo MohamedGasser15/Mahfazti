@@ -25,6 +25,10 @@ namespace Mahfazti.Core.Entities
 
         public bool ShowAutoTrackingBanner { get; set; } = true;
 
+        public int DefaultBudgetGroupsVersion { get; set; } = 0;
+
+        public int DefaultBudgetCategoriesVersion { get; set; } = 0;
+
         public string? DismissedCardsJson { get; set; } = "[]";
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

@@ -67,6 +67,12 @@ namespace Mahfazti.Infrastructure.Migrations
                     b.Property<int?>("CertificateDepositAccountId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("CertificateMaturityAcknowledged")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("CertificateMaturityDate")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime?>("CertificateNextPayoutDate")
                         .HasColumnType("datetime2");
 
@@ -685,6 +691,40 @@ namespace Mahfazti.Infrastructure.Migrations
                     b.ToTable("AuditLogs");
                 });
 
+            modelBuilder.Entity("Mahfazti.Core.Entities.BudgetBillingCycleRule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("AbsorbPrevious")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("EffectiveFromDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("StartDay")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "EffectiveFromDate");
+
+                    b.ToTable("BudgetBillingCycleRules");
+                });
+
             modelBuilder.Entity("Mahfazti.Core.Entities.Category", b =>
                 {
                     b.Property<int>("Id")
@@ -767,6 +807,87 @@ namespace Mahfazti.Infrastructure.Migrations
                     b.HasIndex("UserBudgetId");
 
                     b.ToTable("CategoryBudgets");
+                });
+
+            modelBuilder.Entity("Mahfazti.Core.Entities.CertificateGoalLink", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CertificateAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("GoalAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SavingsGoalId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CertificateAccountId", "GoalAccountId")
+                        .IsUnique()
+                        .HasFilter("[GoalAccountId] IS NOT NULL");
+
+                    b.HasIndex("UserId", "CertificateAccountId", "SavingsGoalId")
+                        .IsUnique()
+                        .HasFilter("[SavingsGoalId] IS NOT NULL");
+
+                    b.ToTable("CertificateGoalLinks");
+                });
+
+            modelBuilder.Entity("Mahfazti.Core.Entities.CertificateMaturityTransfer", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("CertificateAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("ToAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("WalletTransactionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CertificateAccountId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.ToTable("CertificateMaturityTransfers");
                 });
 
             modelBuilder.Entity("Mahfazti.Core.Entities.CertificatePayout", b =>
@@ -903,6 +1024,9 @@ namespace Mahfazti.Infrastructure.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsMarkedPaid")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("LinkedPurchaseTransactionId")
                         .HasColumnType("int");
 
@@ -972,6 +1096,9 @@ namespace Mahfazti.Infrastructure.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsMarkedPaid")
                         .HasColumnType("bit");
 
                     b.Property<string>("Note")
@@ -1158,6 +1285,64 @@ namespace Mahfazti.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("FinancialInstitutions");
+                });
+
+            modelBuilder.Entity("Mahfazti.Core.Entities.GoldGoalLink", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("GoldAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SavingsGoalId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "GoldAccountId", "SavingsGoalId")
+                        .IsUnique();
+
+                    b.ToTable("GoldGoalLinks");
+                });
+
+            modelBuilder.Entity("Mahfazti.Core.Entities.GroupBudget", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("BudgetAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("GroupId")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<int>("UserBudgetId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GroupId");
+
+                    b.HasIndex("UserBudgetId", "GroupId")
+                        .IsUnique();
+
+                    b.ToTable("GroupBudgets");
                 });
 
             modelBuilder.Entity("Mahfazti.Core.Entities.MarketHistoryPointCache", b =>
@@ -1822,6 +2007,149 @@ namespace Mahfazti.Infrastructure.Migrations
                     b.ToTable("RefreshTokens");
                 });
 
+            modelBuilder.Entity("Mahfazti.Core.Entities.SavingsGoal", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("ContributedAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("LegacySavingsAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<decimal>("TargetAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("TargetDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SavingsGoals");
+                });
+
+            modelBuilder.Entity("Mahfazti.Core.Entities.SavingsGoalTransaction", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("CategoryId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("ExchangeRate")
+                        .HasColumnType("decimal(18,6)");
+
+                    b.Property<decimal>("FromLegacyAccountAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("FromNewContributedAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("SavingsGoalId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SecondaryWalletTransactionId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SourceAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("SourceAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("SourceCurrency")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int?>("WalletTransactionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("SavingsGoalId");
+
+                    b.HasIndex("SecondaryWalletTransactionId");
+
+                    b.HasIndex("SourceAccountId");
+
+                    b.HasIndex("WalletTransactionId");
+
+                    b.HasIndex("UserId", "SavingsGoalId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("[IdempotencyKey] IS NOT NULL AND [IsDeleted] = 0");
+
+                    b.ToTable("SavingsGoalTransactions");
+                });
+
             modelBuilder.Entity("Mahfazti.Core.Entities.UserBudget", b =>
                 {
                     b.Property<int>("Id")
@@ -1833,11 +2161,21 @@ namespace Mahfazti.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<bool>("IsMonthlyBudgetSet")
+                        .HasColumnType("bit");
+
                     b.Property<int>("Month")
                         .HasColumnType("int");
 
                     b.Property<decimal>("MonthlyBudget")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("this_month");
 
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2");
@@ -1903,6 +2241,12 @@ namespace Mahfazti.Infrastructure.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<int>("DefaultBudgetCategoriesVersion")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DefaultBudgetGroupsVersion")
+                        .HasColumnType("int");
 
                     b.Property<string>("DismissedCardsJson")
                         .HasColumnType("nvarchar(max)");
@@ -2142,6 +2486,61 @@ namespace Mahfazti.Infrastructure.Migrations
                     b.HasIndex("ToAccountId");
 
                     b.ToTable("WalletTransactions");
+                });
+
+            modelBuilder.Entity("Mahfazti.Core.Entities.WealthSnapshot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BaseCurrency")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("ConversionStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("NetWorth")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("SnapshotDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("TotalAssetsValue")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TotalDebtsAndCredit")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("TotalLiquidBalance")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("UnconvertedCurrenciesJson")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "SnapshotDate")
+                        .IsUnique();
+
+                    b.ToTable("WealthSnapshots");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<int>", b =>
@@ -2434,6 +2833,25 @@ namespace Mahfazti.Infrastructure.Migrations
                     b.Navigation("Account");
                 });
 
+            modelBuilder.Entity("Mahfazti.Core.Entities.GroupBudget", b =>
+                {
+                    b.HasOne("Mahfazti.Core.Entities.UserCategoryGroup", "Group")
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mahfazti.Core.Entities.UserBudget", "UserBudget")
+                        .WithMany()
+                        .HasForeignKey("UserBudgetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Group");
+
+                    b.Navigation("UserBudget");
+                });
+
             modelBuilder.Entity("Mahfazti.Core.Entities.PaymentLog", b =>
                 {
                     b.HasOne("Mahfazti.Core.Entities.ApplicationUser", "User")
@@ -2495,6 +2913,45 @@ namespace Mahfazti.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Mahfazti.Core.Entities.SavingsGoalTransaction", b =>
+                {
+                    b.HasOne("Mahfazti.Core.Entities.Category", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Mahfazti.Core.Entities.SavingsGoal", "SavingsGoal")
+                        .WithMany()
+                        .HasForeignKey("SavingsGoalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mahfazti.Core.Entities.WalletTransaction", "SecondaryWalletTransaction")
+                        .WithMany()
+                        .HasForeignKey("SecondaryWalletTransactionId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Mahfazti.Core.Entities.Account", "SourceAccount")
+                        .WithMany()
+                        .HasForeignKey("SourceAccountId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("Mahfazti.Core.Entities.WalletTransaction", "WalletTransaction")
+                        .WithMany()
+                        .HasForeignKey("WalletTransactionId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Category");
+
+                    b.Navigation("SavingsGoal");
+
+                    b.Navigation("SecondaryWalletTransaction");
+
+                    b.Navigation("SourceAccount");
+
+                    b.Navigation("WalletTransaction");
                 });
 
             modelBuilder.Entity("Mahfazti.Core.Entities.UserRecurringBill", b =>

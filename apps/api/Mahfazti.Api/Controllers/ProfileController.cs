@@ -4,6 +4,7 @@ using Mahfazti.Core.Common;
 using Mahfazti.Core.DTOs.Auth;
 using Mahfazti.Core.DTOs.Profile;
 using Mahfazti.Core.Interfaces;
+using Mahfazti.Api.Services;
 using System.Security.Claims;
 
 namespace Mahfazti.Api.Controllers
@@ -14,11 +15,45 @@ namespace Mahfazti.Api.Controllers
     public class ProfileController : ControllerBase
     {
         private readonly IProfileService _profileService;
+        private readonly AccountClosureService _accountClosureService;
 
-        public ProfileController(IProfileService profileService)
+        public ProfileController(IProfileService profileService, AccountClosureService accountClosureService)
         {
             _profileService = profileService;
+            _accountClosureService = accountClosureService;
         }
+
+        [HttpGet("close-requirements")]
+        public async Task<IActionResult> GetCloseRequirements()
+        {
+            var claim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(claim, out var userId)) return Unauthorized();
+
+            var requiresPassword = await _accountClosureService.RequiresPasswordAsync(userId);
+            return requiresPassword.HasValue
+                ? Ok(new { requiresPassword = requiresPassword.Value })
+                : NotFound();
+        }
+
+        [HttpDelete("close")]
+        public async Task<IActionResult> CloseAccount([FromBody] CloseAccountRequest? request, CancellationToken cancellationToken)
+        {
+            var claim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(claim, out var userId)) return Unauthorized();
+
+            try
+            {
+                return await _accountClosureService.CloseAsync(userId, request?.Password, cancellationToken)
+                    ? NoContent()
+                    : NotFound();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return BadRequest(new { message = "كلمة المرور الحالية غير صحيحة أو غير موجودة." });
+            }
+        }
+
+        public sealed record CloseAccountRequest(string? Password);
 
         [HttpGet("get")]
         public async Task<IActionResult> GetProfile()

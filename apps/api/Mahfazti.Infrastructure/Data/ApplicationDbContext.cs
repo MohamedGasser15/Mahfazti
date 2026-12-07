@@ -9,7 +9,9 @@ namespace Mahfazti.Infrastructure.Data
         public DbSet<Account> Accounts { get; set; }
         public DbSet<WalletTransaction> WalletTransactions { get; set; }
         public DbSet<CategoryBudget> CategoryBudgets { get; set; }
+        public DbSet<GroupBudget> GroupBudgets { get; set; }
         public DbSet<UserBudget> UserBudgets { get; set; }
+        public DbSet<BudgetBillingCycleRule> BudgetBillingCycleRules { get; set; }
         public DbSet<Category> Categories { get; set; }
         public DbSet<UserCategoryGroup> UserCategoryGroups { get; set; }
         public DbSet<UserPreference> UserPreferences { get; set; }
@@ -33,6 +35,11 @@ namespace Mahfazti.Infrastructure.Data
         public DbSet<CreditCardInstallmentPlan> CreditCardInstallmentPlans { get; set; }
         public DbSet<CreditCardInstallmentItem> CreditCardInstallmentItems { get; set; }
         public DbSet<CertificatePayout> CertificatePayouts { get; set; }
+        public DbSet<CertificateMaturityTransfer> CertificateMaturityTransfers { get; set; }
+        public DbSet<CertificateGoalLink> CertificateGoalLinks { get; set; }
+        public DbSet<GoldGoalLink> GoldGoalLinks { get; set; }
+        public DbSet<SavingsGoal> SavingsGoals { get; set; }
+        public DbSet<SavingsGoalTransaction> SavingsGoalTransactions { get; set; }
         public DbSet<PortfolioPosition> PortfolioPositions { get; set; }
         public DbSet<PortfolioTransaction> PortfolioTransactions { get; set; }
         public DbSet<DailyExchangeRateHistory> DailyExchangeRateHistories { get; set; }
@@ -40,6 +47,7 @@ namespace Mahfazti.Infrastructure.Data
         public DbSet<MarketHistoryPointCache> MarketHistoryPointCaches { get; set; }
         public DbSet<MarketSearchCache> MarketSearchCaches { get; set; }
         public DbSet<MarketProviderQuotaState> MarketProviderQuotaStates { get; set; }
+        public DbSet<WealthSnapshot> WealthSnapshots { get; set; }
 
         public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options)
         {
@@ -226,6 +234,30 @@ namespace Mahfazti.Infrastructure.Data
                 .Property(ub => ub.MonthlyBudget)
                 .HasColumnType("decimal(18,2)");
 
+            builder.Entity<UserBudget>()
+                .Property(ub => ub.Scope)
+                .HasMaxLength(20)
+                .HasDefaultValue("this_month");
+
+            builder.Entity<GroupBudget>(entity =>
+            {
+                entity.Property(gb => gb.BudgetAmount).HasColumnType("decimal(18,2)");
+                entity.HasOne(gb => gb.UserBudget)
+                    .WithMany()
+                    .HasForeignKey(gb => gb.UserBudgetId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(gb => gb.Group)
+                    .WithMany()
+                    .HasForeignKey(gb => gb.GroupId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                entity.HasIndex(gb => new { gb.UserBudgetId, gb.GroupId }).IsUnique();
+            });
+
+            builder.Entity<BudgetBillingCycleRule>(entity =>
+            {
+                entity.HasIndex(r => new { r.UserId, r.EffectiveFromDate });
+            });
+
             builder.Entity<CreditCardStatement>()
                 .HasOne(s => s.Account)
                 .WithMany()
@@ -272,6 +304,24 @@ namespace Mahfazti.Infrastructure.Data
                 .HasIndex(p => new { p.CertificateAccountId, p.ScheduledDate })
                 .IsUnique()
                 .HasFilter("[IsDeleted] = 0");
+
+            builder.Entity<CertificateMaturityTransfer>()
+                .HasIndex(t => new { t.UserId, t.CertificateAccountId, t.IdempotencyKey })
+                .IsUnique();
+
+            builder.Entity<CertificateGoalLink>()
+                .HasIndex(l => new { l.UserId, l.CertificateAccountId, l.SavingsGoalId })
+                .IsUnique()
+                .HasFilter("[SavingsGoalId] IS NOT NULL");
+
+            builder.Entity<CertificateGoalLink>()
+                .HasIndex(l => new { l.UserId, l.CertificateAccountId, l.GoalAccountId })
+                .IsUnique()
+                .HasFilter("[GoalAccountId] IS NOT NULL");
+
+            builder.Entity<GoldGoalLink>()
+                .HasIndex(l => new { l.UserId, l.GoldAccountId, l.SavingsGoalId })
+                .IsUnique();
 
             // Portfolio Positions & Transactions
             builder.Entity<PortfolioPosition>()
@@ -326,6 +376,45 @@ namespace Mahfazti.Infrastructure.Data
             builder.Entity<MarketProviderQuotaState>()
                 .HasIndex(q => q.Provider)
                 .IsUnique();
+
+            builder.Entity<WealthSnapshot>()
+                .HasIndex(s => new { s.UserId, s.SnapshotDate })
+                .IsUnique();
+
+            builder.Entity<SavingsGoalTransaction>()
+                .HasOne(t => t.SavingsGoal)
+                .WithMany()
+                .HasForeignKey(t => t.SavingsGoalId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<SavingsGoalTransaction>()
+                .HasOne(t => t.SourceAccount)
+                .WithMany()
+                .HasForeignKey(t => t.SourceAccountId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<SavingsGoalTransaction>()
+                .HasOne(t => t.Category)
+                .WithMany()
+                .HasForeignKey(t => t.CategoryId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<SavingsGoalTransaction>()
+                .HasOne(t => t.WalletTransaction)
+                .WithMany()
+                .HasForeignKey(t => t.WalletTransactionId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<SavingsGoalTransaction>()
+                .HasOne(t => t.SecondaryWalletTransaction)
+                .WithMany()
+                .HasForeignKey(t => t.SecondaryWalletTransactionId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<SavingsGoalTransaction>()
+                .HasIndex(t => new { t.UserId, t.SavingsGoalId, t.IdempotencyKey })
+                .IsUnique()
+                .HasFilter("[IdempotencyKey] IS NOT NULL AND [IsDeleted] = 0");
         }
     }
 }

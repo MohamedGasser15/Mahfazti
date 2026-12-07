@@ -15,17 +15,23 @@ namespace Mahfazti.Core.Services
         private readonly IRepository<Account> _accountRepo;
         private readonly IRepository<WalletTransaction> _transactionRepo;
         private readonly ILogger<RecurringBillService> _logger;
+        private readonly IRepository<Currency>? _currencyRepo;
+        private readonly IPreciousMetalsService? _metalsService;
 
         public RecurringBillService(
             IRepository<UserRecurringBill> billRepo,
             IRepository<Account> accountRepo,
             IRepository<WalletTransaction> transactionRepo,
-            ILogger<RecurringBillService> logger)
+            ILogger<RecurringBillService> logger,
+            IRepository<Currency>? currencyRepo = null,
+            IPreciousMetalsService? metalsService = null)
         {
             _billRepo = billRepo;
             _accountRepo = accountRepo;
             _transactionRepo = transactionRepo;
             _logger = logger;
+            _currencyRepo = currencyRepo;
+            _metalsService = metalsService;
         }
 
         public async Task<List<RecurringBillDto>> GetBillsAsync(string userId)
@@ -138,8 +144,41 @@ namespace Mahfazti.Core.Services
                 var account = await _accountRepo.GetAsync(a => a.Id == bill.AccountId.Value && a.UserId == userId, isTracking: true);
                 if (account != null)
                 {
-                    account.Balance -= bill.Amount;
+                    if (string.Equals(account.Type, "credit_card", StringComparison.OrdinalIgnoreCase))
+                    {
+                        account.Balance += bill.Amount;
+                    }
+                    else
+                    {
+                        account.Balance -= bill.Amount;
+                    }
+                    account.UpdatedAt = DateTime.UtcNow;
                     await _accountRepo.UpdateAsync(account);
+                }
+            }
+
+            var billCurrency = string.IsNullOrWhiteSpace(bill.Currency)
+                ? "EGP"
+                : bill.Currency.Trim().ToUpperInvariant();
+            var exchangeRate = 1.0m;
+            if (!string.Equals(billCurrency, "EGP", StringComparison.OrdinalIgnoreCase))
+            {
+                exchangeRate = 0m;
+                if (_currencyRepo != null)
+                {
+                    var curr = await _currencyRepo.GetAsync(c => c.Code == billCurrency, isTracking: false);
+                    if (curr != null && curr.ExchangeRateToEgp > 0m)
+                    {
+                        exchangeRate = curr.ExchangeRateToEgp;
+                    }
+                }
+                if (exchangeRate <= 0m && _metalsService != null)
+                {
+                    var liveRate = await _metalsService.GetExchangeRateAsync(billCurrency, "EGP");
+                    if (liveRate.HasValue && liveRate.Value > 0m)
+                    {
+                        exchangeRate = liveRate.Value;
+                    }
                 }
             }
 
@@ -152,7 +191,8 @@ namespace Mahfazti.Core.Services
                 Title = bill.Title,
                 Description = $"سداد اشتراك: {bill.Title}",
                 Amount = bill.Amount,
-                Currency = bill.Currency,
+                Currency = billCurrency,
+                ExchangeRate = exchangeRate,
                 Type = "Withdrawal",
                 TransactionDate = DateTime.UtcNow,
                 IsRecurring = true,

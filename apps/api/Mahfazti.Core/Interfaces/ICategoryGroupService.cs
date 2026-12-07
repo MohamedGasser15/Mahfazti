@@ -12,5 +12,6 @@ namespace Mahfazti.Core.Interfaces
         Task<bool> DeleteGroupAsync(string id, string userId);
         Task<bool> AssignCategoryToGroupAsync(string userId, AssignCategoryGroupDto dto);
         Task<Dictionary<int, string>> GetCategoryGroupMappingsAsync(string userId);
+        Task EnsureDefaultGroupsForUserAsync(string userId);
     }
 }
