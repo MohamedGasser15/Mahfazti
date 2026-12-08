@@ -30,6 +30,19 @@ enum WealthPeriod {
   const WealthPeriod(this.days);
   final int? days;
 
+  String get apiRange {
+    switch (this) {
+      case WealthPeriod.oneMonth:
+        return '1M';
+      case WealthPeriod.threeMonths:
+        return '3M';
+      case WealthPeriod.oneYear:
+        return '1Y';
+      case WealthPeriod.all:
+        return 'ALL';
+    }
+  }
+
   String label({required bool isAr}) {
     switch (this) {
       case WealthPeriod.oneMonth:
@@ -44,12 +57,73 @@ enum WealthPeriod {
   }
 }
 
+/// Categorized wealth groups matching SAY's Wealth breakdown structure.
+enum WealthLoadStatus {
+  initialLoading,
+  ready,
+  backgroundRefreshing,
+  staleCache,
+  errorWithCache,
+  errorWithoutCache,
+}
+
+enum WealthGroupKind {
+  spendable,
+  stocksAndCrypto,
+  investments,
+  vehicles,
+  goldAndSilver,
+  bankCertificates,
+  otherAssets,
+  debt;
+
+  String title({required bool isAr}) {
+    switch (this) {
+      case WealthGroupKind.spendable:
+        return isAr ? 'المتاح للصرف' : 'SPENDABLE';
+      case WealthGroupKind.stocksAndCrypto:
+        return isAr ? 'أسهم وعملات رقمية' : 'STOCKS & CRYPTO';
+      case WealthGroupKind.investments:
+        return isAr ? 'استثمارات' : 'INVESTMENTS';
+      case WealthGroupKind.vehicles:
+        return isAr ? 'سيارات' : 'VEHICLES';
+      case WealthGroupKind.goldAndSilver:
+        return isAr ? 'ذهب وفضة' : 'GOLD & SILVER';
+      case WealthGroupKind.bankCertificates:
+        return isAr ? 'شهادات بنكية' : 'BANK CERTIFICATES';
+      case WealthGroupKind.otherAssets:
+        return isAr ? 'أصول أخرى' : 'OTHER ASSETS';
+      case WealthGroupKind.debt:
+        return isAr ? 'الديون' : 'DEBT';
+    }
+  }
+
+  bool get isDebt => this == WealthGroupKind.debt;
+}
+
+class WealthGroup {
+  final WealthGroupKind kind;
+  final List<WealthItem> items;
+  final double total;
+  final IconData icon;
+
+  const WealthGroup({
+    required this.kind,
+    required this.items,
+    required this.total,
+    required this.icon,
+  });
+
+  String title({required bool isAr}) => kind.title(isAr: isAr);
+}
+
 /// An individual asset or debt item displayed in the breakdown.
 class WealthItem {
   final String id;
   final String name;
   final String? nameEn;
   final String type;
+  final WealthGroupKind groupKind;
   final double balance;
   final double? originalBalance;
   final String? originalCurrency;
@@ -63,6 +137,7 @@ class WealthItem {
     required this.name,
     this.nameEn,
     required this.type,
+    this.groupKind = WealthGroupKind.investments,
     required this.balance,
     this.originalBalance,
     this.originalCurrency,

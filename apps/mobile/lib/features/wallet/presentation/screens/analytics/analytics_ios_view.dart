@@ -1,14 +1,21 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/add_account_screen.dart';
+import 'package:my_wallet/features/wallet/presentation/screens/home_tab.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics/analytics_controller.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics/analytics_models.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics/wealth_spline_chart.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/asset_account_details_modal.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/certificate_details_modal.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/credit_card_details_modal.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/investment_portfolio_details_modal.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/metal_account_details_modal.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/savings_goal_details_modal.dart';
 import 'package:my_wallet/l10n/app_localizations.dart';
 
 /// iOS-styled Wealth & Analytics view matching the executive personal wealth design
@@ -35,8 +42,11 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
   late final bool _ownsController = widget.controller == null;
   final ScrollController _scrollController = ScrollController();
 
+  static const Color _red = Color(0xFFF87171);
+
   int? _scrubbedIndex;
   double? _scrubbedValue;
+  final Set<WealthGroupKind> _expandedGroups = <WealthGroupKind>{};
 
   @override
   void initState() {
@@ -80,14 +90,6 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
 
   bool get _canPop => Navigator.of(context).canPop();
 
-  String _formatDateRangeStart(bool isAr) {
-    final now = DateTime.now();
-    final days = _controller.wealthPeriod.days ?? 30;
-    final start = now.subtract(Duration(days: days));
-    final format = DateFormat('d MMM yyyy', isAr ? 'ar' : 'en');
-    return format.format(start);
-  }
-
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -120,7 +122,9 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
               _buildChartSection(isAr: isAr),
               const SizedBox(height: 18),
               _buildPeriodPills(isAr: isAr),
-              const SizedBox(height: 22),
+              const SizedBox(height: 16),
+              _buildWealthGroupsSection(isAr: isAr),
+              const SizedBox(height: 18),
               _buildWealthIntelligence(isAr: isAr),
               const SizedBox(height: 18),
               _buildDynamicContentCard(isAr: isAr),
@@ -171,23 +175,68 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
             ),
           ],
         ),
-        // Plus Action Button with Liquid Glass
-        GlassIconButton(
-          size: 38,
-          iconSize: 20,
-          useOwnLayer: true,
-          shape: GlassIconButtonShape.circle,
-          icon: Icon(CupertinoIcons.add, size: 20, color: _textPrimary),
-          onPressed: () async {
-            HapticFeedback.selectionClick();
-            await Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) =>
-                    const AddAccountScreen(thingsYouOwnFirst: true),
+        // Plus Action Button matching Mahfazti iOS header GlassButton
+        Builder(
+          builder: (ctx) {
+            Future<void> openAddAccount() async {
+              HapticFeedback.selectionClick();
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) =>
+                      const AddAccountScreen(thingsYouOwnFirst: true),
+                ),
+              );
+              _controller.refresh();
+            }
+
+            if (PlatformInfo.isIOS26OrHigher()) {
+              return SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: GlassButton(
+                    key: const ValueKey('wealth_ios_add_btn'),
+                    width: 38,
+                    height: 38,
+                    shape: const LiquidOval(),
+                    useOwnLayer: true,
+                    quality: GlassQuality.premium,
+                    settings: _isDark
+                        ? LiquidGlassSettings.ios27Dark
+                        : LiquidGlassSettings.ios27Light,
+                    onTap: openAddAccount,
+                    icon: Icon(
+                      CupertinoIcons.add,
+                      size: 19,
+                      color: _textPrimary,
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            return CupertinoButton(
+              key: const ValueKey('wealth_ios_add_btn'),
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(44, 44),
+              onPressed: openAddAccount,
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: _isDark
+                      ? CupertinoColors.systemGrey6.darkColor
+                      : CupertinoColors.systemGrey6,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  CupertinoIcons.add,
+                  size: 19,
+                  color: _textPrimary,
+                ),
               ),
             );
-            _controller.refresh();
           },
         ),
       ],
@@ -372,6 +421,10 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
       isPositive = _controller.deltaIsPositive;
     }
 
+    final isDeltaReliable = isScrubbing
+        ? _controller.isPointReliableForDelta(_scrubbedIndex!)
+        : (_controller.trendPoints.length < 2 ||
+              _controller.hasReliableWealthDelta);
     final isZeroDelta = deltaVal == 0.0;
     final deltaColor = _textPrimary;
     final deltaSign = isPositive && !isZeroDelta ? '+' : '';
@@ -379,7 +432,16 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
         '$deltaSign${_controller.formatWealthAmount(deltaVal, isAr: isAr, decimals: false)} (${deltaPct.abs().toStringAsFixed(1)}%)';
     final periodOrDateLabel = isScrubbing
         ? _controller.formatPointDate(_scrubbedIndex!, isAr: isAr)
-        : (context.l10n.thisMonth2);
+        : (_controller.hasReliableWealthDelta &&
+                  _controller.wealthHistoryPoints.isNotEmpty &&
+                  _controller.wealthHistoryPoints.first.isPartial &&
+                  _controller.deltaStartDate != null
+              ? (isAr
+                    ? 'منذ ${_controller.formatShortDate(_controller.deltaStartDate!, isAr: true)}'
+                    : 'Since ${_controller.formatShortDate(_controller.deltaStartDate!, isAr: false)}')
+              : (_controller.wealthPeriod == WealthPeriod.oneMonth
+                    ? context.l10n.thisMonth2
+                    : _controller.wealthPeriod.label(isAr: isAr)));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -445,7 +507,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                   ],
                 ),
               )
-            else
+            else if (isDeltaReliable)
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 9,
@@ -505,35 +567,111 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
           ),
           child: Text(subtitleText),
         ),
-        if (_controller.isWealthFromCache) ...[
+        if (_controller.wealthLoadStatus == WealthLoadStatus.initialLoading &&
+            !_controller.hasWealthData) ...[
+          const SizedBox(height: 8),
+          Row(
+            key: const ValueKey('wealth_initial_loading_indicator'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CupertinoActivityIndicator(radius: 7, color: _textSecondary),
+              const SizedBox(width: 6),
+              Text(
+                isAr ? 'جارٍ تحميل الثروة...' : 'Loading wealth...',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: _textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ] else if (_controller.wealthLoadStatus ==
+            WealthLoadStatus.errorWithCache) ...[
           const SizedBox(height: 8),
           Container(
+            key: const ValueKey('wealth_error_with_cache_banner'),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: _isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.black.withValues(alpha: 0.05),
+              color: _red.withValues(alpha: _isDark ? 0.14 : 0.10),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: _border, width: 0.8),
+              border: Border.all(
+                color: _red.withValues(alpha: 0.35),
+                width: 0.8,
+              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  CupertinoIcons.wifi_slash,
-                  size: 13,
-                  color: _textSecondary,
-                ),
+                Icon(CupertinoIcons.wifi_slash, size: 13, color: _red),
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
                     isAr
-                        ? 'عرض من الكاش المحلي — قد لا يعكس أحدث تحديثات الخادم'
-                        : 'Showing cached data — offline fallback',
+                        ? 'تعذّر التحديث — عرض آخر بيانات محفوظة'
+                        : 'Refresh failed — showing saved data',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: _textSecondary,
+                      color: _textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: () => _controller.refreshWealth(),
+                  child: Text(
+                    isAr ? 'إعادة المحاولة' : 'Retry',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _accent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ] else if (_controller.wealthLoadStatus ==
+            WealthLoadStatus.errorWithoutCache) ...[
+          const SizedBox(height: 8),
+          Container(
+            key: const ValueKey('wealth_error_without_cache_banner'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: _red.withValues(alpha: _isDark ? 0.14 : 0.10),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: _red.withValues(alpha: 0.35),
+                width: 0.8,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(CupertinoIcons.exclamationmark_circle, size: 13, color: _red),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    isAr
+                        ? 'تعذّر تحميل بيانات الثروة'
+                        : 'Could not load wealth data',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: () => _controller.refreshWealth(),
+                  child: Text(
+                    isAr ? 'إعادة المحاولة' : 'Retry',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _accent,
                     ),
                   ),
                 ),
@@ -597,8 +735,12 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
           lineColor: _accent,
           glowColor: _accent,
           height: 200.0,
-          minY: 0.0,
-          maxY: _controller.currentWealthBase,
+          minY: points.isNotEmpty ? _controller.chartMinY : null,
+          maxY: points.isNotEmpty ? _controller.chartMaxY : null,
+          maxDisplayPoints: _controller.wealthPeriod == WealthPeriod.oneYear ? 53 : null,
+          isLoading: _controller.isWealthHistoryLoading,
+          errorMessage: _controller.wealthHistoryError,
+          onRetry: _controller.refreshWealth,
           onScrubContinuous: points.length > 1
               ? (fraction, value) {
                   if (_scrubbedValue != value) {
@@ -618,36 +760,41 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
             }
           },
         ),
-        const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            AnimatedOpacity(
-              duration: const Duration(milliseconds: 160),
-              opacity: isScrubbing ? 0.35 : 1.0,
-              child: Text(
-                _formatDateRangeStart(isAr),
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: _textSecondary,
+        if (points.length >= 2) ...[
+          const SizedBox(height: 6),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                AnimatedOpacity(
+                  duration: const Duration(milliseconds: 160),
+                  opacity: isScrubbing ? 0.35 : 1.0,
+                  child: Text(
+                    _controller.firstPointDateLabel(isAr: isAr),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _textSecondary,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            AnimatedOpacity(
-              duration: const Duration(milliseconds: 160),
-              opacity: isScrubbing ? 0.35 : 1.0,
-              child: Text(
-                context.l10n.today,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: _textSecondary,
+                AnimatedOpacity(
+                  duration: const Duration(milliseconds: 160),
+                  opacity: isScrubbing ? 0.35 : 1.0,
+                  child: Text(
+                    _controller.lastPointDateLabel(isAr: isAr),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _textSecondary,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ],
     );
   }
@@ -1222,16 +1369,17 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
 
   //#region Dynamic Content Card (Onboarding or Breakdown)
   Widget _buildDynamicContentCard({required bool isAr}) {
-    final isNetWorth = _controller.wealthTab == WealthTab.netWorth;
-    final isAssets = _controller.wealthTab == WealthTab.assets;
     final isDebt = _controller.wealthTab == WealthTab.debt;
 
     if (isDebt) {
-      return _buildDebtSection(isAr: isAr);
+      if (_controller.debtList.isEmpty) {
+        return _buildDebtSection(isAr: isAr);
+      }
+      return const SizedBox.shrink();
     }
 
-    if (isAssets || (isNetWorth && _controller.assetsList.length > 1)) {
-      return _buildAssetsBreakdown(isAr: isAr);
+    if (_controller.assetsList.isNotEmpty || _controller.debtList.isNotEmpty) {
+      return const SizedBox.shrink();
     }
 
     // Default screenshot card: Nothing you own is here yet
@@ -1338,139 +1486,384 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
     );
   }
 
-  Widget _buildAssetsBreakdown({required bool isAr}) {
-    final assets = _controller.assetsList;
+  Widget _buildWealthGroupsSection({required bool isAr}) {
+    final groups = _controller.wealthGroupsForTab(_controller.wealthTab);
+    if (groups.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (int i = 0; i < groups.length; i++) ...[
+          if (i > 0) const SizedBox(height: 12),
+          _buildWealthGroupCard(group: groups[i], isAr: isAr),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildWealthGroupCard({
+    required WealthGroup group,
+    required bool isAr,
+  }) {
+    final isExpanded = _expandedGroups.contains(group.kind);
+    final isDebtGroup = group.kind.isDebt;
+    final cardKey = group.kind == WealthGroupKind.spendable
+        ? const ValueKey('wealth_ios_spendable_section')
+        : ValueKey('wealth_group_${group.kind.name}');
+    final toggleKey = group.kind == WealthGroupKind.spendable
+        ? const ValueKey('wealth_ios_spendable_toggle')
+        : ValueKey('wealth_group_toggle_${group.kind.name}');
 
     return Container(
+      key: cardKey,
       decoration: BoxDecoration(
         color: _cardBg,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: _border, width: 1.0),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: _isDark ? 0.45 : 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+            color: Colors.black.withValues(alpha: _isDark ? 0.40 : 0.04),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    context.l10n.includedAssets,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: _textPrimary,
-                    ),
+      child: Column(
+        children: [
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: toggleKey,
+              borderRadius: BorderRadius.circular(20),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() {
+                  if (isExpanded) {
+                    _expandedGroups.remove(group.kind);
+                  } else {
+                    _expandedGroups.add(group.kind);
+                  }
+                });
+              },
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 50),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
                   ),
-                ),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: () async {
-                    HapticFeedback.selectionClick();
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) =>
-                            const AddAccountScreen(thingsYouOwnFirst: true),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: isDebtGroup
+                              ? _red.withValues(alpha: 0.14)
+                              : (_isDark
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : Colors.black.withValues(alpha: 0.05)),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Icon(
+                          group.icon,
+                          size: 16,
+                          color: isDebtGroup ? _red : _textPrimary,
+                        ),
                       ),
-                    );
-                    _controller.refresh();
-                  },
-                  child: Text(
-                    context.l10n.add2,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: _accent,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            ...assets.map((item) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 7),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: _isDark
-                            ? Colors.white.withValues(alpha: 0.08)
-                            : Colors.black.withValues(alpha: 0.05),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(item.icon, size: 18, color: _textPrimary),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: _textPrimary,
-                            ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          group.title(isAr: isAr),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: isAr ? 0 : 0.5,
+                            color: _textSecondary,
                           ),
-                          if (item.subtitle != null) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              item.subtitle!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: _textSecondary,
-                              ),
-                            ),
-                          ],
-                        ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      _controller.formatWealthAmount(
-                        item.balance,
-                        isAr: isAr,
-                        decimals: false,
+                      const SizedBox(width: 8),
+                      Text(
+                        _controller.formatWealthAmount(
+                          group.total,
+                          isAr: isAr,
+                          decimals: false,
+                        ),
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: isDebtGroup ? _red : _textPrimary,
+                        ),
                       ),
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: _textPrimary,
+                      const SizedBox(width: 6),
+                      AnimatedRotation(
+                        turns: isExpanded ? 0.5 : 0.0,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        child: Icon(
+                          CupertinoIcons.chevron_down,
+                          size: 15,
+                          color: _textSecondary,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              );
-            }),
-          ],
-        ),
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: isExpanded
+                ? Column(
+                    children: [
+                      Divider(height: 1, thickness: 0.8, color: _border),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+                        child: group.items.isEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                                child: Text(
+                                  isAr
+                                      ? 'لا توجد حسابات قابلة للصرف'
+                                      : 'No spendable accounts yet',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: _textSecondary,
+                                  ),
+                                ),
+                              )
+                            : Column(
+                                children: group.items.map((item) {
+                                  final subtitle = item.displaySubtitle(
+                                    isAr: isAr,
+                                  );
+                                  final canOpen =
+                                      item.id != 'goal_allocated_cash' &&
+                                      _controller.rawAccountById(item.id) !=
+                                          null;
+                                  final showOriginal =
+                                      item.originalBalance != null &&
+                                      item.originalCurrency != null &&
+                                      item.originalCurrency !=
+                                          _controller.wealthBaseCurrency;
+
+                                  return Material(
+                                    type: MaterialType.transparency,
+                                    child: InkWell(
+                                      key: ValueKey('wealth_item_${item.id}'),
+                                      borderRadius: BorderRadius.circular(12),
+                                      onTap: canOpen
+                                          ? () {
+                                              HapticFeedback.selectionClick();
+                                              _openAccountDetails(item);
+                                            }
+                                          : null,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 7,
+                                          horizontal: 2,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Container(
+                                              width: 34,
+                                              height: 34,
+                                              decoration: BoxDecoration(
+                                                color: _isDark
+                                                    ? Colors.white.withValues(
+                                                        alpha: 0.08,
+                                                      )
+                                                    : Colors.black.withValues(
+                                                        alpha: 0.05,
+                                                      ),
+                                                borderRadius:
+                                                    BorderRadius.circular(10),
+                                              ),
+                                              child: Icon(
+                                                item.icon,
+                                                size: 17,
+                                                color: isDebtGroup
+                                                    ? _red
+                                                    : _textPrimary,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    item.displayName(
+                                                      isAr: isAr,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 13.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: _textPrimary,
+                                                    ),
+                                                  ),
+                                                  if (subtitle != null &&
+                                                      subtitle.isNotEmpty) ...[
+                                                    const SizedBox(height: 1),
+                                                    Text(
+                                                      subtitle,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w500,
+                                                        color: _textSecondary,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ],
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.end,
+                                              children: [
+                                                Text(
+                                                  _controller
+                                                      .formatWealthAmount(
+                                                        item.balance,
+                                                        isAr: isAr,
+                                                        decimals: false,
+                                                      ),
+                                                  style: TextStyle(
+                                                    fontSize: 13.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: isDebtGroup
+                                                        ? _red
+                                                        : _textPrimary,
+                                                  ),
+                                                ),
+                                                if (showOriginal)
+                                                  Text(
+                                                    '${item.originalBalance!.toStringAsFixed(item.originalBalance! % 1 == 0 ? 0 : 2)} ${item.originalCurrency}',
+                                                    style: TextStyle(
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                      color: _textSecondary,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                            if (canOpen) ...[
+                                              const SizedBox(width: 6),
+                                              Icon(
+                                                isAr
+                                                    ? CupertinoIcons
+                                                          .chevron_back
+                                                    : CupertinoIcons
+                                                          .chevron_forward,
+                                                size: 13,
+                                                color: _textSecondary,
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                      ),
+                    ],
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ],
       ),
     );
+  }
+
+  void _openAccountDetails(WealthItem item) {
+    final AccountItem? acc = _controller.rawAccountById(item.id);
+    if (acc == null) return;
+    final rawAccounts = _controller.rawAccounts;
+
+    switch (acc.type.toLowerCase()) {
+      case 'main':
+      case 'bank':
+      case 'cash':
+      case 'ewallet':
+        HomeTab.openFinancialAccountDetails(acc);
+        return;
+      case 'savings':
+        SavingsGoalDetailsModal.show(
+          context,
+          goalAccount: acc,
+          availableAccounts: rawAccounts,
+          onUpdated: () => _controller.refresh(),
+        );
+        return;
+      case 'certificate':
+        CertificateDetailsModal.show(
+          context,
+          certificateAccount: acc,
+          availableAccounts: rawAccounts,
+          onUpdated: () => _controller.refresh(),
+        );
+        return;
+      case 'credit_card':
+        CreditCardDetailsModal.show(
+          context,
+          cardAccount: acc,
+          availableSpendableAccounts: rawAccounts,
+          onUpdated: () => _controller.refresh(),
+        );
+        return;
+      case 'portfolio':
+        InvestmentPortfolioDetailsModal.show(
+          context,
+          portfolioAccountId: int.tryParse(acc.id) ?? 0,
+          allAccounts: rawAccounts,
+          onChanged: () => _controller.refresh(),
+        );
+        return;
+      case 'gold':
+      case 'silver':
+        MetalAccountDetailsModal.show(
+          context,
+          account: acc,
+          availableFinancialAccounts: rawAccounts,
+          onAccountUpdated: () => _controller.refresh(),
+          onAccountDeleted: () => _controller.refresh(),
+        );
+        return;
+      default:
+        AssetAccountDetailsModal.show(
+          context,
+          account: acc,
+          availableFinancialAccounts: rawAccounts
+              .where((a) => a.isLiquidPaymentAccount)
+              .toList(),
+          onAccountUpdated: () => _controller.refresh(),
+          onAccountDeleted: () => _controller.refresh(),
+        );
+        return;
+    }
   }
 
   Widget _buildDebtSection({required bool isAr}) {

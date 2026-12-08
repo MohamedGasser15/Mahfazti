@@ -14,6 +14,12 @@ class WealthSplineChart extends StatefulWidget {
   final double height;
   final double? minY;
   final double? maxY;
+  /// Limits dense ranges to representative recorded points for display only.
+  /// The original series is still used for the Y bounds and scrub indices.
+  final int? maxDisplayPoints;
+  final bool isLoading;
+  final String? errorMessage;
+  final VoidCallback? onRetry;
   final ValueChanged<int>? onPointSelected;
   final void Function(double fraction, double value)? onScrubContinuous;
   final void Function(int index, double value)? onScrubUpdate;
@@ -29,6 +35,10 @@ class WealthSplineChart extends StatefulWidget {
     this.height = 200.0,
     this.minY,
     this.maxY,
+    this.maxDisplayPoints,
+    this.isLoading = false,
+    this.errorMessage,
+    this.onRetry,
     this.onPointSelected,
     this.onScrubContinuous,
     this.onScrubUpdate,
@@ -46,11 +56,85 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
   @override
   Widget build(BuildContext context) {
     final rawPoints = widget.points;
-    final bool hasValidHistory = rawPoints.length >= 2 &&
-        !rawPoints.every((p) => p == 0.0);
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final mutedColor = (widget.isDark ? Colors.white : Colors.black)
+        .withValues(alpha: 0.45);
 
-    if (!hasValidHistory) {
-      final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    if (widget.isLoading && rawPoints.length < 2) {
+      return SizedBox(
+        height: widget.height,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: widget.lineColor.withValues(alpha: 0.75),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                isAr ? 'جارٍ تحميل سجل الثروة...' : 'Loading wealth history...',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: mutedColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (widget.errorMessage != null && rawPoints.length < 2) {
+      return SizedBox(
+        height: widget.height,
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.cloud_off_rounded,
+                size: 32,
+                color: (widget.isDark ? Colors.white : Colors.black)
+                    .withValues(alpha: 0.28),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                isAr
+                    ? 'تعذّر جلب السجل التاريخي للثروة'
+                    : 'Failed to load wealth history',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: mutedColor,
+                ),
+              ),
+              if (widget.onRetry != null) ...[
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: widget.onRetry,
+                  child: Text(
+                    isAr ? 'إعادة المحاولة' : 'Retry',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: widget.lineColor,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (rawPoints.length < 2) {
       return SizedBox(
         height: widget.height,
         child: Center(
@@ -81,37 +165,49 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
       );
     }
 
-    final effectivePoints = rawPoints;
+    final displayIndices = <int>[];
+    final limit = widget.maxDisplayPoints;
+    if (limit != null && limit >= 2 && rawPoints.length > limit) {
+      for (var i = 0; i < limit; i++) {
+        displayIndices.add((i * (rawPoints.length - 1) / (limit - 1)).round());
+      }
+    } else {
+      for (var i = 0; i < rawPoints.length; i++) {
+        displayIndices.add(i);
+      }
+    }
+    final isCondensed = displayIndices.length < rawPoints.length;
 
     final spots = <FlSpot>[];
-    for (var i = 0; i < effectivePoints.length; i++) {
-      spots.add(FlSpot(i.toDouble(), effectivePoints[i]));
+    for (final index in displayIndices) {
+      spots.add(FlSpot(index.toDouble(), rawPoints[index]));
     }
 
-    final double effectiveMinY = widget.minY ?? 0.0;
-    double effectiveMaxY =
-        widget.maxY ??
-        (effectivePoints.isEmpty ? 100.0 : effectivePoints.reduce(math.max));
+    final dataMin = rawPoints.reduce(math.min);
+    final dataMax = rawPoints.reduce(math.max);
+    double effectiveMinY = widget.minY ?? dataMin;
+    double effectiveMaxY = widget.maxY ?? dataMax;
     if (effectiveMaxY <= effectiveMinY) {
-      effectiveMaxY = effectiveMinY + 100.0;
+      final pad = math.max(effectiveMinY.abs() * 0.15, 50.0);
+      effectiveMinY = effectiveMinY - pad;
+      effectiveMaxY = effectiveMaxY + pad;
     }
 
-    // Give 8% breathing headroom above so peaks never touch the top boundary
     final range = effectiveMaxY - effectiveMinY;
-    final chartMinY = effectiveMinY;
-    final chartMaxY = effectiveMaxY + range * 0.08;
+    final chartMinY = widget.minY != null ? effectiveMinY : (effectiveMinY - range * 0.08);
+    final chartMaxY = widget.maxY != null ? effectiveMaxY : (effectiveMaxY + range * 0.08);
 
     final barData = LineChartBarData(
       spots: spots,
-      isCurved: true,
+      isCurved: !isCondensed,
       curveSmoothness: 0.35,
       preventCurveOverShooting: true,
-      barWidth: 3.2,
+      barWidth: isCondensed ? 2.6 : 3.2,
       isStrokeCapRound: true,
       color: widget.lineColor,
       shadow: const Shadow(color: Colors.transparent),
       belowBarData: BarAreaData(
-        show: true,
+        show: !isCondensed,
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -152,7 +248,7 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
             touchResponse.lineBarSpots != null &&
             touchResponse.lineBarSpots!.isNotEmpty) {
           final spot = touchResponse.lineBarSpots!.first;
-          final index = spot.spotIndex;
+          final index = displayIndices[spot.spotIndex];
           final value = spot.y;
 
           if (_lastHapticIndex != index) {
@@ -162,7 +258,7 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
 
           widget.onPointSelected?.call(index);
           widget.onScrubUpdate?.call(index, value);
-          final total = effectivePoints.length;
+          final total = rawPoints.length;
           if (total > 1) {
             final fraction = (spot.x / (total - 1)).clamp(0.0, 1.0);
             widget.onScrubContinuous?.call(fraction, value);
@@ -202,12 +298,14 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
       ),
     );
 
-    final totalSpots = effectivePoints.length;
+    final totalSpots = rawPoints.length;
     final maxX = (totalSpots - 1).toDouble();
 
-    return SizedBox(
-      height: widget.height,
-      child: LineChart(
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: SizedBox(
+        height: widget.height,
+        child: LineChart(
         LineChartData(
           minY: chartMinY,
           maxY: chartMaxY,
@@ -215,6 +313,19 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
           maxX: maxX,
           clipData: const FlClipData.none(),
           lineTouchData: touchData,
+          extraLinesData: (chartMinY < 0.0 && chartMaxY > 0.0)
+              ? ExtraLinesData(
+                  horizontalLines: [
+                    HorizontalLine(
+                      y: 0.0,
+                      color: (widget.isDark ? Colors.white : Colors.black)
+                          .withValues(alpha: 0.16),
+                      strokeWidth: 1,
+                      dashArray: [4, 4],
+                    ),
+                  ],
+                )
+              : null,
           gridData: const FlGridData(show: false),
           titlesData: const FlTitlesData(show: false),
           borderData: FlBorderData(show: false),
@@ -222,6 +333,7 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
         ),
         duration: const Duration(milliseconds: 280),
         curve: Curves.easeInOutCubic,
+      ),
       ),
     );
   }

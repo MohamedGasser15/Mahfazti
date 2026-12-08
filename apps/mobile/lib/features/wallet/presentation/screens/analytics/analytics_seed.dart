@@ -10,7 +10,7 @@ WalletSummary buildSampleSummary({
   required DateTime to,
 }) {
   final transactions = getRichSampleTransactions().where((transaction) {
-    final date = transaction.transactionDate;
+    final date = transaction.transactionDate ;
     return !date.isBefore(from) && !date.isAfter(to);
   }).toList();
 

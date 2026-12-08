@@ -9,8 +9,10 @@ import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
+import 'package:my_wallet/features/wallet/data/models/savings_goal_models.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
+import 'package:my_wallet/features/wallet/data/repositories/savings_goal_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics/analytics_models.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics/analytics_seed.dart';
@@ -27,13 +29,17 @@ class AnalyticsController extends ChangeNotifier {
     accountsWithSourceFetcher,
     Future<double?> Function(String from, String to)? exchangeRateFetcher,
     Future<TotalWealthSummaryModel?> Function()? wealthSummaryFetcher,
+    Future<WealthHistoryModel?> Function(String range)? wealthHistoryFetcher,
+    Future<List<SavingsGoalModel>> Function()? savingsGoalsFetcher,
     this.seedSampleData = false,
   }) : _repository = repository ?? WalletRepository(),
        _accountRepository = accountRepository ?? AccountRepository(),
        _accountsFetcher = accountsFetcher,
        _accountsWithSourceFetcher = accountsWithSourceFetcher,
        _exchangeRateFetcher = exchangeRateFetcher,
-       _wealthSummaryFetcher = wealthSummaryFetcher {
+       _wealthSummaryFetcher = wealthSummaryFetcher,
+       _wealthHistoryFetcher = wealthHistoryFetcher,
+       _savingsGoalsFetcher = savingsGoalsFetcher {
     SharedPrefs.currencyNotifier.addListener(_onCurrencyPreferenceChanged);
     _currencyCode = SharedPrefs.currencyNotifier.value;
   }
@@ -45,6 +51,8 @@ class AnalyticsController extends ChangeNotifier {
   _accountsWithSourceFetcher;
   final Future<double?> Function(String from, String to)? _exchangeRateFetcher;
   final Future<TotalWealthSummaryModel?> Function()? _wealthSummaryFetcher;
+  final Future<WealthHistoryModel?> Function(String range)? _wealthHistoryFetcher;
+  final Future<List<SavingsGoalModel>> Function()? _savingsGoalsFetcher;
 
   /// When enabled, the bundled sample transactions fill in periods where the
   /// API has no data (or is unreachable) so the demo dashboard stays useful.
@@ -66,6 +74,13 @@ class AnalyticsController extends ChangeNotifier {
 
   int _requestId = 0;
   bool _disposed = false;
+  bool _initialized = false;
+  String _activeUserScope = 'guest';
+  Future<void>? _inFlightWealthLoad;
+  Future<void>? _inFlightSummaryLoad;
+  final Map<String, Future<void>> _inFlightHistoryLoads = {};
+  final Map<String, int> _historyRequestIds = {};
+  int _wealthRequestId = 0;
   StreamSubscription<void>? _syncSub;
 
   void _onCurrencyPreferenceChanged() {
@@ -76,6 +91,10 @@ class AnalyticsController extends ChangeNotifier {
   //#region Wealth State
   WealthTab _wealthTab = WealthTab.netWorth;
   WealthPeriod _wealthPeriod = WealthPeriod.oneMonth;
+  WealthLoadStatus _wealthLoadStatus = WealthLoadStatus.initialLoading;
+  String? _wealthError;
+  DateTime? _wealthLastUpdatedAt;
+  bool _wealthSnapshotDirty = false;
 
   double _totalAssets = 0.0;
   double _totalDebt = 0.0;
@@ -84,16 +103,45 @@ class AnalyticsController extends ChangeNotifier {
   double _deltaAmount = 0.0;
   double _deltaPercent = 0.0;
   bool _deltaIsPositive = true;
+  bool _hasReliableWealthDelta = false;
+  DateTime? _deltaStartDate;
   String _wealthBaseCurrency = 'EGP';
   String _wealthConversionStatus = 'complete';
   List<String> _unconvertedCurrencies = const [];
   bool _isWealthFromCache = false;
+  final Map<String, WealthHistoryModel> _wealthHistoryByRange = {};
+  final Map<String, DateTime> _wealthHistoryUpdatedAtByRange = {};
+  final Map<String, bool> _wealthHistoryDirtyByRange = {};
+  final Set<String> _loadingHistoryRanges = {};
+  final Map<String, String?> _wealthHistoryErrorsByRange = {};
 
   List<WealthItem> _assetsList = const [];
   List<WealthItem> _debtList = const [];
+  List<SavingsGoalModel> _savingsGoals = const [];
+  List<AccountItem> _rawAccounts = const [];
+  Map<String, AccountItem> _accountsById = const {};
+
+  List<SavingsGoalModel> get savingsGoals => _savingsGoals;
+  List<AccountItem> get rawAccounts => _rawAccounts;
+  AccountItem? rawAccountById(String id) => _accountsById[id];
 
   WealthTab get wealthTab => _wealthTab;
   WealthPeriod get wealthPeriod => _wealthPeriod;
+  WealthLoadStatus get wealthLoadStatus => _wealthLoadStatus;
+  String? get wealthError => _wealthError;
+  DateTime? get wealthLastUpdatedAt => _wealthLastUpdatedAt;
+  bool get hasWealthData =>
+      _assetsList.isNotEmpty ||
+      _debtList.isNotEmpty ||
+      _wealthLastUpdatedAt != null ||
+      _isWealthFromCache;
+  bool get isWealthBackgroundRefreshing =>
+      _wealthLoadStatus == WealthLoadStatus.backgroundRefreshing ||
+      (isWealthHistoryLoading && hasWealthHistory);
+  bool get isWealthStale =>
+      _wealthLoadStatus == WealthLoadStatus.staleCache ||
+      _wealthSnapshotDirty ||
+      (_wealthHistoryDirtyByRange[_wealthPeriod.apiRange] ?? false);
 
   double get netWorth => _totalAssets - _totalDebt;
   double get totalAssets => _totalAssets;
@@ -102,37 +150,144 @@ class AnalyticsController extends ChangeNotifier {
   double get deltaAmount => _deltaAmount;
   double get deltaPercent => _deltaPercent;
   bool get deltaIsPositive => _deltaIsPositive;
+  bool get hasReliableWealthDelta => _hasReliableWealthDelta;
+  DateTime? get deltaStartDate => _deltaStartDate;
   String get wealthBaseCurrency => _wealthBaseCurrency;
   String get wealthConversionStatus => _wealthConversionStatus;
   List<String> get unconvertedCurrencies => _unconvertedCurrencies;
   bool get hasUnconvertedCurrencies =>
       _wealthConversionStatus == 'partial' || _unconvertedCurrencies.isNotEmpty;
   bool get isWealthFromCache => _isWealthFromCache;
+  bool get isWealthHistoryLoading =>
+      _loadingHistoryRanges.contains(_wealthPeriod.apiRange);
+  String? get wealthHistoryError =>
+      _wealthHistoryErrorsByRange[_wealthPeriod.apiRange];
+  DateTime? get wealthHistoryLastUpdatedAt =>
+      _wealthHistoryUpdatedAtByRange[_wealthPeriod.apiRange];
+  WealthHistoryModel? get wealthHistory =>
+      _wealthHistoryByRange[_wealthPeriod.apiRange];
+  List<WealthHistoryPointModel> get wealthHistoryPoints =>
+      wealthHistory?.points ?? const [];
+  bool get hasWealthHistory =>
+      (wealthHistory?.hasHistory ?? false) && wealthHistoryPoints.length >= 2;
+  bool get isWealthHistoryPartial => wealthHistory?.isPartialHistory ?? false;
+  List<String> get wealthHistoryPartialReasons =>
+      wealthHistory?.partialReasonCodes ?? const [];
 
   List<WealthItem> get assetsList => _assetsList;
   List<WealthItem> get debtList => _debtList;
 
   List<WealthItem> get spendableAccounts => _assetsList
-      .where(
-        (a) =>
-            a.type == 'main' ||
-            a.type == 'bank' ||
-            a.type == 'cash' ||
-            a.type == 'ewallet' ||
-            a.type == 'savings',
-      )
+      .where((a) => a.groupKind == WealthGroupKind.spendable)
       .toList();
 
   List<WealthItem> get thingsYouOwnAccounts => _assetsList
-      .where(
-        (a) =>
-            a.type != 'main' &&
-            a.type != 'bank' &&
-            a.type != 'cash' &&
-            a.type != 'ewallet' &&
-            a.type != 'savings',
-      )
+      .where((a) => a.groupKind != WealthGroupKind.spendable)
       .toList();
+
+  static WealthGroupKind classifyAssetGroup({
+    required String type,
+    String? propertyCategory,
+  }) {
+    final normType = type.trim().toLowerCase();
+    final normProp = (propertyCategory ?? '')
+        .trim()
+        .toLowerCase()
+        .replaceAll('_', '');
+    if (normType == 'main' ||
+        normType == 'bank' ||
+        normType == 'cash' ||
+        normType == 'ewallet') {
+      return WealthGroupKind.spendable;
+    }
+    if (normType == 'portfolio' ||
+        (normType == 'investment' && normProp == 'stockscrypto')) {
+      return WealthGroupKind.stocksAndCrypto;
+    }
+    if ((normType == 'investment' && normProp == 'car') ||
+        normType == 'vehicle') {
+      return WealthGroupKind.vehicles;
+    }
+    if (normType == 'gold' || normType == 'silver') {
+      return WealthGroupKind.goldAndSilver;
+    }
+    if (normType == 'certificate') {
+      return WealthGroupKind.bankCertificates;
+    }
+    if (normType == 'investment' ||
+        normType == 'property' ||
+        normType == 'real_estate' ||
+        normType == 'savings') {
+      return WealthGroupKind.investments;
+    }
+    return WealthGroupKind.otherAssets;
+  }
+
+  static IconData iconForGroup(WealthGroupKind kind) {
+    switch (kind) {
+      case WealthGroupKind.spendable:
+        return CupertinoIcons.money_dollar_circle;
+      case WealthGroupKind.stocksAndCrypto:
+        return CupertinoIcons.chart_bar_alt_fill;
+      case WealthGroupKind.investments:
+        return CupertinoIcons.briefcase_fill;
+      case WealthGroupKind.vehicles:
+        return CupertinoIcons.car_detailed;
+      case WealthGroupKind.goldAndSilver:
+        return CupertinoIcons.sparkles;
+      case WealthGroupKind.bankCertificates:
+        return CupertinoIcons.doc_checkmark_fill;
+      case WealthGroupKind.otherAssets:
+        return CupertinoIcons.cube_box_fill;
+      case WealthGroupKind.debt:
+        return CupertinoIcons.creditcard_fill;
+    }
+  }
+
+  List<WealthGroup> wealthGroupsForTab(WealthTab tab) {
+    const assetOrder = [
+      WealthGroupKind.spendable,
+      WealthGroupKind.stocksAndCrypto,
+      WealthGroupKind.investments,
+      WealthGroupKind.vehicles,
+      WealthGroupKind.goldAndSilver,
+      WealthGroupKind.bankCertificates,
+      WealthGroupKind.otherAssets,
+    ];
+
+    final groups = <WealthGroup>[];
+    if (tab == WealthTab.netWorth || tab == WealthTab.assets) {
+      for (final kind in assetOrder) {
+        final items = _assetsList.where((i) => i.groupKind == kind).toList();
+        if (items.isNotEmpty || kind == WealthGroupKind.spendable) {
+          final total = items.fold<double>(0.0, (sum, i) => sum + i.balance);
+          groups.add(
+            WealthGroup(
+              kind: kind,
+              items: items,
+              total: total,
+              icon: iconForGroup(kind),
+            ),
+          );
+        }
+      }
+    }
+
+    if ((tab == WealthTab.netWorth || tab == WealthTab.debt) &&
+        _debtList.isNotEmpty) {
+      final debtTotal = _debtList.fold<double>(0.0, (sum, i) => sum + i.balance);
+      groups.add(
+        WealthGroup(
+          kind: WealthGroupKind.debt,
+          items: _debtList,
+          total: debtTotal,
+          icon: iconForGroup(WealthGroupKind.debt),
+        ),
+      );
+    }
+
+    return groups;
+  }
 
   /// Total monthly expense average from current summary (or fallback based on real transactions).
   double get monthlyExpenseAverage => totalExpenses;
@@ -189,33 +344,159 @@ class AnalyticsController extends ChangeNotifier {
   void setWealthTab(WealthTab tab) {
     if (_wealthTab == tab) return;
     _wealthTab = tab;
+    _recomputeWealthDeltas();
     _notify();
   }
 
   Future<void> setWealthPeriod(WealthPeriod period) async {
     if (_wealthPeriod == period) return;
     _wealthPeriod = period;
+    final range = period.apiRange;
+
+    // Immediately hydrate cached history for this specific period if not in memory,
+    // so switching periods never shows another period's chart.
+    if (!_wealthHistoryByRange.containsKey(range)) {
+      final cached = await WalletCacheService.getWealthHistory(
+        userScope: _activeUserScope,
+        baseCurrency: _wealthBaseCurrency,
+        range: range,
+      );
+      if (cached != null && !_disposed && _wealthPeriod == period) {
+        final rawData = cached['data'];
+        if (rawData is Map<String, dynamic>) {
+          try {
+            _wealthHistoryByRange[range] = WealthHistoryModel.fromJson(rawData);
+            final savedAtStr = cached['savedAt']?.toString();
+            if (savedAtStr != null) {
+              _wealthHistoryUpdatedAtByRange[range] =
+                  DateTime.tryParse(savedAtStr)?.toLocal() ?? DateTime.now();
+            }
+            _wealthHistoryDirtyByRange[range] = cached['dirty'] == true;
+          } catch (_) {}
+        }
+      }
+    }
+
+    _recomputeWealthDeltas();
     _notify();
-    // Reload wealth data from API for the newly selected period
-    await _loadWealth();
+
+    // Only fetch chart history for the selected period (avoid re-fetching accounts/summary).
+    await _loadWealthHistory(range);
   }
 
+  Future<void> refreshWealth({bool forceRefresh = true}) =>
+      _loadWealth(forceRefresh: forceRefresh, includeHistory: true);
+
   double get currentWealthBase {
-    final base = _wealthTab == WealthTab.debt
+    return _wealthTab == WealthTab.debt
         ? _totalDebt
         : (_wealthTab == WealthTab.assets ? _totalAssets : netWorth);
-    return base <= 0 ? 0.0 : base;
   }
 
   List<double> get trendPoints {
-    // Only return points if genuine historical data is tracked.
-    // Fake multiplier curves are removed to prevent displaying manufactured trends.
-    return const [];
+    final pts = wealthHistoryPoints;
+    if (pts.isEmpty) return const [];
+    return pts.map((p) {
+      switch (_wealthTab) {
+        case WealthTab.assets:
+          return p.totalAssets;
+        case WealthTab.debt:
+          return p.totalDebtsAndCredit;
+        case WealthTab.netWorth:
+          return p.netWorth;
+      }
+    }).toList();
   }
 
-  /// Calculates the timestamp corresponding to a normalized progress fraction [t] in [0, 1].
+  double get chartMinY {
+    final pts = trendPoints;
+    if (pts.isEmpty) return 0.0;
+    final minVal = pts.reduce(math.min);
+    final maxVal = pts.reduce(math.max);
+    if (minVal == maxVal) {
+      if (minVal == 0.0) return -50.0;
+      final pad = math.max(minVal.abs() * 0.15, 50.0);
+      return minVal - pad;
+    }
+    final span = maxVal - minVal;
+    return minVal - span * 0.10;
+  }
+
+  double get chartMaxY {
+    final pts = trendPoints;
+    if (pts.isEmpty) return 100.0;
+    final minVal = pts.reduce(math.min);
+    final maxVal = pts.reduce(math.max);
+    if (minVal == maxVal) {
+      if (maxVal == 0.0) return 50.0;
+      final pad = math.max(maxVal.abs() * 0.15, 50.0);
+      return maxVal + pad;
+    }
+    final span = maxVal - minVal;
+    return maxVal + span * 0.08;
+  }
+
+  void _recomputeWealthDeltas() {
+    final rawPts = wealthHistoryPoints;
+    final values = trendPoints;
+    if (rawPts.length < 2 || values.length < 2 || rawPts.last.isPartial) {
+      _hasReliableWealthDelta = false;
+      _deltaStartDate = null;
+      _deltaAmount = 0.0;
+      _deltaPercent = 0.0;
+      _deltaIsPositive = true;
+      return;
+    }
+
+    // Find earliest non-partial point prior to the latest point so we never
+    // compare a partial historical point against a complete current point.
+    var startIdx = -1;
+    for (var i = 0; i < rawPts.length - 1; i++) {
+      if (!rawPts[i].isPartial) {
+        startIdx = i;
+        break;
+      }
+    }
+    if (startIdx < 0) {
+      _hasReliableWealthDelta = false;
+      _deltaStartDate = null;
+      _deltaAmount = 0.0;
+      _deltaPercent = 0.0;
+      _deltaIsPositive = true;
+      return;
+    }
+
+    final startVal = values[startIdx];
+    final endVal = values.last;
+    _hasReliableWealthDelta = true;
+    _deltaStartDate = rawPts[startIdx].date;
+    _deltaAmount = endVal - startVal;
+    _deltaPercent = startVal != 0.0
+        ? ((_deltaAmount / startVal.abs()) * 100.0)
+        : 0.0;
+    _deltaIsPositive = _deltaAmount >= 0.0;
+  }
+
+  bool isPointReliableForDelta(int index) {
+    final rawPts = wealthHistoryPoints;
+    if (!_hasReliableWealthDelta || index < 0 || index >= rawPts.length) {
+      return false;
+    }
+    if (rawPts[index].isPartial) return false;
+    if (_deltaStartDate != null && rawPts[index].date.isBefore(_deltaStartDate!)) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Returns the actual timestamp of the point nearest to normalized progress [t] in [0, 1].
   DateTime dateForFraction(double t) {
-    final days = _wealthPeriod.days ?? 1095;
+    final pts = wealthHistoryPoints;
+    if (pts.isNotEmpty) {
+      final idx = (t.clamp(0.0, 1.0) * (pts.length - 1)).round();
+      return pts[idx.clamp(0, pts.length - 1)].date;
+    }
+    final days = _wealthPeriod.days ?? 30;
     final clampedT = t.clamp(0.0, 1.0);
     final daysAgo = ((1.0 - clampedT) * days).round();
     return DateTime.now().subtract(Duration(days: daysAgo));
@@ -241,19 +522,32 @@ class AnalyticsController extends ChangeNotifier {
     final points = trendPoints;
     if (points.isEmpty || points.first == 0) return 0.0;
     final startVal = points.first;
-    return ((scrubVal - startVal) / startVal) * 100.0;
+    return ((scrubVal - startVal) / startVal.abs()) * 100.0;
   }
 
-  /// Calculates the timestamp corresponding to a trend point index.
+  /// Returns the actual timestamp corresponding to a trend point index.
   DateTime dateForPointIndex(int index) {
-    final points = trendPoints;
-    if (points.isEmpty) return DateTime.now();
-    final days = _wealthPeriod.days ?? 1095;
-    if (points.length <= 1) return DateTime.now();
-    final clampedIdx = index.clamp(0, points.length - 1);
-    final daysAgo =
-        ((points.length - 1 - clampedIdx) / (points.length - 1) * days).round();
-    return DateTime.now().subtract(Duration(days: daysAgo));
+    final pts = wealthHistoryPoints;
+    if (pts.isEmpty) return DateTime.now();
+    final clampedIdx = index.clamp(0, pts.length - 1);
+    return pts[clampedIdx].date;
+  }
+
+  String firstPointDateLabel({required bool isAr}) {
+    final pts = wealthHistoryPoints;
+    if (pts.isEmpty) return '—';
+    return DateFormat('d MMM', isAr ? 'ar' : 'en').format(pts.first.date);
+  }
+
+  String lastPointDateLabel({required bool isAr}) {
+    final pts = wealthHistoryPoints;
+    if (pts.isEmpty) return isAr ? 'اليوم' : 'Today';
+    final last = pts.last.date;
+    final now = DateTime.now();
+    if (last.year == now.year && last.month == now.month && last.day == now.day) {
+      return isAr ? 'اليوم' : 'Today';
+    }
+    return DateFormat('d MMM', isAr ? 'ar' : 'en').format(last);
   }
 
   /// Returns localized date string for a trend point index.
@@ -263,60 +557,284 @@ class AnalyticsController extends ChangeNotifier {
     return format.format(date);
   }
 
-  /// Calculates value difference between start of current period and given point value.
+  String formatShortDate(DateTime date, {required bool isAr}) {
+    return DateFormat('d MMM', isAr ? 'ar' : 'en').format(date);
+  }
+
+  /// Calculates value difference between reliable comparison start and given point value.
   double deltaForPointIndex(int index, double currentPointVal) {
+    final rawPts = wealthHistoryPoints;
     final points = trendPoints;
-    if (points.isEmpty) return 0.0;
-    final startVal = points.first;
+    if (points.isEmpty || !isPointReliableForDelta(index)) return 0.0;
+    final startIdx = rawPts.indexWhere((p) => !p.isPartial);
+    if (startIdx < 0 || startIdx >= points.length) return 0.0;
+    final startVal = points[startIdx];
     return currentPointVal - startVal;
   }
 
-  /// Calculates percentage change between start of current period and given point value.
+  /// Calculates percentage change between reliable comparison start and given point value.
   double deltaPercentForPointIndex(int index, double currentPointVal) {
+    final rawPts = wealthHistoryPoints;
     final points = trendPoints;
-    if (points.isEmpty || points.first == 0) return 0.0;
-    final startVal = points.first;
-    return ((currentPointVal - startVal) / startVal) * 100.0;
+    if (points.isEmpty || !isPointReliableForDelta(index)) return 0.0;
+    final startIdx = rawPts.indexWhere((p) => !p.isPartial);
+    if (startIdx < 0 || startIdx >= points.length) return 0.0;
+    final startVal = points[startIdx];
+    if (startVal == 0.0) return 0.0;
+    return ((currentPointVal - startVal) / startVal.abs()) * 100.0;
   }
 
-  Future<void> _loadWealth() async {
+  void _resetForUserSwitch(String newScope) {
+    if (newScope == _activeUserScope) return;
+    _activeUserScope = newScope;
+    _inFlightWealthLoad = null;
+    _inFlightSummaryLoad = null;
+    _inFlightHistoryLoads.clear();
+    _historyRequestIds.clear();
+    _totalAssets = 0.0;
+    _totalDebt = 0.0;
+    _spendable = 0.0;
+    _expectedMonthlyCertificateYield = 0.0;
+    _deltaAmount = 0.0;
+    _deltaPercent = 0.0;
+    _deltaIsPositive = true;
+    _hasReliableWealthDelta = false;
+    _deltaStartDate = null;
+    _wealthBaseCurrency = 'EGP';
+    _wealthConversionStatus = 'complete';
+    _unconvertedCurrencies = const [];
+    _isWealthFromCache = false;
+    _wealthSnapshotDirty = false;
+    _wealthLastUpdatedAt = null;
+    _wealthError = null;
+    _wealthLoadStatus = WealthLoadStatus.initialLoading;
+    _wealthHistoryByRange.clear();
+    _wealthHistoryUpdatedAtByRange.clear();
+    _wealthHistoryDirtyByRange.clear();
+    _wealthHistoryErrorsByRange.clear();
+    _loadingHistoryRanges.clear();
+    _assetsList = const [];
+    _debtList = const [];
+    _savingsGoals = const [];
+    _rawAccounts = const [];
+    _accountsById = const {};
+    _summary = null;
+    _previousSummary = null;
+  }
+
+  Future<void> _hydrateWealthFromCache() async {
+    final scope = WalletCacheService.resolveCurrentUserScope();
+    _resetForUserSwitch(scope);
+
+    final snapshot = await WalletCacheService.getWealthSnapshot(
+      userScope: scope,
+    );
+    if (_disposed || scope != _activeUserScope ||
+        scope != WalletCacheService.resolveCurrentUserScope()) {
+      return;
+    }
+    if (snapshot != null && !_disposed) {
+      final rawData = snapshot['data'];
+      if (rawData is Map<String, dynamic>) {
+        try {
+          final summaryJson = rawData['wealthSummary'];
+          final backendSummary = summaryJson is Map<String, dynamic>
+              ? TotalWealthSummaryModel.fromJson(summaryJson)
+              : null;
+          final rawAccountsList = rawData['accounts'] as List<dynamic>? ?? const [];
+          final accounts = rawAccountsList
+              .whereType<Map<String, dynamic>>()
+              .map(AccountItem.fromJson)
+              .toList();
+          final rawGoalsList = rawData['savingsGoals'] as List<dynamic>? ?? const [];
+          final goals = rawGoalsList
+              .whereType<Map<String, dynamic>>()
+              .map(SavingsGoalModel.fromJson)
+              .toList();
+          final rawRates = rawData['rates'] as Map<String, dynamic>? ?? const {};
+          final cachedRates = <String, double?>{};
+          rawRates.forEach((k, v) {
+            if (v is num && v > 0) {
+              cachedRates[k.toUpperCase()] = v.toDouble();
+            }
+          });
+
+          await _computeAndApplyWealthState(
+            accounts: accounts,
+            goals: goals,
+            backendSummary: backendSummary,
+            isFromCache: true,
+            presetRates: cachedRates,
+            allowHomeFallback: false,
+            expectedScope: scope,
+          );
+          if (_disposed || scope != _activeUserScope ||
+              scope != WalletCacheService.resolveCurrentUserScope()) {
+            return;
+          }
+          final savedAtStr = snapshot['savedAt']?.toString();
+          _wealthLastUpdatedAt = savedAtStr != null
+              ? (DateTime.tryParse(savedAtStr)?.toLocal() ?? DateTime.now())
+              : DateTime.now();
+          _wealthSnapshotDirty = snapshot['dirty'] == true;
+          _wealthLoadStatus = _wealthSnapshotDirty
+              ? WealthLoadStatus.staleCache
+              : WealthLoadStatus.ready;
+        } catch (_) {}
+      }
+    }
+
+    final range = _wealthPeriod.apiRange;
+    final historyCache = await WalletCacheService.getWealthHistory(
+      userScope: scope,
+      baseCurrency: _wealthBaseCurrency,
+      range: range,
+    );
+    if (_disposed || scope != _activeUserScope ||
+        scope != WalletCacheService.resolveCurrentUserScope()) {
+      return;
+    }
+    if (historyCache != null && !_disposed) {
+      final rawData = historyCache['data'];
+      if (rawData is Map<String, dynamic>) {
+        try {
+          _wealthHistoryByRange[range] = WealthHistoryModel.fromJson(rawData);
+          final savedAtStr = historyCache['savedAt']?.toString();
+          if (savedAtStr != null) {
+            _wealthHistoryUpdatedAtByRange[range] =
+                DateTime.tryParse(savedAtStr)?.toLocal() ?? DateTime.now();
+          }
+          _wealthHistoryDirtyByRange[range] = historyCache['dirty'] == true;
+          _recomputeWealthDeltas();
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future<void> _loadWealthHistory(String range, {bool forceRefresh = false}) {
+    final existing = _inFlightHistoryLoads[range];
+    if (!forceRefresh && existing != null) return existing;
+
+    final requestId = (_historyRequestIds[range] ?? 0) + 1;
+    _historyRequestIds[range] = requestId;
+    final future = _performLoadWealthHistory(range, requestId);
+    _inFlightHistoryLoads[range] = future;
+    future.whenComplete(() {
+      if (identical(_inFlightHistoryLoads[range], future)) {
+        _inFlightHistoryLoads.remove(range);
+      }
+    });
+    return future;
+  }
+
+  Future<void> _performLoadWealthHistory(String range, int requestId) async {
+    _loadingHistoryRanges.add(range);
+    _wealthHistoryErrorsByRange[range] = null;
+    _notify();
+
+    final scope = _activeUserScope;
+    try {
+      final history = _wealthHistoryFetcher != null
+          ? await _wealthHistoryFetcher(range)
+          : await _accountRepository.getWealthHistory(range: range);
+      if (_disposed || scope != _activeUserScope ||
+          scope != WalletCacheService.resolveCurrentUserScope() ||
+          _historyRequestIds[range] != requestId) {
+        return;
+      }
+      if (history != null) {
+        _wealthHistoryByRange[range] = history;
+        _wealthHistoryUpdatedAtByRange[range] = DateTime.now();
+        _wealthHistoryDirtyByRange[range] = false;
+        _wealthHistoryErrorsByRange[range] = null;
+        unawaited(
+          WalletCacheService.saveWealthHistory(
+            userScope: scope,
+            baseCurrency: history.baseCurrency.trim().isEmpty
+                ? _wealthBaseCurrency
+                : history.baseCurrency,
+            range: range,
+            data: history.toJson(),
+          ).catchError((_) {}),
+        );
+      }
+    } catch (e) {
+      if (_disposed || scope != _activeUserScope ||
+          _historyRequestIds[range] != requestId) {
+        return;
+      }
+      _wealthHistoryErrorsByRange[range] = _cleanError(e);
+    } finally {
+      if (!_disposed && scope == _activeUserScope &&
+          _historyRequestIds[range] == requestId) {
+        _loadingHistoryRanges.remove(range);
+        _recomputeWealthDeltas();
+        _notify();
+      }
+    }
+  }
+
+  Future<void> _loadWealth({
+    bool forceRefresh = false,
+    bool includeHistory = true,
+  }) {
+    if (!forceRefresh && _inFlightWealthLoad != null) {
+      return _inFlightWealthLoad!;
+    }
+    final requestId = ++_wealthRequestId;
+    final future = _performLoadWealth(
+      includeHistory: includeHistory,
+      forceRefresh: forceRefresh,
+      requestId: requestId,
+    );
+    _inFlightWealthLoad = future;
+    future.whenComplete(() {
+      if (identical(_inFlightWealthLoad, future)) {
+        _inFlightWealthLoad = null;
+      }
+    });
+    return future;
+  }
+
+  Future<void> _performLoadWealth({
+    required bool includeHistory,
+    required bool forceRefresh,
+    required int requestId,
+  }) async {
+    final currentScope = WalletCacheService.resolveCurrentUserScope();
+    if (currentScope != _activeUserScope) {
+      await _hydrateWealthFromCache();
+    }
+    if (_disposed || currentScope != _activeUserScope ||
+        requestId != _wealthRequestId) {
+      return;
+    }
+
+    if (hasWealthData) {
+      _wealthLoadStatus = WealthLoadStatus.backgroundRefreshing;
+    } else {
+      _wealthLoadStatus = WealthLoadStatus.initialLoading;
+    }
+    _wealthError = null;
+    _notify();
+
+    if (includeHistory) {
+      unawaited(_loadWealthHistory(
+        _wealthPeriod.apiRange,
+        forceRefresh: forceRefresh,
+      ));
+    }
+
     try {
       TotalWealthSummaryModel? backendSummary;
+      var summaryFailed = false;
       try {
         backendSummary = _wealthSummaryFetcher != null
             ? await _wealthSummaryFetcher()
             : await _accountRepository.getTotalWealthSummary();
       } catch (_) {
         backendSummary = null;
-      }
-
-      final baseCurrency = (backendSummary?.baseCurrency ?? 'EGP')
-          .trim()
-          .toUpperCase();
-      final rateCache = <String, double?>{};
-      final localUnconverted = <String>[];
-
-      Future<double?> resolveRateToBase(String rawCurrency) async {
-        final normalized = rawCurrency.trim().isEmpty
-            ? baseCurrency
-            : rawCurrency.trim().toUpperCase();
-        if (normalized == baseCurrency) return 1.0;
-        if (rateCache.containsKey(normalized)) return rateCache[normalized];
-
-        double? fetched;
-        try {
-          fetched = _exchangeRateFetcher != null
-              ? await _exchangeRateFetcher(normalized, baseCurrency)
-              : await _accountRepository.getExchangeRate(
-                  normalized,
-                  baseCurrency,
-                );
-        } catch (_) {
-          fetched = null;
-        }
-        final valid = (fetched != null && fetched > 0) ? fetched : null;
-        rateCache[normalized] = valid;
-        return valid;
+        summaryFailed = true;
       }
 
       final prefs = await SharedPreferences.getInstance();
@@ -345,6 +863,7 @@ class AnalyticsController extends ChangeNotifier {
 
       List<AccountItem> accounts = const [];
       bool isFromCache = false;
+      bool accountsFetchFailed = false;
       try {
         if (_accountsWithSourceFetcher != null) {
           final res = await _accountsWithSourceFetcher();
@@ -358,7 +877,8 @@ class AnalyticsController extends ChangeNotifier {
           accounts = res.accounts;
           isFromCache = res.isFromCache;
         }
-      } catch (_) {
+      } catch (e) {
+        accountsFetchFailed = true;
         isFromCache = true;
         final customAccountsJson = prefs.getString('wallet_custom_accounts');
         if (customAccountsJson != null) {
@@ -370,7 +890,170 @@ class AnalyticsController extends ChangeNotifier {
                 .toList();
           } catch (_) {}
         }
+        // If we already have valid cached Wealth data and local fallback has nothing,
+        // preserve last good data instead of wiping the screen to zero.
+        if (accounts.isEmpty && hasWealthData) {
+          if (_disposed || currentScope != _activeUserScope ||
+              requestId != _wealthRequestId) {
+            return;
+          }
+          _wealthError = _cleanError(e);
+          _wealthLoadStatus = WealthLoadStatus.errorWithCache;
+          _notify();
+          return;
+        }
       }
+
+      List<SavingsGoalModel> loadedGoals = const [];
+      try {
+        loadedGoals = _savingsGoalsFetcher != null
+            ? await _savingsGoalsFetcher()
+            : await SavingsGoalRepository().getGoals();
+      } catch (_) {
+        loadedGoals = accounts
+            .where((a) => a.isIndependentSavingsGoal && a.savingsGoalId != null)
+            .map(
+              (a) => SavingsGoalModel(
+                id: a.savingsGoalId!,
+                name: a.name,
+                currency: a.currency,
+                targetAmount: a.targetSavingsGoal ?? 0.0,
+                contributedAmount: a.balance,
+                totalContributedAmount: a.balance,
+                totalProgressAmount:
+                    a.balance +
+                    a.linkedCertificatesBalance +
+                    a.linkedGoldBalance,
+                linkedCertificatesBalance: a.linkedCertificatesBalance,
+                linkedGoldBalance: a.linkedGoldBalance,
+                targetDate: a.targetDate,
+              ),
+            )
+            .toList();
+      }
+
+      if (_disposed || currentScope != _activeUserScope ||
+          currentScope != WalletCacheService.resolveCurrentUserScope() ||
+          requestId != _wealthRequestId) {
+        return;
+      }
+
+      if (accountsFetchFailed && summaryFailed && accounts.isEmpty && !hasWealthData) {
+        _wealthLoadStatus = WealthLoadStatus.errorWithoutCache;
+        _wealthError = 'Failed to load wealth data';
+        _recomputeWealthDeltas();
+        _notify();
+        return;
+      }
+
+      final usedRates = await _computeAndApplyWealthState(
+        accounts: accounts,
+        goals: loadedGoals,
+        backendSummary: backendSummary,
+        isFromCache: isFromCache,
+        overrides: overrides,
+        names: names,
+        allowHomeFallback: !accountsFetchFailed,
+        expectedScope: currentScope,
+        expectedRequestId: requestId,
+      );
+
+      if (_disposed || currentScope != _activeUserScope ||
+          currentScope != WalletCacheService.resolveCurrentUserScope() ||
+          requestId != _wealthRequestId) {
+        return;
+      }
+
+      if (accountsFetchFailed && summaryFailed && !hasWealthData) {
+        _wealthLoadStatus = WealthLoadStatus.errorWithoutCache;
+        _wealthError = 'Failed to load wealth data';
+      } else if (accountsFetchFailed && hasWealthData) {
+        _wealthLoadStatus = WealthLoadStatus.errorWithCache;
+        _wealthError = 'Showing saved data — refresh failed';
+      } else {
+        _wealthLoadStatus = WealthLoadStatus.ready;
+        _wealthError = null;
+        _wealthSnapshotDirty = false;
+        _wealthLastUpdatedAt = DateTime.now();
+
+        if (!isFromCache) {
+          final serializableRates = <String, double>{};
+          usedRates.forEach((k, v) {
+            if (v != null && v > 0) serializableRates[k] = v;
+          });
+          unawaited(
+            WalletCacheService.saveWealthSnapshot(
+              userScope: currentScope,
+              baseCurrency: _wealthBaseCurrency,
+              data: {
+                if (backendSummary != null)
+                  'wealthSummary': backendSummary.toJson(),
+                'accounts': accounts.map((a) => a.toJson()).toList(),
+                'savingsGoals': loadedGoals.map((g) => g.toJson()).toList(),
+                'rates': serializableRates,
+              },
+            ).catchError((_) {}),
+          );
+        }
+      }
+      _recomputeWealthDeltas();
+      _notify();
+    } catch (e) {
+      if (_disposed || currentScope != _activeUserScope ||
+          requestId != _wealthRequestId) {
+        return;
+      }
+      _wealthError = _cleanError(e);
+      _wealthLoadStatus = hasWealthData
+          ? WealthLoadStatus.errorWithCache
+          : WealthLoadStatus.errorWithoutCache;
+      _notify();
+    }
+  }
+
+  Future<Map<String, double?>> _computeAndApplyWealthState({
+    required List<AccountItem> accounts,
+    required List<SavingsGoalModel> goals,
+    required TotalWealthSummaryModel? backendSummary,
+    required bool isFromCache,
+    Map<String, double> overrides = const {},
+    Map<String, String> names = const {},
+    Map<String, double?>? presetRates,
+    bool allowHomeFallback = true,
+    String? expectedScope,
+    int? expectedRequestId,
+  }) async {
+    final baseCurrency = (backendSummary?.baseCurrency ?? 'EGP')
+        .trim()
+        .toUpperCase();
+    final rateCache = <String, double?>{
+      if (presetRates != null) ...presetRates,
+    };
+    final localUnconverted = <String>[];
+
+    Future<double?> resolveRateToBase(String rawCurrency) async {
+      final normalized = rawCurrency.trim().isEmpty
+          ? baseCurrency
+          : rawCurrency.trim().toUpperCase();
+      if (normalized == baseCurrency) return 1.0;
+      if (rateCache.containsKey(normalized)) return rateCache[normalized];
+      if (presetRates != null) return null;
+
+      double? fetched;
+      try {
+        fetched = _exchangeRateFetcher != null
+            ? await _exchangeRateFetcher(normalized, baseCurrency)
+            : await _accountRepository.getExchangeRate(
+                normalized,
+                baseCurrency,
+              );
+      } catch (_) {
+        fetched = null;
+      }
+      final valid = (fetched != null && fetched > 0) ? fetched : null;
+      rateCache[normalized] = valid;
+      return valid;
+    }
 
       double assets = 0;
       double debt = 0;
@@ -379,10 +1062,19 @@ class AnalyticsController extends ChangeNotifier {
       final assetsList = <WealthItem>[];
       final debtList = <WealthItem>[];
 
+      final rawAccounts = <AccountItem>[];
+      final accountsById = <String, AccountItem>{};
       for (final acc in accounts) {
+        if (!acc.isIndependentSavingsGoal) {
+          rawAccounts.add(acc);
+          accountsById[acc.id] = acc;
+        }
         final id = acc.id;
         final name = isFromCache ? (names[id] ?? acc.name) : acc.name;
         final type = acc.type;
+        if (acc.isIndependentSavingsGoal) {
+          continue;
+        }
         final statusLower = acc.status.toLowerCase();
         if (acc.excludeFromTotal ||
             statusLower == 'closed' ||
@@ -429,6 +1121,7 @@ class AnalyticsController extends ChangeNotifier {
               id: id,
               name: name,
               type: type,
+              groupKind: WealthGroupKind.debt,
               balance: debtAmount,
               originalBalance: isForeign ? rawEffectiveBal.abs() : null,
               originalCurrency: isForeign ? currency : null,
@@ -447,8 +1140,7 @@ class AnalyticsController extends ChangeNotifier {
           if (type == 'main' ||
               type == 'bank' ||
               type == 'cash' ||
-              type == 'ewallet' ||
-              type == 'savings') {
+              type == 'ewallet') {
             spendable += bal;
           }
           IconData icon = Icons.account_balance_wallet_rounded;
@@ -551,11 +1243,16 @@ class AnalyticsController extends ChangeNotifier {
             subtitle = '$subtitle · $originalTag';
           }
 
+          final groupKind = classifyAssetGroup(
+            type: type,
+            propertyCategory: acc.propertyCategory,
+          );
           assetsList.add(
             WealthItem(
               id: id,
               name: name,
               type: type,
+              groupKind: groupKind,
               balance: bal,
               originalBalance: isForeign ? rawEffectiveBal : null,
               originalCurrency: isForeign ? currency : null,
@@ -567,7 +1264,59 @@ class AnalyticsController extends ChangeNotifier {
         }
       }
 
-      if (assetsList.isEmpty && debtList.isEmpty && localUnconverted.isEmpty) {
+      // Include direct cash contributed to independent SavingsGoals once in assets/NetWorth
+      // (never in spendable; linked certificates/gold are already counted from their own accounts).
+      _savingsGoals = goals;
+
+      var goalAllocatedCashTotal = 0.0;
+      for (final g in goals) {
+        if (g.legacySavingsAccountId != null || g.contributedAmount <= 0) {
+          continue;
+        }
+        final gCurr = g.currency.trim().isEmpty
+            ? baseCurrency
+            : g.currency.trim().toUpperCase();
+        final backendExcluded =
+            backendSummary?.unconvertedCurrencies.contains(gCurr) ?? false;
+        final gRate = backendExcluded
+            ? null
+            : await resolveRateToBase(gCurr);
+        if (gRate == null) {
+          if (!localUnconverted.contains(gCurr)) {
+            localUnconverted.add(gCurr);
+          }
+          continue;
+        }
+        final convertedGoalCash =
+            ((g.contributedAmount * gRate) * 100).roundToDouble() / 100.0;
+        assets += convertedGoalCash;
+        goalAllocatedCashTotal =
+            ((goalAllocatedCashTotal + convertedGoalCash) * 100)
+                .roundToDouble() /
+            100.0;
+      }
+
+      if (goalAllocatedCashTotal > 0) {
+        assetsList.add(
+          WealthItem(
+            id: 'goal_allocated_cash',
+            name: 'مال مخصّص غير قابل للصرف',
+            nameEn: 'Allocated non-spendable cash',
+            type: 'goal_allocated',
+            groupKind: WealthGroupKind.otherAssets,
+            balance: goalAllocatedCashTotal,
+            icon: Icons.savings_rounded,
+            color: const Color(0xFF10B981),
+            subtitle: 'مخصّص لأهداف ادخار مستقلة',
+            subtitleEn: 'Allocated to savings goals',
+          ),
+        );
+      }
+
+      if (allowHomeFallback &&
+          assetsList.isEmpty &&
+          debtList.isEmpty &&
+          localUnconverted.isEmpty) {
         // Try to load fresh balance from API for the selected wealth period,
         // falling back to the cached home data when the API is unreachable.
         double realBalance = 0.0;
@@ -600,6 +1349,7 @@ class AnalyticsController extends ChangeNotifier {
             name: 'الحساب الرئيسي',
             nameEn: 'Main Account',
             type: 'main',
+            groupKind: WealthGroupKind.spendable,
             balance: realBalance,
             icon: Icons.account_balance_wallet_rounded,
             color: const Color(0xFF38BDF8),
@@ -616,6 +1366,13 @@ class AnalyticsController extends ChangeNotifier {
         ...localUnconverted,
       }.toList();
 
+      if (_disposed ||
+          (expectedScope != null &&
+              (expectedScope != _activeUserScope ||
+               expectedScope != WalletCacheService.resolveCurrentUserScope())) ||
+          (expectedRequestId != null && expectedRequestId != _wealthRequestId)) {
+        return rateCache;
+      }
       _wealthBaseCurrency = baseCurrency;
       _isWealthFromCache = isFromCache;
       final backendAssetsTotal = backendSummary != null
@@ -626,10 +1383,11 @@ class AnalyticsController extends ChangeNotifier {
           !isFromCache &&
           backendSummary != null &&
           localUnconverted.every(
-            (c) => backendSummary!.unconvertedCurrencies.contains(c),
+            (c) => backendSummary.unconvertedCurrencies.contains(c),
           ) &&
           (backendAssetsTotal - assets).abs() <= 0.05 &&
           (backendSummary.totalDebtsAndCredit - debt).abs() <= 0.05;
+      _expectedMonthlyCertificateYield = expectedMonthlyCertYield;
       if (useBackendTotals) {
         _totalAssets =
             backendSummary.totalLiquidBalance + backendSummary.totalAssetsValue;
@@ -643,7 +1401,6 @@ class AnalyticsController extends ChangeNotifier {
         _totalAssets = assets;
         _totalDebt = debt;
         _spendable = spendable;
-        _expectedMonthlyCertificateYield = expectedMonthlyCertYield;
         _wealthConversionStatus = combinedUnconverted.isEmpty
             ? 'complete'
             : 'partial';
@@ -651,11 +1408,9 @@ class AnalyticsController extends ChangeNotifier {
       _unconvertedCurrencies = combinedUnconverted;
       _assetsList = assetsList;
       _debtList = debtList;
-      _deltaAmount = 0.0;
-      _deltaPercent = 0.0;
-      _deltaIsPositive = true;
-      _notify();
-    } catch (_) {}
+      _rawAccounts = rawAccounts;
+      _accountsById = accountsById;
+      return rateCache;
   }
   //#endregion
 
@@ -780,21 +1535,69 @@ class AnalyticsController extends ChangeNotifier {
   //#region Loading
 
   Future<void> initialize() async {
+    final currentScope = WalletCacheService.resolveCurrentUserScope();
+    if (_initialized) {
+      if (currentScope != _activeUserScope) {
+        await _hydrateWealthFromCache();
+        _notify();
+        await load(forceRefresh: true);
+      } else if (_wealthSnapshotDirty ||
+          _wealthLoadStatus == WealthLoadStatus.errorWithoutCache) {
+        await load(forceRefresh: true);
+      }
+      return;
+    }
+
+    _initialized = true;
     final code = await SharedPrefs.getCurrency();
     _currencyCode = code ?? 'EGP';
-    await _loadWealth();
-    await load();
+
+    await _hydrateWealthFromCache();
+    if (hasWealthData) {
+      _wealthLoadStatus = _wealthSnapshotDirty
+          ? WealthLoadStatus.staleCache
+          : WealthLoadStatus.backgroundRefreshing;
+      _notify();
+    }
+
     _syncSub ??= WalletDataSyncService.onDataChanged.listen((_) {
       if (!_disposed) {
-        load();
+        _handleExternalDataMutation();
       }
     });
+
+    await load();
   }
 
-  Future<void> load() async {
+  void _handleExternalDataMutation() {
+    _wealthSnapshotDirty = true;
+    for (final key in _wealthHistoryDirtyByRange.keys.toList()) {
+      _wealthHistoryDirtyByRange[key] = true;
+    }
+    if (hasWealthData) {
+      _wealthLoadStatus = WealthLoadStatus.backgroundRefreshing;
+      _notify();
+    }
+    unawaited(load(forceRefresh: true));
+  }
+
+  Future<void> load({bool forceRefresh = false}) {
+    if (!forceRefresh && _inFlightSummaryLoad != null) {
+      return _inFlightSummaryLoad!;
+    }
+    final future = _performLoad(forceRefresh: forceRefresh);
+    _inFlightSummaryLoad = future;
+    future.whenComplete(() {
+      if (identical(_inFlightSummaryLoad, future)) {
+        _inFlightSummaryLoad = null;
+      }
+    });
+    return future;
+  }
+
+  Future<void> _performLoad({bool forceRefresh = false}) async {
     final requestId = ++_requestId;
     _errorMessage = null;
-    await _loadWealth();
     if (_summary == null) {
       _isLoading = true;
     }
@@ -805,12 +1608,20 @@ class AnalyticsController extends ChangeNotifier {
     }
     _notify();
 
+    final wealthFuture = _loadWealth(
+      forceRefresh: forceRefresh,
+      includeHistory: true,
+    );
+
     try {
       final summary = await _repository.getSummary(
         fromDate: fromDate,
         toDate: toDate,
       );
-      if (requestId != _requestId) return;
+      if (requestId != _requestId) {
+        await wealthFuture;
+        return;
+      }
 
       _applySummary(summary);
       _isLoading = false;
@@ -820,7 +1631,10 @@ class AnalyticsController extends ChangeNotifier {
       // up as fast as possible; a failure there only hides the deltas.
       await _loadPreviousPeriod(requestId);
     } catch (error) {
-      if (requestId != _requestId) return;
+      if (requestId != _requestId) {
+        await wealthFuture;
+        return;
+      }
       _isLoading = false;
 
       final seeded = _withSeedData(null, fromDate, toDate);
@@ -836,9 +1650,11 @@ class AnalyticsController extends ChangeNotifier {
         _notify();
       }
     }
+
+    await wealthFuture;
   }
 
-  Future<void> refresh() => load();
+  Future<void> refresh() => load(forceRefresh: true);
 
   Future<void> setPeriod(
     AnalyticsPeriod period, {
