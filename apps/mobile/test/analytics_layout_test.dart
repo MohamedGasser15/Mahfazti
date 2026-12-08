@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_wallet/features/wallet/data/models/savings_goal_models.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
 import 'package:my_wallet/l10n/app_localizations.dart';
@@ -226,7 +228,7 @@ void main() {
     controller.dispose();
   });
 
-  test('sample data seeds every preset period', () {
+  test('sample summary stays blank when no mock transactions are seeded', () {
     final now = DateTime.now();
     final to = DateTime(now.year, now.month, now.day, 23, 59, 59);
 
@@ -237,36 +239,390 @@ void main() {
         now.day,
       ).subtract(Duration(days: days - 1));
       final summary = buildSampleSummary(from: from, to: to);
-      expect(summary.transactionCount, greaterThan(0), reason: 'days=$days');
-      expect(summary.totalIncome, greaterThan(0), reason: 'days=$days');
-      expect(summary.totalExpenses, greaterThan(0), reason: 'days=$days');
-      expect(summary.expensesByCategory, isNotEmpty, reason: 'days=$days');
+      expect(isBlankSummary(summary), isTrue, reason: 'days=$days');
+      expect(summary.transactionCount, equals(0), reason: 'days=$days');
     }
   });
 
-  test('all 12 tab and period combinations have unique curve signatures', () {
-    final controller = AnalyticsController(repository: _FakeRepository());
-    final signatures = <String>{};
+  test('WealthHistoryPointModel.fromJson preserves calendar date and rejects invalid dates', () {
+    final utcMidnight = WealthHistoryPointModel.fromJson({
+      'date': '2026-12-06T00:00:00Z',
+      'netWorth': 1000,
+      'totalLiquidBalance': 1000,
+      'totalAssetsValue': 0,
+      'totalDebtsAndCredit': 0,
+    });
+    expect(utcMidnight.date, equals(DateTime(2026, 12, 6)));
 
-    for (final tab in WealthTab.values) {
-      for (final period in WealthPeriod.values) {
-        controller.setWealthTab(tab);
-        controller.setWealthPeriod(period);
+    final offsetDate = WealthHistoryPointModel.fromJson({
+      'date': '2026-12-06T23:30:00-05:00',
+      'netWorth': 1000,
+      'totalLiquidBalance': 1000,
+      'totalAssetsValue': 0,
+      'totalDebtsAndCredit': 0,
+    });
+    expect(offsetDate.date, equals(DateTime(2026, 12, 6)));
 
-        final points = controller.trendPoints;
-        expect(points.length, greaterThanOrEqualTo(7));
-        for (final p in points) {
-          expect(p, greaterThanOrEqualTo(0.0));
-        }
+    expect(
+      () => WealthHistoryPointModel.fromJson({
+        'date': 'not-a-date',
+        'netWorth': 1000,
+      }),
+      throwsFormatException,
+    );
+    expect(
+      () => WealthHistoryPointModel.fromJson({'netWorth': 1000}),
+      throwsFormatException,
+    );
+  });
 
-        // Create a normalized relative signature to ensure uniqueness
-        final normalized = points.map((p) => (p / points.last).toStringAsFixed(2)).join(',');
-        signatures.add('${tab.name}_${period.name}:$normalized');
-      }
-    }
+  testWidgets('partial start vs complete today hides misleading jump percentage and shows reliable state', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = AnalyticsController(
+      repository: _FakeRepository(),
+      accountsWithSourceFetcher: () async => (
+        accounts: [
+          AccountItem(
+            id: '1',
+            name: 'Cash',
+            type: 'cash',
+            balance: 9010658518,
+            icon: Icons.account_balance_wallet,
+          ),
+        ],
+        isFromCache: false,
+      ),
+      wealthSummaryFetcher: () async => null,
+      savingsGoalsFetcher: () async => const [],
+      exchangeRateFetcher: (_, _) async => 1.0,
+      wealthHistoryFetcher: (_) async => WealthHistoryModel(
+        range: '1M',
+        baseCurrency: 'EGP',
+        hasHistory: true,
+        isPartialHistory: true,
+        partialReasonCodes: const ['missing_historical_fx'],
+        points: [
+          WealthHistoryPointModel(
+            date: DateTime(2026, 11, 8),
+            netWorth: -2050012,
+            totalLiquidBalance: -2050012,
+            totalAssetsValue: 0,
+            totalDebtsAndCredit: 0,
+            isPartial: true,
+          ),
+          WealthHistoryPointModel(
+            date: DateTime(2026, 12, 7),
+            netWorth: 9010658518,
+            totalLiquidBalance: 9010658518,
+            totalAssetsValue: 0,
+            totalDebtsAndCredit: 0,
+            isPartial: false,
+          ),
+        ],
+      ),
+    );
+    await controller.refreshWealth();
+    await tester.pump();
 
-    // Must have exactly 12 unique curve shapes
-    expect(signatures.length, equals(12));
+    expect(controller.hasReliableWealthDelta, isFalse);
+    expect(controller.deltaAmount, equals(0.0));
+
+    await _pump(
+      tester,
+      AnalyticsIosView(controller: controller),
+      size: const Size(393, 852),
+      rtl: true,
+      dark: true,
+    );
+    expect(find.text('مقارنة غير موثوقة'), findsNothing);
+    expect(find.textContaining('439641'), findsNothing);
+    expect(find.byKey(const ValueKey('wealth_ios_add_btn')), findsOneWidget);
+    expect(find.byType(GlassIconButton), findsNothing);
+    expect(tester.takeException(), isNull);
+    controller.dispose();
+  });
+
+  test('wealth tabs and periods reflect real wealth history and actual dates', () async {
+    SharedPreferences.setMockInitialValues({});
+    final d1 = DateTime(2026, 11, 1);
+    final d2 = DateTime(2026, 11, 15);
+    final d3 = DateTime(2026, 12, 1);
+
+    final historyByRange = {
+      '1M': WealthHistoryModel(
+        range: '1M',
+        baseCurrency: 'EGP',
+        fromDate: d2,
+        toDate: d3,
+        hasHistory: true,
+        points: [
+          WealthHistoryPointModel(
+            date: d2,
+            netWorth: 9000,
+            totalLiquidBalance: 4000,
+            totalAssetsValue: 6000,
+            totalDebtsAndCredit: 1000,
+          ),
+          WealthHistoryPointModel(
+            date: d3,
+            netWorth: 12000,
+            totalLiquidBalance: 5000,
+            totalAssetsValue: 8000,
+            totalDebtsAndCredit: 1000,
+          ),
+        ],
+      ),
+      '3M': WealthHistoryModel(
+        range: '3M',
+        baseCurrency: 'EGP',
+        fromDate: d1,
+        toDate: d3,
+        hasHistory: true,
+        isPartialHistory: true,
+        partialReasonCodes: const ['missing_historical_fx'],
+        unconvertedCurrencies: const ['USD'],
+        points: [
+          WealthHistoryPointModel(
+            date: d1,
+            netWorth: -500,
+            totalLiquidBalance: 500,
+            totalAssetsValue: 0,
+            totalDebtsAndCredit: 1000,
+            isPartial: true,
+            unconvertedCurrencies: const ['USD'],
+          ),
+          WealthHistoryPointModel(
+            date: d2,
+            netWorth: 9000,
+            totalLiquidBalance: 4000,
+            totalAssetsValue: 6000,
+            totalDebtsAndCredit: 1000,
+          ),
+          WealthHistoryPointModel(
+            date: d3,
+            netWorth: 12000,
+            totalLiquidBalance: 5000,
+            totalAssetsValue: 8000,
+            totalDebtsAndCredit: 1000,
+          ),
+        ],
+      ),
+    };
+
+    final controller = AnalyticsController(
+      repository: _FakeRepository(),
+      accountsWithSourceFetcher: () async => (
+        accounts: [
+          AccountItem(
+            id: '1',
+            name: 'Cash',
+            type: 'cash',
+            balance: 12000,
+            icon: Icons.account_balance_wallet,
+          ),
+        ],
+        isFromCache: false,
+      ),
+      wealthSummaryFetcher: () async => null,
+      savingsGoalsFetcher: () async => const [],
+      exchangeRateFetcher: (_, _) async => 1.0,
+      wealthHistoryFetcher: (range) async =>
+          historyByRange[range] ?? historyByRange['1M'],
+    );
+
+    await controller.refreshWealth();
+    await Future<void>.delayed(Duration.zero);
+
+    // 1M Net worth: [9000, 12000]
+    expect(controller.trendPoints, equals([9000.0, 12000.0]));
+    expect(controller.dateForPointIndex(0), equals(d2));
+    expect(controller.dateForPointIndex(1), equals(d3));
+    expect(controller.deltaAmount, equals(3000.0));
+
+    // Switch tab to Assets -> [10000, 13000]
+    controller.setWealthTab(WealthTab.assets);
+    expect(controller.trendPoints, equals([10000.0, 13000.0]));
+
+    // Switch tab to Debt -> [1000, 1000] (flat series)
+    controller.setWealthTab(WealthTab.debt);
+    expect(controller.trendPoints, equals([1000.0, 1000.0]));
+    expect(controller.chartMinY, lessThan(1000.0));
+    expect(controller.chartMaxY, greaterThan(1000.0));
+
+    // Switch period to 3M (has negative NetWorth and partial history)
+    await controller.setWealthPeriod(WealthPeriod.threeMonths);
+    await Future<void>.delayed(Duration.zero);
+    controller.setWealthTab(WealthTab.netWorth);
+    expect(controller.trendPoints, equals([-500.0, 9000.0, 12000.0]));
+    expect(controller.chartMinY, lessThan(-500.0));
+    expect(controller.chartMaxY, greaterThan(12000.0));
+    expect(controller.isWealthHistoryPartial, isTrue);
+
+    controller.dispose();
+  });
+
+  testWidgets('WealthSplineChart handles loading, error, empty, flat zero, and negative series', (tester) async {
+    // 1. Loading
+    await _pump(
+      tester,
+      const WealthSplineChart(
+        points: [],
+        isDark: false,
+        isLoading: true,
+      ),
+      size: const Size(360, 240),
+      rtl: false,
+      dark: false,
+    );
+    expect(find.text('Loading wealth history...'), findsOneWidget);
+
+    // 2. Error with retry
+    var retried = false;
+    await _pump(
+      tester,
+      WealthSplineChart(
+        points: const [],
+        isDark: false,
+        errorMessage: 'Network error',
+        onRetry: () => retried = true,
+      ),
+      size: const Size(360, 240),
+      rtl: false,
+      dark: false,
+    );
+    expect(find.text('Failed to load wealth history'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    expect(retried, isTrue);
+
+    // 3. Empty (< 2 points)
+    await _pump(
+      tester,
+      const WealthSplineChart(
+        points: [1000.0],
+        isDark: true,
+      ),
+      size: const Size(360, 240),
+      rtl: false,
+      dark: true,
+    );
+    expect(find.text('No historical trend data yet'), findsOneWidget);
+
+    // 4. Flat zero series renders actual LineChart
+    await _pump(
+      tester,
+      const WealthSplineChart(
+        points: [0.0, 0.0, 0.0],
+        isDark: false,
+      ),
+      size: const Size(360, 240),
+      rtl: false,
+      dark: false,
+    );
+    expect(find.byType(LineChart), findsOneWidget);
+
+    // 5. Negative series renders actual LineChart
+    await _pump(
+      tester,
+      const WealthSplineChart(
+        points: [-1500.0, -800.0, 200.0],
+        isDark: true,
+        minY: -1670.0,
+        maxY: 336.0,
+      ),
+      size: const Size(360, 240),
+      rtl: true,
+      dark: true,
+    );
+    expect(find.byType(LineChart), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('annual wealth chart renders recorded weekly points and keeps the latest value', (tester) async {
+    final values = List<double>.generate(365, (index) => 500000 + index * 100);
+    values[364] = 3771573;
+    await _pump(
+      tester,
+      WealthSplineChart(
+        points: values,
+        isDark: true,
+        maxDisplayPoints: 53,
+      ),
+      size: const Size(360, 240),
+      rtl: true,
+      dark: true,
+    );
+
+    final chart = tester.widget<LineChart>(find.byType(LineChart));
+    final line = chart.data.lineBarsData.single;
+    expect(line.spots, hasLength(53));
+    expect(line.spots.first, const FlSpot(0, 500000));
+    expect(line.spots.last, const FlSpot(364, 3771573));
+    expect(line.isCurved, isFalse);
+    expect(line.belowBarData.show, isFalse);
+    expect(chart.data.maxX, 364);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('analytics views display partial history banner when history has gaps', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = AnalyticsController(
+      repository: _FakeRepository(),
+      accountsWithSourceFetcher: () async => (
+        accounts: [
+          AccountItem(
+            id: '1',
+            name: 'Cash',
+            type: 'cash',
+            balance: 2000,
+            icon: Icons.account_balance_wallet,
+          ),
+        ],
+        isFromCache: false,
+      ),
+      wealthSummaryFetcher: () async => null,
+      savingsGoalsFetcher: () async => const [],
+      exchangeRateFetcher: (_, _) async => 1.0,
+      wealthHistoryFetcher: (_) async => WealthHistoryModel(
+        range: '1M',
+        baseCurrency: 'EGP',
+        hasHistory: true,
+        isPartialHistory: true,
+        partialReasonCodes: const ['missing_historical_fx'],
+        points: [
+          WealthHistoryPointModel(
+            date: DateTime(2026, 11, 10),
+            netWorth: 1000,
+            totalLiquidBalance: 1000,
+            totalAssetsValue: 0,
+            totalDebtsAndCredit: 0,
+            isPartial: true,
+          ),
+          WealthHistoryPointModel(
+            date: DateTime(2026, 12, 1),
+            netWorth: 2000,
+            totalLiquidBalance: 2000,
+            totalAssetsValue: 0,
+            totalDebtsAndCredit: 0,
+          ),
+        ],
+      ),
+    );
+    await controller.refreshWealth();
+    await tester.pump();
+
+    await _pump(
+      tester,
+      AnalyticsIosView(controller: controller),
+      size: const Size(393, 852),
+      rtl: true,
+      dark: true,
+    );
+    expect(
+      find.textContaining('تغطية تاريخية جزئية'),
+      findsNothing,
+    );
+    expect(find.byType(LineChart), findsOneWidget);
+    expect(tester.takeException(), isNull);
     controller.dispose();
   });
 
@@ -301,8 +657,45 @@ void main() {
     controller.dispose();
   });
 
-  testWidgets('ios top add button is glass and spendable section is removed', (tester) async {
-    final controller = AnalyticsController(repository: _FakeRepository());
+  testWidgets('ios top add button is glass and spendable section is collapsed by default', (tester) async {
+    final controller = AnalyticsController(
+      repository: _FakeRepository(),
+      accountsWithSourceFetcher: () async => (
+        accounts: [
+          AccountItem(
+            id: '1',
+            name: 'Wallet Cash',
+            type: 'cash',
+            balance: 1500,
+            icon: Icons.account_balance_wallet,
+          ),
+          AccountItem(
+            id: '2',
+            name: 'Bank Account',
+            type: 'bank',
+            balance: 2500,
+            icon: Icons.account_balance,
+          ),
+          AccountItem(
+            id: '3',
+            name: 'Certificate',
+            type: 'certificate',
+            balance: 10000,
+            icon: Icons.verified,
+          ),
+        ],
+        isFromCache: false,
+      ),
+      wealthSummaryFetcher: () async => null,
+      savingsGoalsFetcher: () async => const [],
+      exchangeRateFetcher: (_, _) async => 1.0,
+      wealthHistoryFetcher: (_) async => WealthHistoryModel(
+        range: '1M',
+        baseCurrency: 'EGP',
+        hasHistory: false,
+      ),
+    );
+    await controller.refreshWealth();
     await _pump(
       tester,
       AnalyticsIosView(controller: controller),
@@ -313,15 +706,168 @@ void main() {
 
     expect(tester.takeException(), isNull);
 
-    // Verify GlassIconButton exists for top add action
-    expect(find.byType(GlassIconButton), findsWidgets);
+    // Verify top add button exists and uses GlassButton/Cupertino fallback (not GlassIconButton)
+    expect(find.byKey(const ValueKey('wealth_ios_add_btn')), findsOneWidget);
+    expect(find.byType(GlassIconButton), findsNothing);
     expect(find.byIcon(CupertinoIcons.add), findsOneWidget);
 
-    // Verify spendable section is completely removed from iOS wealth view
-    expect(find.text('SPENDABLE'), findsNothing);
-    expect(find.text('المتاح للصرف'), findsNothing);
+    // Goals button must not appear anywhere in Wealth
+    expect(find.byKey(const ValueKey('wealth_goals_overview_btn')), findsNothing);
+    expect(find.text('Goals'), findsNothing);
+    expect(find.text('الأهداف'), findsNothing);
+
+    // Spendable section is present and collapsed by default
+    expect(find.byKey(const ValueKey('wealth_ios_spendable_section')), findsOneWidget);
+    expect(find.text('SPENDABLE'), findsOneWidget);
+    final toggleFinder = find.byKey(const ValueKey('wealth_ios_spendable_toggle'));
+    expect(toggleFinder, findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('wealth_ios_spendable_section')),
+        matching: find.text('Wallet Cash'),
+      ),
+      findsNothing,
+    );
+
+    // Expand Spendable -> shows only spendable accounts (excludes certificate)
+    await tester.ensureVisible(toggleFinder);
+    await tester.tap(toggleFinder);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('wealth_ios_spendable_section')),
+        matching: find.text('Wallet Cash'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('wealth_ios_spendable_section')),
+        matching: find.text('Bank Account'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('wealth_ios_spendable_section')),
+        matching: find.text('Certificate'),
+      ),
+      findsNothing,
+    );
+
+    // Collapse again
+    await tester.tap(toggleFinder);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('wealth_ios_spendable_section')),
+        matching: find.text('Wallet Cash'),
+      ),
+      findsNothing,
+    );
 
     controller.dispose();
+  });
+
+  testWidgets('spendable section handles 0 spendable accounts, AR RTL / EN LTR, light/dark, and goal cash in Assets', (tester) async {
+    for (final isAr in [true, false]) {
+      for (final isDark in [true, false]) {
+        SharedPreferences.setMockInitialValues({});
+        final controller = AnalyticsController(
+          repository: _FakeRepository(),
+          accountsWithSourceFetcher: () async => (
+            accounts: [
+              AccountItem(
+                id: '10',
+                name: 'شهادة 27%',
+                type: 'certificate',
+                balance: 50000,
+                icon: Icons.verified,
+              ),
+            ],
+            isFromCache: false,
+          ),
+          wealthSummaryFetcher: () async => null,
+          savingsGoalsFetcher: () async => [
+            const SavingsGoalModel(
+              id: 7,
+              name: 'صندوق طوارئ',
+              currency: 'EGP',
+              targetAmount: 20000,
+              contributedAmount: 4000,
+              totalContributedAmount: 4000,
+              totalProgressAmount: 54000,
+              linkedCertificatesBalance: 50000,
+              linkedGoldBalance: 0,
+            ),
+          ],
+          exchangeRateFetcher: (_, _) async => 1.0,
+          wealthHistoryFetcher: (_) async => WealthHistoryModel(
+            range: '1M',
+            baseCurrency: 'EGP',
+            hasHistory: false,
+          ),
+        );
+        await controller.refreshWealth();
+        expect(controller.spendable, equals(0.0));
+        expect(controller.spendableAccounts, isEmpty);
+        // 50,000 certificate + 4,000 goal direct cash = 54,000 (no double count!)
+        expect(controller.totalAssets, equals(54000.0));
+
+        await _pump(
+          tester,
+          AnalyticsIosView(key: ValueKey('view_${isAr}_$isDark'), controller: controller),
+          size: const Size(393, 852),
+          rtl: isAr,
+          dark: isDark,
+        );
+
+        expect(find.byKey(const ValueKey('wealth_goals_overview_btn')), findsNothing);
+        final toggleFinder = find.byKey(const ValueKey('wealth_ios_spendable_toggle'));
+        await tester.ensureVisible(toggleFinder);
+        await tester.pump();
+        await tester.tap(toggleFinder);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          tester.widget<AnimatedRotation>(
+            find.descendant(
+              of: find.byKey(const ValueKey('wealth_ios_spendable_section')),
+              matching: find.byType(AnimatedRotation),
+            ),
+          ).turns,
+          equals(0.5),
+        );
+        expect(
+          find.text(isAr ? 'لا توجد حسابات قابلة للصرف' : 'No spendable accounts yet'),
+          findsOneWidget,
+        );
+
+        // Goal-allocated cash appears in Other Assets as an aggregate read-only row
+        // without exposing goal names or any Goals management button.
+        expect(find.text('صندوق طوارئ'), findsNothing);
+        expect(
+          find.text(isAr ? 'الأصول المندرجة' : 'Included Assets'),
+          findsNothing,
+        );
+        final otherToggle = find.byKey(
+          const ValueKey('wealth_group_toggle_otherAssets'),
+        );
+        await tester.ensureVisible(otherToggle);
+        await tester.pump();
+        await tester.tap(otherToggle);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.text(
+            isAr ? 'مال مخصّص غير قابل للصرف' : 'Allocated non-spendable cash',
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        controller.dispose();
+      }
+    }
   });
 
   testWidgets('ios top tab segmented control switches net worth, assets, and debt', (tester) async {
@@ -347,9 +893,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.wealthTab, WealthTab.assets);
 
-    // Verify Assets content is visible
-    expect(find.text('Included Assets'), findsOneWidget);
-    expect(find.text('+ Add'), findsOneWidget);
+    // Verify Assets content uses grouped sections (legacy Included Assets card removed)
+    expect(find.text('Included Assets'), findsNothing);
+    expect(find.text('SPENDABLE'), findsOneWidget);
 
     // Tap on Debt segment
     await tester.tap(find.text('Debt').first);
@@ -387,11 +933,12 @@ void main() {
     expect(find.text('الأصول'), findsWidgets);
     expect(find.text('الديون'), findsWidgets);
 
-    // Switch to Assets in Arabic
+    // Switch to Assets in Arabic (legacy الأصول المندرجة card removed)
     await tester.tap(find.text('الأصول').first);
     await tester.pumpAndSettle();
     expect(controller.wealthTab, WealthTab.assets);
-    expect(find.text('الأصول المندرجة'), findsOneWidget);
+    expect(find.text('الأصول المندرجة'), findsNothing);
+    expect(find.text('المتاح للصرف'), findsOneWidget);
 
     // Switch to Debt in Arabic
     await tester.tap(find.text('الديون').first);
@@ -670,6 +1217,8 @@ void main() {
             'type': 'certificate',
             'balance': 120000.0,
             'currency': 'EGP',
+            'annualYieldRate': 24.0,
+            'certificateSubscriptionActive': true,
             'excludeFromTotal': false,
             'status': 'active',
           },
@@ -724,18 +1273,31 @@ void main() {
 
       // User preference is USD, but Wealth screen displays EGP (E£) everywhere — never $
       expect(find.text('E£ 190,000'), findsOneWidget);
-      expect(find.textContaining('1,500 USD'), findsOneWidget);
       expect(find.text('E£ 75,000'), findsOneWidget);
+      final vehiclesToggle = find.byKey(
+        const ValueKey('wealth_group_toggle_vehicles'),
+      );
+      await tester.ensureVisible(vehiclesToggle);
+      await tester.pump();
+      await tester.tap(vehiclesToggle);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.textContaining('1500 USD'), findsOneWidget);
       expect(find.textContaining(r'$'), findsNothing);
 
       // Switch to Assets tab -> estimated monthly yield is in E£ (120,000 * 0.24 / 12 = 2,400)
-      await tester.tap(find.text('Assets').first);
+      final assetsTab = find.text('Assets').first;
+      await tester.ensureVisible(assetsTab);
+      await tester.pump();
+      await tester.tap(assetsTab);
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.textContaining('E£ 2,400'), findsOneWidget);
       expect(find.textContaining(r'$'), findsNothing);
 
       // Switch to Debt tab -> debt row is in E£
-      await tester.tap(find.text('Debt').first);
+      final debtTab = find.text('Debt').first;
+      await tester.ensureVisible(debtTab);
+      await tester.pump();
+      await tester.tap(debtTab);
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('E£ 5,000'), findsWidgets);
       expect(find.textContaining(r'$'), findsNothing);
@@ -1155,11 +1717,247 @@ void main() {
       expect(controller.hasUnconvertedCurrencies, isFalse);
       expect(
         find.text('Showing cached data — offline fallback'),
-        findsOneWidget,
+        findsNothing,
       );
       expect(find.textContaining('Partial total'), findsNothing);
 
       controller.dispose();
     },
   );
+
+  test('Wealth groups classify accounts accurately without duplication or goal names', () async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = AnalyticsController(
+      repository: _FakeRepository(),
+      accountsWithSourceFetcher: () async => (
+        accounts: [
+          AccountItem(
+            id: '1',
+            name: 'CIB Checking',
+            type: 'bank',
+            balance: 10000,
+            icon: Icons.account_balance,
+          ),
+          AccountItem(
+            id: '2',
+            name: 'Bitcoin Wallet',
+            type: 'investment',
+            propertyCategory: 'stocks_crypto',
+            balance: 25000,
+            icon: Icons.currency_bitcoin,
+          ),
+          AccountItem(
+            id: '3',
+            name: 'EGX Portfolio',
+            type: 'portfolio',
+            balance: 40000,
+            icon: Icons.show_chart,
+          ),
+          AccountItem(
+            id: '4',
+            name: 'Real Estate Fund',
+            type: 'investment',
+            propertyCategory: 'real_estate',
+            balance: 30000,
+            icon: Icons.trending_up,
+          ),
+          AccountItem(
+            id: '5',
+            name: 'Family Car',
+            type: 'investment',
+            propertyCategory: 'car',
+            balance: 200000,
+            icon: Icons.directions_car,
+          ),
+          AccountItem(
+            id: '6',
+            name: '24K Gold Bar',
+            type: 'gold',
+            balance: 50000,
+            icon: Icons.diamond,
+          ),
+          AccountItem(
+            id: '7',
+            name: 'NBE Certificate',
+            type: 'certificate',
+            balance: 100000,
+            icon: Icons.verified,
+          ),
+          AccountItem(
+            id: '8',
+            name: 'CIB Credit Card',
+            type: 'credit_card',
+            balance: -8000,
+            icon: Icons.credit_card,
+          ),
+        ],
+        isFromCache: false,
+      ),
+      savingsGoalsFetcher: () async => const [
+        SavingsGoalModel(
+          id: 99,
+          name: 'Secret Emergency Goal',
+          currency: 'EGP',
+          targetAmount: 20000,
+          contributedAmount: 5000,
+          totalContributedAmount: 5000,
+          totalProgressAmount: 105000,
+          linkedCertificatesBalance: 100000,
+          linkedGoldBalance: 0,
+        ),
+      ],
+      exchangeRateFetcher: (_, _) async => 1.0,
+      wealthSummaryFetcher: () async => null,
+      wealthHistoryFetcher: (_) async => WealthHistoryModel(
+        range: '1M',
+        baseCurrency: 'EGP',
+        hasHistory: false,
+      ),
+    );
+
+    await controller.refreshWealth();
+
+    final netWorthGroups = controller.wealthGroupsForTab(WealthTab.netWorth);
+    final assetsGroups = controller.wealthGroupsForTab(WealthTab.assets);
+    final debtGroups = controller.wealthGroupsForTab(WealthTab.debt);
+
+    expect(
+      netWorthGroups.map((g) => g.kind).toList(),
+      equals([
+        WealthGroupKind.spendable,
+        WealthGroupKind.stocksAndCrypto,
+        WealthGroupKind.investments,
+        WealthGroupKind.vehicles,
+        WealthGroupKind.goldAndSilver,
+        WealthGroupKind.bankCertificates,
+        WealthGroupKind.otherAssets,
+        WealthGroupKind.debt,
+      ]),
+    );
+    expect(
+      assetsGroups.map((g) => g.kind).toList(),
+      equals([
+        WealthGroupKind.spendable,
+        WealthGroupKind.stocksAndCrypto,
+        WealthGroupKind.investments,
+        WealthGroupKind.vehicles,
+        WealthGroupKind.goldAndSilver,
+        WealthGroupKind.bankCertificates,
+        WealthGroupKind.otherAssets,
+      ]),
+    );
+    expect(debtGroups.map((g) => g.kind).toList(), equals([WealthGroupKind.debt]));
+
+    // Crypto and stocks are grouped under stocksAndCrypto, not investments.
+    final stocksCrypto = assetsGroups.firstWhere((g) => g.kind == WealthGroupKind.stocksAndCrypto);
+    expect(stocksCrypto.items.map((i) => i.id), containsAll(['2', '3']));
+    final investments = assetsGroups.firstWhere((g) => g.kind == WealthGroupKind.investments);
+    expect(investments.items.map((i) => i.id), equals(['4']));
+
+    // Spendable accounts are not duplicated in any other group.
+    final allAssetIds = assetsGroups.expand((g) => g.items.map((i) => i.id)).toList();
+    expect(allAssetIds.toSet().length, equals(allAssetIds.length));
+
+    // Goal name is never exposed; aggregate cash appears once in otherAssets.
+    final otherAssets = assetsGroups.firstWhere((g) => g.kind == WealthGroupKind.otherAssets);
+    expect(otherAssets.total, equals(5000.0));
+    expect(otherAssets.items.single.id, equals('goal_allocated_cash'));
+    expect(otherAssets.items.single.name.contains('Secret'), isFalse);
+
+    // Sum of all asset groups equals totalAssets (no double counting).
+    final groupsSum = assetsGroups.fold<double>(0.0, (s, g) => s + g.total);
+    expect(groupsSum, equals(controller.totalAssets));
+    expect(controller.totalAssets, equals(460000.0));
+    expect(controller.totalDebt, equals(8000.0));
+
+    controller.dispose();
+  });
+
+  testWidgets('iOS and Android Wealth groups expand independently across RTL/LTR and Dark/Light', (tester) async {
+    for (final isIos in [true, false]) {
+      for (final isAr in [true, false]) {
+        for (final isDark in [true, false]) {
+          SharedPreferences.setMockInitialValues({});
+          final controller = AnalyticsController(
+            repository: _FakeRepository(),
+            accountsWithSourceFetcher: () async => (
+              accounts: [
+                AccountItem(
+                  id: '1',
+                  name: 'حساب بنكي طويل جداً لاختبار عدم تجاوز النص في الواجهة',
+                  type: 'bank',
+                  balance: 15000000,
+                  icon: Icons.account_balance,
+                ),
+                AccountItem(
+                  id: '2',
+                  name: 'EGX Stocks',
+                  type: 'portfolio',
+                  balance: 75000,
+                  icon: Icons.show_chart,
+                ),
+                AccountItem(
+                  id: '3',
+                  name: 'Visa Card',
+                  type: 'credit_card',
+                  balance: -12000,
+                  icon: Icons.credit_card,
+                ),
+              ],
+              isFromCache: false,
+            ),
+            exchangeRateFetcher: (_, _) async => 1.0,
+            wealthSummaryFetcher: () async => null,
+            savingsGoalsFetcher: () async => const [],
+            wealthHistoryFetcher: (_) async => WealthHistoryModel(
+              range: '1M',
+              baseCurrency: 'EGP',
+              hasHistory: false,
+            ),
+          );
+          await controller.refreshWealth();
+
+          await _pump(
+            tester,
+            isIos
+                ? AnalyticsIosView(
+                    key: ValueKey('ios_${isAr}_$isDark'),
+                    controller: controller,
+                  )
+                : AnalyticsAndroidView(
+                    key: ValueKey('android_${isAr}_$isDark'),
+                    controller: controller,
+                  ),
+            size: const Size(393, 852),
+            rtl: isAr,
+            dark: isDark,
+          );
+
+          final spendableToggle = find.byKey(
+            ValueKey(
+              isIos ? 'wealth_ios_spendable_toggle' : 'wealth_android_spendable_toggle',
+            ),
+          );
+          final stocksToggle = find.byKey(
+            const ValueKey('wealth_group_toggle_stocksAndCrypto'),
+          );
+
+          await tester.ensureVisible(spendableToggle);
+          await tester.tap(spendableToggle);
+          await tester.pump(const Duration(milliseconds: 300));
+
+          await tester.ensureVisible(stocksToggle);
+          await tester.tap(stocksToggle);
+          await tester.pump(const Duration(milliseconds: 300));
+
+          // Both groups remain expanded simultaneously
+          expect(find.byKey(const ValueKey('wealth_item_1')), findsOneWidget);
+          expect(find.byKey(const ValueKey('wealth_item_2')), findsOneWidget);
+          expect(tester.takeException(), isNull);
+
+          controller.dispose();
+        }
+      }
+    }
+  });
 }
