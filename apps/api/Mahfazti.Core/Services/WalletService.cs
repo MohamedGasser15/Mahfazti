@@ -23,6 +23,7 @@ namespace Mahfazti.Core.Services
         private readonly IRepository<PortfolioTransaction>? _portfolioTxRepo;
         private readonly IRepository<SavingsGoalTransaction>? _goalTxRepo;
         private readonly IRepository<Currency>? _currencyRepository;
+        private readonly IRepository<DailyExchangeRateHistory>? _dailyRateHistoryRepo;
 
         public WalletService(
             IRepository<WalletTransaction> transactionRepository,
@@ -34,7 +35,8 @@ namespace Mahfazti.Core.Services
             ICreditCardInstallmentReconciler? ccReconciler = null,
             IRepository<PortfolioTransaction>? portfolioTxRepo = null,
             IRepository<SavingsGoalTransaction>? goalTxRepo = null,
-            IRepository<Currency>? currencyRepository = null)
+            IRepository<Currency>? currencyRepository = null,
+            IRepository<DailyExchangeRateHistory>? dailyRateHistoryRepo = null)
         {
             _transactionRepository = transactionRepository;
             _categoryRepository = categoryRepository;
@@ -46,6 +48,7 @@ namespace Mahfazti.Core.Services
             _portfolioTxRepo = portfolioTxRepo;
             _goalTxRepo = goalTxRepo;
             _currencyRepository = currencyRepository;
+            _dailyRateHistoryRepo = dailyRateHistoryRepo;
         }
 
         private static DateTime? NormalizeUtc(DateTime? dt)
@@ -59,7 +62,12 @@ namespace Mahfazti.Core.Services
             };
         }
 
-        private async Task<decimal> ResolveTransactionExchangeRateAsync(string currencyCode, decimal? requestedRate)
+        private const int FxMaxCarryForwardDays = 4;
+
+        private async Task<decimal> ResolveTransactionExchangeRateAsync(
+            string currencyCode,
+            decimal? requestedRate,
+            DateTime effectiveDateUtc)
         {
             if (requestedRate.HasValue && requestedRate.Value > 0m)
             {
@@ -72,6 +80,31 @@ namespace Mahfazti.Core.Services
             }
 
             var normalized = currencyCode.Trim().ToUpperInvariant();
+            var targetDay = effectiveDateUtc.Date;
+            if (_dailyRateHistoryRepo != null)
+            {
+                var dayEnd = DateTime.SpecifyKind(targetDay, DateTimeKind.Utc).AddDays(1);
+                var earliestValidDay = targetDay < DateTime.UtcNow.Date
+                    ? targetDay.AddDays(-FxMaxCarryForwardDays)
+                    : targetDay;
+                var dayStart = DateTime.SpecifyKind(earliestValidDay, DateTimeKind.Utc);
+                var historical = await _dailyRateHistoryRepo.GetAllAsync(
+                    r => r.CurrencyCode == normalized && r.RateDate >= dayStart && r.RateDate < dayEnd,
+                    orderBy: q => q.OrderByDescending(r => r.RateDate).ThenByDescending(r => r.Id),
+                    isTracking: false);
+                var latestValidRate = historical.FirstOrDefault(r => r.ExchangeRateToEgp > 0m);
+                if (latestValidRate != null)
+                {
+                    return latestValidRate.ExchangeRateToEgp;
+                }
+            }
+
+            // Never apply today's live rate as a historical rate for backdated transactions.
+            if (targetDay < DateTime.UtcNow.Date)
+            {
+                return 0m;
+            }
+
             if (_currencyRepository != null)
             {
                 var currency = await _currencyRepository.GetAsync(c => c.Code == normalized, isTracking: false);
@@ -403,12 +436,16 @@ namespace Mahfazti.Core.Services
                 ? await _accountRepository.GetAsync(a => a.Id == dto.AccountId.Value && a.UserId == userId, isTracking: false)
                 : null;
 
+            var effectiveTransactionDate = NormalizeUtc(dto.TransactionDate) ?? DateTime.UtcNow;
             var effectiveCurrency = !string.IsNullOrWhiteSpace(dto.Currency)
                 ? dto.Currency.Trim().ToUpperInvariant()
                 : (!string.IsNullOrWhiteSpace(sourceAccountSnapshot?.Currency)
                     ? sourceAccountSnapshot!.Currency.Trim().ToUpperInvariant()
                     : "EGP");
-            var effectiveExchangeRate = await ResolveTransactionExchangeRateAsync(effectiveCurrency, dto.ExchangeRate);
+            var effectiveExchangeRate = await ResolveTransactionExchangeRateAsync(
+                effectiveCurrency,
+                dto.ExchangeRate,
+                effectiveTransactionDate);
 
             var transaction = new WalletTransaction
             {
@@ -424,7 +461,7 @@ namespace Mahfazti.Core.Services
                 DestinationAmount = dto.DestinationAmount,
                 Type = dto.Type,
                 CategoryId = dto.CategoryId,
-                TransactionDate = NormalizeUtc(dto.TransactionDate) ?? DateTime.UtcNow,
+                TransactionDate = effectiveTransactionDate,
                 ReceiptImageUrl = dto.ReceiptImageUrl,
                 RecurringBillId = dto.RecurringBillId,
                 IsRecurring = dto.IsRecurring,
@@ -668,6 +705,12 @@ namespace Mahfazti.Core.Services
                 throw new ArgumentException("Destination amount must be greater than zero.");
             }
 
+            var effectiveTransactionDate = dto.TransactionDate.HasValue
+                ? (NormalizeUtc(dto.TransactionDate.Value) ?? transaction.TransactionDate)
+                : transaction.TransactionDate;
+            var sameCurrencyAsOld = string.Equals(effectiveCurrency, transaction.Currency, StringComparison.OrdinalIgnoreCase);
+            var sameDateAsOld = !dto.TransactionDate.HasValue || effectiveTransactionDate.Date == transaction.TransactionDate.Date;
+
             decimal effectiveExchangeRate;
             if (dto.ExchangeRate.HasValue)
             {
@@ -681,15 +724,16 @@ namespace Mahfazti.Core.Services
             {
                 effectiveExchangeRate = 1.0m;
             }
-            else if (string.Equals(effectiveCurrency, transaction.Currency, StringComparison.OrdinalIgnoreCase) &&
-                     transaction.ExchangeRate > 0m &&
-                     transaction.ExchangeRate != 1.0m)
+            else if (sameCurrencyAsOld && sameDateAsOld && transaction.ExchangeRate > 0m)
             {
                 effectiveExchangeRate = transaction.ExchangeRate;
             }
             else
             {
-                effectiveExchangeRate = await ResolveTransactionExchangeRateAsync(effectiveCurrency, null);
+                effectiveExchangeRate = await ResolveTransactionExchangeRateAsync(
+                    effectiveCurrency,
+                    null,
+                    effectiveTransactionDate);
             }
 
             decimal? effectiveDestinationAmount = dto.DestinationAmount.HasValue

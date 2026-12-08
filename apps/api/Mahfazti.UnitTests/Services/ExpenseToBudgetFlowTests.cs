@@ -30,7 +30,8 @@ public class ExpenseToBudgetFlowTests
             CreateRepo<Category>(db),
             CreateRepo<Account>(db),
             Mock.Of<ILogger<WalletService>>(),
-            currencyRepository: CreateRepo<Currency>(db));
+            currencyRepository: CreateRepo<Currency>(db),
+            dailyRateHistoryRepo: CreateRepo<DailyExchangeRateHistory>(db));
 
         var budget = new BudgetService(
             CreateRepo<UserBudget>(db),
@@ -168,23 +169,24 @@ public class ExpenseToBudgetFlowTests
         await SeedBaseDataAsync(db);
         var (wallet, budget, _) = CreateServices(db);
 
-        // Add expense on USD account (id=2) without specifying currency or exchangeRate
+        // Add current-day expense on USD account (id=2) without specifying currency or exchangeRate
+        var now = DateTime.UtcNow;
         var added = await wallet.AddTransactionAsync("u1", new AddTransactionDto
         {
             AccountId = 2,
             CategoryId = 1,
             Amount = 100m,
             Type = "Withdrawal",
-            TransactionDate = new DateTime(2026, 5, 15, 10, 0, 0, DateTimeKind.Utc)
+            TransactionDate = now
         });
 
         Assert.Equal("USD", added.Currency);
         Assert.Equal(50m, added.ExchangeRate);
         Assert.Equal(400m, (await db.Accounts.FindAsync(2))!.Balance);
 
-        var may = await budget.GetBudgetAsync("u1", 5, 2026);
-        Assert.Equal(5000m, may.CurrentSpending);
-        Assert.Equal(5000m, may.CategoryBudgets.Single(c => c.CategoryId == 1).Spent);
+        var current = await budget.GetBudgetAsync("u1", now.Month, now.Year);
+        Assert.Equal(5000m, current.CurrentSpending);
+        Assert.Equal(5000m, current.CategoryBudgets.Single(c => c.CategoryId == 1).Spent);
     }
 
     [Fact]
@@ -476,5 +478,205 @@ public class ExpenseToBudgetFlowTests
         var june2 = await budget.GetBudgetAsync("u1", 6, 2026, tzOffsetMinutes: 120);
         Assert.Equal(350m, may2.CurrentSpending);
         Assert.Equal(0m, june2.CurrentSpending);
+    }
+
+    [Fact]
+    public async Task BackdatedForeignExpense_UsesHistoricalRateIfPresent_AndNeverUsesTodaysLiveRateWhenMissing()
+    {
+        using var db = CreateDbContext();
+        await SeedBaseDataAsync(db);
+        // Today's live rate in Currencies is 50m, while historical rate on 2026-04-10 was 48.50m
+        db.DailyExchangeRateHistories.Add(new DailyExchangeRateHistory
+        {
+            CurrencyCode = "USD",
+            ExchangeRateToEgp = 48.50m,
+            RateDate = new DateTime(2026, 4, 10, 0, 0, 0, DateTimeKind.Utc)
+        });
+        await db.SaveChangesAsync();
+
+        var (wallet, budget, _) = CreateServices(db);
+
+        // 1. Backdated expense on 2026-04-10 (historical rate exists -> 48.50m, NOT 50m)
+        var withHistory = await wallet.AddTransactionAsync("u1", new AddTransactionDto
+        {
+            AccountId = 2,
+            CategoryId = 1,
+            Amount = 10m,
+            Type = "Withdrawal",
+            TransactionDate = new DateTime(2026, 4, 10, 12, 0, 0, DateTimeKind.Utc)
+        });
+        Assert.Equal(48.50m, withHistory.ExchangeRate);
+
+        // 2. Backdated expense on 2026-04-05 (no historical rate -> 0m, NOT today's 50m and NOT 1.0m)
+        var withoutHistory = await wallet.AddTransactionAsync("u1", new AddTransactionDto
+        {
+            AccountId = 2,
+            CategoryId = 1,
+            Amount = 20m,
+            Type = "Withdrawal",
+            TransactionDate = new DateTime(2026, 4, 5, 12, 0, 0, DateTimeKind.Utc)
+        });
+        Assert.Equal(0m, withoutHistory.ExchangeRate);
+
+        // Account balance in native USD reflects both deductions: 500 - 10 - 20 = 470
+        Assert.Equal(470m, (await db.Accounts.FindAsync(2))!.Balance);
+
+        var april = await budget.GetBudgetAsync("u1", 4, 2026);
+        Assert.True(april.HasUnconvertedCurrencies);
+        Assert.Equal(485m, april.CurrentSpending);
+        Assert.Equal(485m, april.CategoryBudgets.Single(c => c.CategoryId == 1).Spent);
+    }
+
+    [Fact]
+    public async Task BackdatedForeignExpense_CarriesHistoricalRateFourDaysButNotFive()
+    {
+        using var db = CreateDbContext();
+        await SeedBaseDataAsync(db);
+        db.DailyExchangeRateHistories.Add(new DailyExchangeRateHistory
+        {
+            CurrencyCode = "USD",
+            ExchangeRateToEgp = 48.50m,
+            RateDate = new DateTime(2026, 4, 10, 0, 0, 0, DateTimeKind.Utc)
+        });
+        await db.SaveChangesAsync();
+        var (wallet, budget, _) = CreateServices(db);
+
+        var withinWindow = await wallet.AddTransactionAsync("u1", new AddTransactionDto
+        {
+            AccountId = 2, CategoryId = 1, Amount = 10m, Type = "Withdrawal",
+            TransactionDate = new DateTime(2026, 4, 12, 12, 0, 0, DateTimeKind.Utc)
+        });
+        var atWindowEnd = await wallet.AddTransactionAsync("u1", new AddTransactionDto
+        {
+            AccountId = 2, CategoryId = 1, Amount = 10m, Type = "Withdrawal",
+            TransactionDate = new DateTime(2026, 4, 14, 12, 0, 0, DateTimeKind.Utc)
+        });
+        var expired = await wallet.AddTransactionAsync("u1", new AddTransactionDto
+        {
+            AccountId = 2, CategoryId = 1, Amount = 10m, Type = "Withdrawal",
+            TransactionDate = new DateTime(2026, 4, 15, 12, 0, 0, DateTimeKind.Utc)
+        });
+
+        Assert.Equal(48.50m, withinWindow.ExchangeRate);
+        Assert.Equal(48.50m, atWindowEnd.ExchangeRate);
+        Assert.Equal(0m, expired.ExchangeRate);
+        Assert.Equal(470m, (await db.Accounts.FindAsync(2))!.Balance);
+        var april = await budget.GetBudgetAsync("u1", 4, 2026);
+        Assert.Equal(970m, april.CurrentSpending);
+        Assert.True(april.HasUnconvertedCurrencies);
+    }
+
+    [Fact]
+    public async Task TransferFee_InExpenseTransferAndCardRepayment_MatchesBalanceAndOtherSpending()
+    {
+        using var db = CreateDbContext();
+        await SeedBaseDataAsync(db);
+        var (wallet, budget, _) = CreateServices(db);
+
+        // 1. Expense 100 + fee 5 -> deducts 105 from cash, adds 105 to Category 1
+        await wallet.AddTransactionAsync("u1", new AddTransactionDto
+        {
+            AccountId = 1,
+            CategoryId = 1,
+            Amount = 100m,
+            TransferFee = 5m,
+            Type = "Withdrawal",
+            TransactionDate = new DateTime(2026, 5, 10, 12, 0, 0, DateTimeKind.Utc)
+        });
+
+        // 2. Transfer 1000 + fee 10 -> principal excluded, fee 10 added to OtherSpending
+        await wallet.TransferAsync("u1", new TransferRequestDto
+        {
+            FromAccountId = 1,
+            ToAccountId = 2,
+            Amount = 1000m,
+            TransferFee = 10m,
+            TransactionDate = new DateTime(2026, 5, 11, 12, 0, 0, DateTimeKind.Utc)
+        });
+
+        // 3. Card repayment 300 + fee 15 -> principal excluded, fee 15 added to OtherSpending
+        await wallet.AddTransactionAsync("u1", new AddTransactionDto
+        {
+            AccountId = 1,
+            ToAccountId = 3,
+            Amount = 300m,
+            TransferFee = 15m,
+            Type = "Transfer",
+            Tags = "cc_repayment",
+            TransactionDate = new DateTime(2026, 5, 12, 12, 0, 0, DateTimeKind.Utc)
+        });
+
+        // Cash: 10000 - 105 - 1010 - 315 = 8570; Card debt: 1000 - 300 = 700
+        Assert.Equal(8570m, (await db.Accounts.FindAsync(1))!.Balance);
+        Assert.Equal(700m, (await db.Accounts.FindAsync(3))!.Balance);
+
+        var may = await budget.GetBudgetAsync("u1", 5, 2026);
+        Assert.Equal(105m, may.CategoryBudgets.Single(c => c.CategoryId == 1).Spent);
+        Assert.Equal(105m, may.GroupBudgets.Single(g => g.GroupId == "grp-food").Spent);
+        Assert.Equal(25m, may.OtherSpending); // 10 + 15
+        Assert.Equal(130m, may.CurrentSpending); // 105 + 25
+        Assert.Equal(may.CategoryBudgets.Sum(c => c.Spent) + may.OtherSpending, may.CurrentSpending);
+    }
+
+    [Fact]
+    public async Task CurrencyRounding_EditCategoryAndMonth_Refund_AndDelete_KeepTotalsExact()
+    {
+        using var db = CreateDbContext();
+        await SeedBaseDataAsync(db);
+        var (wallet, budget, _) = CreateServices(db);
+
+        // 10.15 USD * 49.333 = 500.72995 -> rounds to 500.73 EGP
+        var tx = await wallet.AddTransactionAsync("u1", new AddTransactionDto
+        {
+            AccountId = 2,
+            CategoryId = 1,
+            Amount = 10.15m,
+            ExchangeRate = 49.333m,
+            Type = "Withdrawal",
+            TransactionDate = new DateTime(2026, 5, 10, 12, 0, 0, DateTimeKind.Utc)
+        });
+
+        var may1 = await budget.GetBudgetAsync("u1", 5, 2026);
+        Assert.Equal(500.73m, may1.CurrentSpending);
+        Assert.Equal(500.73m, may1.CategoryBudgets.Single(c => c.CategoryId == 1).Spent);
+
+        // Partial refund of 2.15 USD * 49.333 = 106.06595 -> rounds to 106.07 EGP
+        await wallet.AddTransactionAsync("u1", new AddTransactionDto
+        {
+            AccountId = 2,
+            CategoryId = 1,
+            Amount = 2.15m,
+            ExchangeRate = 49.333m,
+            Type = "Deposit",
+            Tags = "refund",
+            TransactionDate = new DateTime(2026, 5, 11, 12, 0, 0, DateTimeKind.Utc)
+        });
+
+        var may2 = await budget.GetBudgetAsync("u1", 5, 2026);
+        Assert.Equal(394.66m, may2.CurrentSpending); // 500.73 - 106.07
+        Assert.Equal(may2.CategoryBudgets.Sum(c => c.Spent) + may2.OtherSpending, may2.CurrentSpending);
+
+        // Move expense to Category 3 in June
+        await wallet.UpdateTransactionAsync(tx.Id, "u1", new UpdateTransactionDto
+        {
+            AccountId = 2,
+            CategoryId = 3,
+            Amount = 10.15m,
+            ExchangeRate = 49.333m,
+            Type = "Withdrawal",
+            TransactionDate = new DateTime(2026, 6, 2, 12, 0, 0, DateTimeKind.Utc)
+        });
+
+        var may3 = await budget.GetBudgetAsync("u1", 5, 2026);
+        var june3 = await budget.GetBudgetAsync("u1", 6, 2026);
+        Assert.Equal(0m, may3.CurrentSpending);
+        Assert.Equal(500.73m, june3.CurrentSpending);
+        Assert.Equal(500.73m, june3.GroupBudgets.Single(g => g.GroupId == "grp-transport").Spent);
+
+        // Delete expense -> June returns to 0, USD balance reflects only the +2.15 refund
+        Assert.True(await wallet.DeleteTransactionAsync(tx.Id, "u1"));
+        Assert.Equal(502.15m, (await db.Accounts.FindAsync(2))!.Balance);
+        var june4 = await budget.GetBudgetAsync("u1", 6, 2026);
+        Assert.Equal(0m, june4.CurrentSpending);
     }
 }

@@ -3743,8 +3743,8 @@ class _BudgetsTabState extends State<BudgetsTab>
                           const SizedBox(height: 2),
                           Text(
                             isAr
-                                ? 'حركات بلا تصنيف أو بتصنيف غير ظاهر'
-                                : 'Transactions without a visible category',
+                                ? 'بلا تصنيف، تصنيف مخفي، ورسوم تحويل'
+                                : 'Uncategorized, hidden categories & transfer fees',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: isDarkMode

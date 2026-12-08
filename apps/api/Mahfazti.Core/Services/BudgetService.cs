@@ -207,20 +207,57 @@ namespace Mahfazti.Core.Services
             bool hasUnconvertedCurrencies = false;
             decimal uncategorizedGross = 0m;
             decimal uncategorizedRefunds = 0m;
+            decimal transferFeesTotal = 0m;
             var grossByCategory = new Dictionary<int, decimal>();
             var refundsByCategory = new Dictionary<int, decimal>();
 
             foreach (var t in transactions)
             {
-                if (string.Equals(t.Type, "Transfer", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
                 if (!string.IsNullOrWhiteSpace(t.Tags) &&
                     ExcludedTransactionTags.Any(tag =>
                         t.Tags.Contains(tag, StringComparison.OrdinalIgnoreCase)))
                 {
+                    continue;
+                }
+
+                decimal conversionRate;
+                if (string.IsNullOrWhiteSpace(t.Currency) ||
+                    string.Equals(t.Currency.Trim(), "EGP", StringComparison.OrdinalIgnoreCase))
+                {
+                    conversionRate = 1.0m;
+                }
+                else if (t.ExchangeRate > 0m)
+                {
+                    conversionRate = t.ExchangeRate;
+                }
+                else
+                {
+                    // Skip unconverted foreign transactions if they are expenses, refunds, or fee-bearing transfers
+                    var isRelevant =
+                        string.Equals(t.Type, "Withdrawal", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(t.Type, "Expense", StringComparison.OrdinalIgnoreCase) ||
+                        (string.Equals(t.Type, "Transfer", StringComparison.OrdinalIgnoreCase) && t.TransferFee > 0m) ||
+                        ((string.Equals(t.Type, "Deposit", StringComparison.OrdinalIgnoreCase) ||
+                          string.Equals(t.Type, "Income", StringComparison.OrdinalIgnoreCase)) &&
+                         ((!string.IsNullOrWhiteSpace(t.Tags) &&
+                           t.Tags.Contains("refund", StringComparison.OrdinalIgnoreCase)) ||
+                          (t.Category != null &&
+                           !string.Equals(t.Category.Type, "Income", StringComparison.OrdinalIgnoreCase))));
+                    if (isRelevant)
+                    {
+                        hasUnconvertedCurrencies = true;
+                    }
+                    continue;
+                }
+
+                // Transfers (including cc_repayment) exclude principal, but any TransferFee
+                // leaves the user's wealth and is tracked under OtherSpending.
+                if (string.Equals(t.Type, "Transfer", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (t.TransferFee > 0m)
+                    {
+                        transferFeesTotal += Math.Round(t.TransferFee * conversionRate, 2, MidpointRounding.AwayFromZero);
+                    }
                     continue;
                 }
 
@@ -241,44 +278,33 @@ namespace Mahfazti.Core.Services
                     continue;
                 }
 
-                decimal amountInBase;
-                if (string.IsNullOrWhiteSpace(t.Currency) ||
-                    string.Equals(t.Currency.Trim(), "EGP", StringComparison.OrdinalIgnoreCase))
-                {
-                    amountInBase = t.Amount;
-                }
-                else if (t.ExchangeRate > 0m)
-                {
-                    amountInBase = Math.Round(t.Amount * t.ExchangeRate, 2, MidpointRounding.AwayFromZero);
-                }
-                else
-                {
-                    hasUnconvertedCurrencies = true;
-                    continue;
-                }
-
                 if (isExpense)
                 {
+                    var totalExpenseInBase = Math.Round(
+                        (t.Amount + Math.Max(0m, t.TransferFee)) * conversionRate,
+                        2,
+                        MidpointRounding.AwayFromZero);
                     if (t.CategoryId.HasValue)
                     {
                         grossByCategory[t.CategoryId.Value] =
-                            grossByCategory.GetValueOrDefault(t.CategoryId.Value, 0m) + amountInBase;
+                            grossByCategory.GetValueOrDefault(t.CategoryId.Value, 0m) + totalExpenseInBase;
                     }
                     else
                     {
-                        uncategorizedGross += amountInBase;
+                        uncategorizedGross += totalExpenseInBase;
                     }
                 }
                 else if (isRefundOnExpenseCategory)
                 {
+                    var refundInBase = Math.Round(t.Amount * conversionRate, 2, MidpointRounding.AwayFromZero);
                     if (t.CategoryId.HasValue)
                     {
                         refundsByCategory[t.CategoryId.Value] =
-                            refundsByCategory.GetValueOrDefault(t.CategoryId.Value, 0m) + amountInBase;
+                            refundsByCategory.GetValueOrDefault(t.CategoryId.Value, 0m) + refundInBase;
                     }
                     else
                     {
-                        uncategorizedRefunds += amountInBase;
+                        uncategorizedRefunds += refundInBase;
                     }
                 }
             }
@@ -372,7 +398,8 @@ namespace Mahfazti.Core.Services
             }
 
             var otherSpending = extraCategorizedNet
-                + Math.Max(0m, uncategorizedGross - uncategorizedRefunds);
+                + Math.Max(0m, uncategorizedGross - uncategorizedRefunds)
+                + transferFeesTotal;
             var currentSpending = spentByCategory.Values.Sum() + otherSpending;
 
             // Group budgets (independent from sum of child category budgets)

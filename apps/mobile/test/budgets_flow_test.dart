@@ -397,6 +397,7 @@ void main() {
       expect(find.textContaining('spending total may be incomplete'), findsOneWidget);
       expect(find.byKey(const Key('budget_other_spending')), findsOneWidget);
       expect(find.text('Other spending'), findsOneWidget);
+      expect(find.textContaining('hidden categories'), findsOneWidget);
       expect(
         find.descendant(
           of: find.byKey(const Key('budget_other_spending')),
@@ -1086,6 +1087,48 @@ void main() {
       await _pumpFrames(tester);
 
       expect(find.textContaining('650'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'BudgetsTab renders unconverted currency warning and OtherSpending card consistently',
+    (tester) async {
+      final now = DateTime.now();
+      final repo = _FakeBudgetRepository();
+      repo.budgetsByMonth['${now.year}-${now.month}'] = BudgetDto(
+        monthlyBudget: 5000,
+        isMonthlyBudgetSet: true,
+        currentSpending: 225,
+        otherSpending: 25,
+        baseCurrency: 'EGP',
+        hasUnconvertedCurrencies: true,
+        month: now.month,
+        year: now.year,
+        categoryBudgets: [
+          CategoryBudgetDto(
+            id: 1,
+            categoryId: 10,
+            categoryNameAr: 'قهوة',
+            categoryNameEn: 'Coffee',
+            budget: 1000,
+            spent: 200,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(_wrapApp(BudgetsTab(repository: repo)));
+      await _pumpFrames(tester);
+
+      expect(find.byKey(const Key('budget_unconverted_warning')), findsOneWidget);
+      expect(find.byKey(const Key('budget_other_spending')), findsOneWidget);
+      expect(find.text('Other spending'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('budget_other_spending')),
+          matching: find.textContaining('25'),
+        ),
+        findsOneWidget,
+      );
     },
   );
 }
