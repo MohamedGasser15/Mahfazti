@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:my_wallet/core/widgets/app_adaptive_text_field.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
@@ -19,14 +20,26 @@ import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/budget_models.dart';
 import 'package:my_wallet/features/wallet/data/models/category_group_model.dart';
 import 'package:my_wallet/features/wallet/data/repositories/category_group_service.dart';
+import 'package:my_wallet/features/wallet/data/repositories/category_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/utils/category_icon_helper.dart';
 import 'package:my_wallet/features/settings/presentation/screens/categories_management_screen.dart';
 
+enum _BudgetCategoryFilter { all, noBudget }
+
+enum _GroupConflictResolution { raiseGroup, keepGroup, cancel }
+
 class BudgetsTab extends StatefulWidget {
   final ValueListenable<int>? openMonthlyBudgetTrigger;
+  final WalletRepository? repository;
+  final CategoryRepository? categoryRepository;
 
-  const BudgetsTab({super.key, this.openMonthlyBudgetTrigger});
+  const BudgetsTab({
+    super.key,
+    this.openMonthlyBudgetTrigger,
+    this.repository,
+    this.categoryRepository,
+  });
 
   @override
   State<BudgetsTab> createState() => _BudgetsTabState();
@@ -37,15 +50,38 @@ class _BudgetsTabState extends State<BudgetsTab>
   @override
   bool get wantKeepAlive => true;
 
-  final WalletRepository _repository = WalletRepository();
+  late final WalletRepository _repository =
+      widget.repository ?? WalletRepository();
+  late final CategoryRepository _categoryRepository =
+      widget.categoryRepository ?? CategoryRepository();
+  _BudgetCategoryFilter _categoryFilter = _BudgetCategoryFilter.all;
   StreamSubscription<void>? _syncSubscription;
   StreamSubscription<void>? _groupsSubscription;
   bool _isLoading = true;
+  bool _isBackgroundRefreshing = false;
+  bool _isSaving = false;
+  String? _loadError;
   String _currencyCode = 'EGP';
+  String get _budgetCurrencyCode => _budgetData?.baseCurrency ?? 'EGP';
+  String _activeUserScope = 'guest';
+  late int _selectedMonth = DateTime.now().month;
+  late int _selectedYear = DateTime.now().year;
+  int _activeStartDay = 1;
+  int _budgetRequestId = 0;
   BudgetDto? _budgetData;
   List<CategoryGroup> _groups = [];
   Map<int, String> _categoryGroupMap = {};
   final Set<String> _collapsedGroupIds = {};
+  bool _hasInitializedCollapseState = false;
+
+  void _applyInitialCollapseState(List<CategoryGroup> groups) {
+    if (_hasInitializedCollapseState || groups.isEmpty) return;
+    _hasInitializedCollapseState = true;
+    for (final g in groups.skip(1)) {
+      _collapsedGroupIds.add(g.id);
+    }
+    _collapsedGroupIds.add('ungrouped');
+  }
 
   @override
   void initState() {
@@ -55,6 +91,7 @@ class _BudgetsTabState extends State<BudgetsTab>
     _loadInitialData();
     _syncSubscription = WalletDataSyncService.onDataChanged.listen((_) {
       if (mounted) {
+        WalletCacheService.invalidateScopedBudget(userScope: _activeUserScope);
         _loadBudget(forceRefresh: true);
         _loadGroups();
       }
@@ -100,8 +137,9 @@ class _BudgetsTabState extends State<BudgetsTab>
   }
 
   void _onCurrencyPreferenceChanged() {
-    if (mounted)
+    if (mounted) {
       setState(() => _currencyCode = SharedPrefs.currencyNotifier.value);
+    }
   }
 
   Future<void> _loadInitialData() async {
@@ -121,6 +159,7 @@ class _BudgetsTabState extends State<BudgetsTab>
         setState(() {
           _groups = localGroups;
           _categoryGroupMap = localMappings;
+          _applyInitialCollapseState(localGroups);
         });
       }
 
@@ -130,60 +169,1306 @@ class _BudgetsTabState extends State<BudgetsTab>
         setState(() {
           _groups = groups;
           _categoryGroupMap = mappings;
+          _applyInitialCollapseState(groups);
         });
       }
     } catch (_) {}
   }
 
+  Future<void> _changeMonth(int delta) async {
+    final nextDate = DateTime(_selectedYear, _selectedMonth + delta, 1);
+    setState(() {
+      _selectedMonth = nextDate.month;
+      _selectedYear = nextDate.year;
+      _loadError = null;
+      // Never show another month's budget while switching months
+      if (_budgetData != null &&
+          (_budgetData!.month != _selectedMonth ||
+              _budgetData!.year != _selectedYear)) {
+        _budgetData = null;
+      }
+    });
+    await _loadBudget();
+  }
+
   Future<void> _loadBudget({bool forceRefresh = false}) async {
+    final userScope = WalletCacheService.resolveCurrentUserScope();
+    if (userScope != _activeUserScope) {
+      _activeUserScope = userScope;
+      if (mounted) {
+        setState(() {
+          _budgetData = null;
+          _loadError = null;
+        });
+      }
+    }
+
     if (!forceRefresh) {
       try {
-        final cached = await WalletCacheService.getBudget();
+        final cached = await WalletCacheService.getScopedBudget(
+          userScope: userScope,
+          year: _selectedYear,
+          month: _selectedMonth,
+          startDay: _activeStartDay,
+          currency: _currencyCode,
+        );
         if (cached != null) {
           final cachedBudget = BudgetDto.fromJson(cached);
-          if (mounted) {
-            setState(() {
-              _budgetData = cachedBudget;
-              _isLoading = false;
-            });
+          if (cachedBudget.month == _selectedMonth &&
+              cachedBudget.year == _selectedYear) {
+            if (mounted) {
+              setState(() {
+                _budgetData = cachedBudget;
+                _isLoading = false;
+                _isBackgroundRefreshing = true;
+                _loadError = null;
+              });
+            }
+            unawaited(_fetchBudgetFromApi(silent: true));
+            return;
           }
-          // Fetch from API in background silently
-          _fetchBudgetFromApi(silent: true);
-          return;
         }
       } catch (e) {
         debugPrint('Error reading cached budget: $e');
       }
     }
 
-    await _fetchBudgetFromApi(silent: false);
+    await _fetchBudgetFromApi(silent: _budgetData != null);
   }
 
   Future<void> _fetchBudgetFromApi({bool silent = false}) async {
-    if (!silent && mounted) {
-      setState(() => _isLoading = true);
+    final reqId = ++_budgetRequestId;
+    final reqMonth = _selectedMonth;
+    final reqYear = _selectedYear;
+    final userScope = WalletCacheService.resolveCurrentUserScope();
+    _activeUserScope = userScope;
+
+    if (mounted) {
+      setState(() {
+        if (!silent && _budgetData == null) {
+          _isLoading = true;
+        } else {
+          _isBackgroundRefreshing = true;
+        }
+        _loadError = null;
+      });
     }
+
     try {
-      final budget = await _repository.getBudget();
-      if (mounted) {
-        setState(() {
-          _budgetData = budget;
-          _isLoading = false;
-        });
+      final budget = await _repository.getBudget(
+        month: reqMonth,
+        year: reqYear,
+      );
+      if (!mounted ||
+          reqId != _budgetRequestId ||
+          reqMonth != _selectedMonth ||
+          reqYear != _selectedYear ||
+          userScope != WalletCacheService.resolveCurrentUserScope()) {
+        return;
       }
-      await WalletCacheService.saveBudget(budget.toJson());
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _budgetData ??= BudgetDto.defaultSeed();
-          _isLoading = false;
-        });
+
+      setState(() {
+        _budgetData = budget;
+        _activeStartDay = budget.billingCycleStartDay;
+        // Merge server-sourced category->group memberships so Budget & Category Manage stay in sync
+        final mergedMap = Map<int, String>.from(_categoryGroupMap);
+        for (final cat in budget.categoryBudgets) {
+          if (cat.groupId != null && cat.groupId!.isNotEmpty) {
+            mergedMap[cat.categoryId] = cat.groupId!;
+          } else {
+            mergedMap.remove(cat.categoryId);
+          }
+        }
+        _categoryGroupMap = mergedMap;
+        // Ensure any server group not yet in local _groups list is also represented
+        if (budget.groupBudgets.isNotEmpty) {
+          final existingIds = _groups.map((g) => g.id).toSet();
+          final extraGroups = budget.groupBudgets
+              .where((gb) => !existingIds.contains(gb.groupId))
+              .map(
+                (gb) => CategoryGroup(
+                  id: gb.groupId,
+                  name: gb.groupName,
+                  colorValue: gb.colorValue,
+                  iconIndex: gb.iconIndex,
+                  createdAt: DateTime.now(),
+                ),
+              )
+              .toList();
+          if (extraGroups.isNotEmpty) {
+            _groups = [..._groups, ...extraGroups];
+          }
+        }
+        _isLoading = false;
+        _isBackgroundRefreshing = false;
+        _loadError = null;
+      });
+
+      await WalletCacheService.saveScopedBudget(
+        userScope: userScope,
+        year: reqYear,
+        month: reqMonth,
+        startDay: budget.billingCycleStartDay,
+        currency: _currencyCode,
+        data: budget.toJson(),
+      );
+    } catch (e) {
+      if (!mounted ||
+          reqId != _budgetRequestId ||
+          reqMonth != _selectedMonth ||
+          reqYear != _selectedYear) {
+        return;
       }
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      setState(() {
+        _isLoading = false;
+        _isBackgroundRefreshing = false;
+        _loadError = msg;
+      });
     }
   }
 
+  Widget _buildUnifiedSheetHeader({
+    required BuildContext sheetContext,
+    required String title,
+    required bool isDarkMode,
+  }) {
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+              color: isDarkMode ? Colors.white : const Color(0xFF09090B),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        if (isIOS)
+          GlassButton(
+            width: 40,
+            height: 40,
+            shape: const LiquidOval(),
+            useOwnLayer: true,
+            quality: GlassQuality.premium,
+            settings: isDarkMode
+                ? LiquidGlassSettings.ios27Dark.copyWith(
+                    glassColor: const Color(0x18FFFFFF),
+                    frostOpacity: 0.65,
+                  )
+                : LiquidGlassSettings.ios27Light.copyWith(
+                    glassColor: const Color(0x80F8F8F8),
+                    frostOpacity: 0.65,
+                  ),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              Navigator.pop(sheetContext);
+            },
+            icon: Icon(
+              CupertinoIcons.xmark,
+              size: 18,
+              color: isDarkMode ? Colors.white : const Color(0xFF18181B),
+            ),
+          )
+        else
+          InkWell(
+            onTap: () => Navigator.pop(sheetContext),
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: isDarkMode
+                    ? const Color(0xFF22222A)
+                    : const Color(0xFFF4F4F5),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.close_rounded,
+                size: 18,
+                color: isDarkMode ? Colors.grey[300] : Colors.grey[700],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<T?> _presentBudgetGlassSheet<T>({
+    required WidgetBuilder builder,
+    double halfSize = 0.56,
+    double fullSize = 0.82,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return GlassModalSheet.show<T>(
+      context: context,
+      useRootNavigator: true,
+      platformViewBackdrop: false,
+      halfSize: halfSize,
+      fullSize: fullSize,
+      initialState: GlassSheetState.half,
+      topBorderRadius: 38,
+      fullTopBorderRadius: 38,
+      horizontalMargin: 0,
+      bottomMargin: 0,
+      bottomBorderRadius: 0,
+      fullBottomBorderRadius: 0,
+      showDragIndicator: true,
+      dragIndicatorColor: isDark
+          ? Colors.white.withValues(alpha: 0.35)
+          : const Color(0x33000000),
+      barrierColor: isDark ? const Color(0x80000000) : const Color(0x33000000),
+      interactionScale: 1.0,
+      stretch: 0,
+      enableInteractionGlow: false,
+      enableSaturationGlow: false,
+      fillThreshold: 1.0,
+      expandedColor: const Color(0xFFF7F8F8),
+      expandedDarkColor: const Color(0xFF16161A),
+      quality: GlassQuality.minimal,
+      settings: LiquidGlassSettings(
+        thickness: 0,
+        blur: 0,
+        glassColor: isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8),
+        chromaticAberration: 0,
+        lightIntensity: 0,
+        ambientStrength: 0,
+        fresnelStrength: 0,
+        refractiveIndex: 1,
+        saturation: 1,
+        glowIntensity: 0,
+        shadowElevation: 0,
+        whitenStrength: 0,
+        bodyMode: GlassBodyMode.clear,
+      ),
+      builder: (sheetCtx) => Material(
+        type: MaterialType.transparency,
+        child: DefaultTextStyle(
+          style: Theme.of(
+            sheetCtx,
+          ).textTheme.bodyMedium!.copyWith(decoration: TextDecoration.none),
+          child: builder(sheetCtx),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBudgetAmountField({
+    required TextEditingController controller,
+    required bool isDarkMode,
+    String? hint,
+  }) {
+    final field = AppAdaptiveTextField(
+      controller: controller,
+      keyboardAppearance: isDarkMode ? Brightness.dark : Brightness.light,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: const [MoneyInputFormatter()],
+      autofocus: !Platform.isIOS,
+      style: TextStyle(
+        fontSize: 22,
+        fontWeight: FontWeight.w800,
+        color: isDarkMode ? Colors.white : Colors.black,
+      ),
+      decoration: InputDecoration(
+        border: InputBorder.none,
+        hintText: hint ?? '0',
+        prefixIcon: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Text(
+            _budgetCurrencyCode,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+            ),
+          ),
+        ),
+        prefixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 0),
+      ),
+    );
+
+    if (Platform.isIOS) {
+      return GlassContainer(
+        height: 64,
+        shape: const LiquidRoundedSuperellipse(borderRadius: 16),
+        useOwnLayer: true,
+        quality: GlassQuality.premium,
+        settings: isDarkMode
+            ? LiquidGlassSettings.ios27Dark.copyWith(
+                glassColor: const Color(0x18FFFFFF),
+                frostOpacity: 0.55,
+              )
+            : LiquidGlassSettings.ios27Light.copyWith(
+                glassColor: const Color(0x80FFFFFF),
+                frostOpacity: 0.55,
+              ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: field,
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      decoration: BoxDecoration(
+        color: isDarkMode ? const Color(0xFF09090B) : const Color(0xFFF4F4F5),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDarkMode ? const Color(0xFF27272A) : const Color(0xFFE4E4E7),
+        ),
+      ),
+      child: field,
+    );
+  }
+
+  Future<double?> _askIosBudgetAmount({
+    required String title,
+    required String message,
+    required bool isDarkMode,
+    required double currentAmount,
+    String? removeLabel,
+  }) async {
+    var inputValue = currentAmount > 0
+        ? MoneyFormatter.formatForInput(currentAmount)
+        : '';
+    var prompt = message;
+
+    while (mounted) {
+      var action = 'cancel';
+      final value = await NeoAlertDialog.inputShow(
+        context: context,
+        title: title,
+        message: prompt,
+        isDark: isDarkMode,
+        input: NeoAlertDialogInput(
+          placeholder: _budgetCurrencyCode,
+          initialValue: inputValue,
+          keyboardType: TextInputType.number,
+        ),
+        actions: [
+          DialogAction(
+            title: context.l10n.cancel,
+            role: DialogActionRole.cancel,
+            onPressed: () => action = 'cancel',
+          ),
+          DialogAction(
+            title: context.l10n.save,
+            role: DialogActionRole.standard,
+            onPressed: () => action = 'save',
+          ),
+          if (currentAmount > 0 && removeLabel != null)
+            DialogAction(
+              title: removeLabel,
+              role: DialogActionRole.destructive,
+              onPressed: () => action = 'remove',
+            ),
+        ],
+      );
+      if (!mounted || action == 'cancel') return null;
+      if (action == 'remove') return 0;
+
+      final amount = MoneyFormatter.parse(value);
+      if (amount != null && amount.isFinite && amount >= 0) return amount;
+      inputValue = value ?? '';
+      prompt = '${context.l10n.pleaseEnterValidAmount}\n$message';
+    }
+    return null;
+  }
+
+  Future<T?> _showUnifiedBudgetSheet<T>({
+    required bool isDarkMode,
+    required Widget Function(BuildContext sheetContext) builder,
+    double halfSize = 0.56,
+    double fullSize = 0.85,
+  }) {
+    if (Platform.isIOS) {
+      return _presentBudgetGlassSheet<T>(
+        halfSize: halfSize,
+        fullSize: fullSize,
+        builder: (ctx) => Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                12,
+                20,
+                MediaQuery.of(ctx).viewInsets.bottom + 20,
+              ),
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                child: builder(ctx),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          12,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 20,
+        ),
+        decoration: BoxDecoration(
+          color: isDarkMode ? const Color(0xFF141418) : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          border: Border.all(
+            color: isDarkMode
+                ? const Color(0xFF27272A)
+                : const Color(0xFFE4E4E7),
+            width: 1,
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: isDarkMode
+                          ? const Color(0xFF2E2E36)
+                          : const Color(0xFFD4D4D8),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                builder(ctx),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<BudgetApplyScope?> _askApplyScope({
+    required bool isDarkMode,
+    required bool isAr,
+  }) async {
+    if (Platform.isIOS) {
+      BudgetApplyScope? selectedScope;
+      await NeoAlertDialog.show(
+        context: context,
+        title: isAr ? 'تطبيق على أي شهور؟' : 'Apply to which months?',
+        message: isAr
+            ? 'اختر هل يسري الحد على هذا الشهر فقط أم الشهور القادمة أيضًا.'
+            : 'Choose whether this limit applies only this month or to future months too.',
+        isDark: isDarkMode,
+        actions: [
+          DialogAction(
+            title: isAr ? 'هذا الشهر فقط' : 'This month only',
+            role: DialogActionRole.standard,
+            onPressed: () => selectedScope = BudgetApplyScope.thisMonth,
+          ),
+          DialogAction(
+            title: isAr ? 'من الآن فصاعدًا' : 'From now on',
+            role: DialogActionRole.standard,
+            onPressed: () => selectedScope = BudgetApplyScope.fromNowOn,
+          ),
+          DialogAction(
+            title: context.l10n.cancel,
+            role: DialogActionRole.cancel,
+            onPressed: () {},
+          ),
+        ],
+      );
+      return selectedScope;
+    }
+
+    final monthName = DateFormat(
+      'MMMM yyyy',
+      isAr ? 'ar' : 'en',
+    ).format(DateTime(_selectedYear, _selectedMonth, 1));
+    final borderColor = isDarkMode
+        ? const Color(0xFF27272A)
+        : const Color(0xFFE4E4E7);
+
+    Widget buildScopeCard({
+      required Key key,
+      required String badge,
+      required String title,
+      required String subtitle,
+      required bool highlighted,
+      required VoidCallback onTap,
+    }) {
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: key,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: highlighted
+                  ? (isDarkMode
+                        ? const Color(0xFF202028)
+                        : const Color(0xFFF4F4F5))
+                  : (isDarkMode
+                        ? const Color(0xFF1A1A20)
+                        : const Color(0xFFFAFAFC)),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: highlighted
+                    ? (isDarkMode ? Colors.white : const Color(0xFF09090B))
+                    : borderColor,
+                width: highlighted ? 1.3 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: highlighted
+                        ? (isDarkMode ? Colors.white : const Color(0xFF09090B))
+                        : (isDarkMode
+                              ? const Color(0xFF272730)
+                              : const Color(0xFFE4E4E7)),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Center(
+                    child: Text(
+                      badge,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: highlighted
+                            ? (isDarkMode ? Colors.black : Colors.white)
+                            : (isDarkMode ? Colors.white : Colors.black),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.35,
+                          color: isDarkMode
+                              ? Colors.grey[400]
+                              : Colors.grey[600],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  appForwardIconOf(context),
+                  size: 14,
+                  color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return _showUnifiedBudgetSheet<BudgetApplyScope>(
+      isDarkMode: isDarkMode,
+      halfSize: 0.44,
+      fullSize: 0.64,
+      builder: (dlgCtx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildUnifiedSheetHeader(
+            sheetContext: dlgCtx,
+            title: isAr ? 'تطبيق على أي شهور؟' : 'Apply to which months?',
+            isDarkMode: isDarkMode,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            isAr
+                ? 'اختر ما إذا كان التعديل مؤقتًا أو مستمرًا'
+                : 'Choose whether this change is temporary or ongoing',
+            style: TextStyle(
+              fontSize: 12.5,
+              color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+            ),
+          ),
+          const SizedBox(height: 16),
+          buildScopeCard(
+            key: const ValueKey('budget_scope_this_month'),
+            badge: '1',
+            title: isAr ? 'هذا الشهر فقط' : 'This month only',
+            subtitle: isAr
+                ? 'يعدّل $monthName فقط دون تغيير الشهور القادمة'
+                : 'Updates $monthName only without changing future months',
+            highlighted: false,
+            onTap: () => Navigator.pop(dlgCtx, BudgetApplyScope.thisMonth),
+          ),
+          const SizedBox(height: 10),
+          buildScopeCard(
+            key: const ValueKey('budget_scope_from_now_on'),
+            badge: '∞',
+            title: isAr ? 'من الآن فصاعدًا' : 'From now on',
+            subtitle: isAr
+                ? 'يحفظ هذا الحد للشهر الحالي وكل شهر قادم تلقائيًا'
+                : 'Applies this limit to this month and every month ahead',
+            highlighted: true,
+            onTap: () => Navigator.pop(dlgCtx, BudgetApplyScope.fromNowOn),
+          ),
+          const SizedBox(height: 12),
+          TextButton(
+            key: const ValueKey('budget_scope_cancel'),
+            onPressed: () => Navigator.pop(dlgCtx, null),
+            child: Text(
+              isAr ? 'إلغاء' : 'Cancel',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<bool> _saveMonthlyBudgetFlow(
+    double amount, {
+    required bool isDarkMode,
+    required bool isAr,
+    BudgetApplyScope? explicitScope,
+  }) async {
+    if (_isSaving) return false;
+    final scope =
+        explicitScope ??
+        await _askApplyScope(isDarkMode: isDarkMode, isAr: isAr);
+    if (scope == null) return false;
+
+    final targetMonth = _selectedMonth;
+    final targetYear = _selectedYear;
+    setState(() => _isSaving = true);
+    try {
+      await _repository.updateMonthlyBudget(
+        amount,
+        month: targetMonth,
+        year: targetYear,
+        scope: scope,
+      );
+      await WalletCacheService.invalidateScopedBudget(
+        userScope: _activeUserScope,
+      );
+      await _fetchBudgetFromApi(silent: true);
+      WalletDataSyncService.notifyDataChanged();
+      if (mounted) {
+        MessageService.showSuccess(
+          context: context,
+          message: amount > 0
+              ? context.l10n.budgetUpdatedSuccessfully
+              : context.l10n.monthlyBudgetRemoved,
+        );
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        MessageService.showError(
+          context: context,
+          message: e.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  double _childrenBudgetSumForGroup(
+    String groupId, {
+    int? overrideCategoryId,
+    double? overrideCategoryBudget,
+  }) {
+    final cats = _budgetData?.categoryBudgets ?? const <CategoryBudgetDto>[];
+    double sum = 0.0;
+    bool seenOverride = false;
+    for (final c in cats) {
+      final inGroup = _categoryGroupMap[c.categoryId] == groupId;
+      if (overrideCategoryId != null && c.categoryId == overrideCategoryId) {
+        seenOverride = true;
+        sum += overrideCategoryBudget ?? c.budget;
+      } else if (inGroup && c.budget > 0) {
+        sum += c.budget;
+      }
+    }
+    if (overrideCategoryId != null &&
+        !seenOverride &&
+        (overrideCategoryBudget ?? 0) > 0) {
+      sum += overrideCategoryBudget!;
+    }
+    return sum;
+  }
+
+  double _groupBudgetCapFor(String groupId) {
+    final g = (_budgetData?.groupBudgets ?? const <GroupBudgetDto>[])
+        .where((gb) => gb.groupId == groupId)
+        .firstOrNull;
+    return g?.budgetAmount ?? 0.0;
+  }
+
+  Future<_GroupConflictResolution> _confirmGroupBudgetConflict({
+    required String groupName,
+    required double groupLimit,
+    required double childrenTotal,
+    required bool isDarkMode,
+    required bool isAr,
+  }) async {
+    final title = isAr ? 'تعارض مع حد المجموعة' : 'Exceeds group budget';
+    final message = isAr
+        ? 'مجموع حدود الفئات داخل "$groupName" (${_formatAmount(childrenTotal)}) أصبح أعلى من حد المجموعة (${_formatAmount(groupLimit)}).'
+        : 'Category limits in "$groupName" (${_formatAmount(childrenTotal)}) exceed the group limit (${_formatAmount(groupLimit)}).';
+    final raiseLabel = isAr
+        ? 'رفع حد المجموعة إلى ${_formatAmount(childrenTotal)}'
+        : 'Raise group limit to ${_formatAmount(childrenTotal)}';
+    final keepLabel = isAr
+        ? 'الاحتفاظ بحد المجموعة (${_formatAmount(groupLimit)})'
+        : 'Keep group limit (${_formatAmount(groupLimit)})';
+
+    if (Platform.isIOS) {
+      var resolution = _GroupConflictResolution.cancel;
+      await NeoAlertDialog.show(
+        context: context,
+        title: title,
+        message: message,
+        isDark: isDarkMode,
+        actions: [
+          NeoDialogAction(
+            title: raiseLabel,
+            role: NeoDialogActionRole.standard,
+            onPressed: () {
+              resolution = _GroupConflictResolution.raiseGroup;
+            },
+          ),
+          NeoDialogAction(
+            title: keepLabel,
+            role: NeoDialogActionRole.standard,
+            onPressed: () {
+              resolution = _GroupConflictResolution.keepGroup;
+            },
+          ),
+          NeoDialogAction(
+            title: context.l10n.cancel,
+            role: NeoDialogActionRole.cancel,
+            onPressed: () {
+              resolution = _GroupConflictResolution.cancel;
+            },
+          ),
+        ],
+      );
+      return resolution;
+    }
+
+    final result = await showDialog<_GroupConflictResolution>(
+      context: context,
+      builder: (dlgCtx) => AlertDialog(
+        backgroundColor: isDarkMode ? const Color(0xFF18181D) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: isDarkMode ? Colors.white : Colors.black,
+          ),
+        ),
+        content: Text(
+          message,
+          style: TextStyle(
+            fontSize: 13.5,
+            color: isDarkMode ? Colors.grey[300] : Colors.grey[700],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dlgCtx, _GroupConflictResolution.cancel),
+            child: Text(context.l10n.cancel),
+          ),
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dlgCtx, _GroupConflictResolution.keepGroup),
+            child: Text(keepLabel),
+          ),
+          ElevatedButton(
+            onPressed: () =>
+                Navigator.pop(dlgCtx, _GroupConflictResolution.raiseGroup),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: isDarkMode
+                  ? Colors.white
+                  : const Color(0xFF09090B),
+              foregroundColor: isDarkMode ? Colors.black : Colors.white,
+            ),
+            child: Text(raiseLabel),
+          ),
+        ],
+      ),
+    );
+    return result ?? _GroupConflictResolution.cancel;
+  }
+
+  Future<bool> _saveCategoryBudgetFlow(
+    int categoryId,
+    double amount, {
+    required bool isDarkMode,
+    required bool isAr,
+    BudgetApplyScope? explicitScope,
+  }) async {
+    if (_isSaving) return false;
+
+    final groupId = _categoryGroupMap[categoryId];
+    double? raiseGroupTo;
+
+    if (amount > 0 && groupId != null) {
+      final groupCap = _groupBudgetCapFor(groupId);
+      if (groupCap > 0) {
+        final projectedSum = _childrenBudgetSumForGroup(
+          groupId,
+          overrideCategoryId: categoryId,
+          overrideCategoryBudget: amount,
+        );
+        if (projectedSum > groupCap) {
+          final groupName =
+              _groups.where((g) => g.id == groupId).firstOrNull?.localizedName(isAr) ??
+              (isAr ? 'المجموعة' : 'Group');
+          final res = await _confirmGroupBudgetConflict(
+            groupName: groupName,
+            groupLimit: groupCap,
+            childrenTotal: projectedSum,
+            isDarkMode: isDarkMode,
+            isAr: isAr,
+          );
+          if (res == _GroupConflictResolution.cancel) return false;
+          if (res == _GroupConflictResolution.raiseGroup) {
+            raiseGroupTo = projectedSum;
+          }
+        }
+      }
+    }
+
+    final scope =
+        explicitScope ??
+        await _askApplyScope(isDarkMode: isDarkMode, isAr: isAr);
+    if (scope == null) return false;
+
+    final targetMonth = _selectedMonth;
+    final targetYear = _selectedYear;
+    setState(() => _isSaving = true);
+    try {
+      if (raiseGroupTo != null && groupId != null) {
+        await _repository.applyBudgetCategoryMutation(
+          categoryId: categoryId,
+          categoryBudget: amount,
+          groupBudgetGroupId: groupId,
+          groupBudget: raiseGroupTo,
+          month: targetMonth,
+          year: targetYear,
+          scope: scope,
+        );
+      } else {
+        await _repository.updateCategoryBudget(
+          categoryId,
+          amount,
+          month: targetMonth,
+          year: targetYear,
+          scope: scope,
+        );
+      }
+      await WalletCacheService.invalidateScopedBudget(
+        userScope: _activeUserScope,
+      );
+      await _fetchBudgetFromApi(silent: true);
+      WalletDataSyncService.notifyDataChanged();
+      if (mounted) {
+        MessageService.showSuccess(
+          context: context,
+          message: amount <= 0
+              ? (isAr ? 'تمت إزالة الميزانية' : 'Budget removed')
+              : context.l10n.categoryBudgetUpdated,
+        );
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        MessageService.showError(
+          context: context,
+          message: e.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<bool> _saveGroupBudgetFlow(
+    String groupId,
+    double amount, {
+    required bool isDarkMode,
+    required bool isAr,
+    BudgetApplyScope? explicitScope,
+  }) async {
+    if (_isSaving) return false;
+
+    var effectiveAmount = amount;
+    if (effectiveAmount > 0) {
+      final childrenTotal = _childrenBudgetSumForGroup(groupId);
+      if (childrenTotal > effectiveAmount) {
+        final groupName =
+            _groups.where((g) => g.id == groupId).firstOrNull?.localizedName(isAr) ??
+            (isAr ? 'المجموعة' : 'Group');
+        final res = await _confirmGroupBudgetConflict(
+          groupName: groupName,
+          groupLimit: effectiveAmount,
+          childrenTotal: childrenTotal,
+          isDarkMode: isDarkMode,
+          isAr: isAr,
+        );
+        if (res == _GroupConflictResolution.cancel) return false;
+        if (res == _GroupConflictResolution.raiseGroup) {
+          effectiveAmount = childrenTotal;
+        }
+      }
+    }
+
+    final scope =
+        explicitScope ??
+        await _askApplyScope(isDarkMode: isDarkMode, isAr: isAr);
+    if (scope == null) return false;
+
+    final targetMonth = _selectedMonth;
+    final targetYear = _selectedYear;
+    setState(() => _isSaving = true);
+    try {
+      await _repository.updateGroupBudget(
+        groupId,
+        effectiveAmount,
+        month: targetMonth,
+        year: targetYear,
+        scope: scope,
+      );
+      await WalletCacheService.invalidateScopedBudget(
+        userScope: _activeUserScope,
+      );
+      await _fetchBudgetFromApi(silent: true);
+      WalletDataSyncService.notifyDataChanged();
+      if (mounted) {
+        MessageService.showSuccess(
+          context: context,
+          message: isAr
+              ? (effectiveAmount > 0
+                    ? 'تم حفظ حد المجموعة'
+                    : 'تمت إزالة حد المجموعة')
+              : (effectiveAmount > 0
+                    ? 'Group budget saved'
+                    : 'Group budget removed'),
+        );
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        MessageService.showError(
+          context: context,
+          message: e.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<bool> _createCategoryFromBudgetFlow({
+    required String name,
+    required String? groupId,
+    required double budgetAmount,
+    required bool isDarkMode,
+    required bool isAr,
+  }) async {
+    if (_isSaving) return false;
+
+    double? raiseGroupTo;
+    BudgetApplyScope? scope;
+
+    if (budgetAmount > 0 && groupId != null) {
+      final groupCap = _groupBudgetCapFor(groupId);
+      if (groupCap > 0) {
+        final projectedSum = _childrenBudgetSumForGroup(groupId) + budgetAmount;
+        if (projectedSum > groupCap) {
+          final groupName =
+              _groups.where((g) => g.id == groupId).firstOrNull?.localizedName(isAr) ??
+              (isAr ? 'المجموعة' : 'Group');
+          final res = await _confirmGroupBudgetConflict(
+            groupName: groupName,
+            groupLimit: groupCap,
+            childrenTotal: projectedSum,
+            isDarkMode: isDarkMode,
+            isAr: isAr,
+          );
+          if (res == _GroupConflictResolution.cancel) return false;
+          if (res == _GroupConflictResolution.raiseGroup) {
+            raiseGroupTo = projectedSum;
+          }
+        }
+      }
+    }
+
+    if (budgetAmount > 0) {
+      scope = await _askApplyScope(isDarkMode: isDarkMode, isAr: isAr);
+      if (scope == null) return false;
+    }
+
+    setState(() => _isSaving = true);
+    try {
+      await _repository.applyBudgetCategoryMutation(
+        nameAr: name,
+        nameEn: name,
+        changeGroup: true,
+        groupId: groupId,
+        categoryBudget: budgetAmount > 0 ? budgetAmount : null,
+        groupBudgetGroupId: raiseGroupTo != null ? groupId : null,
+        groupBudget: raiseGroupTo,
+        month: _selectedMonth,
+        year: _selectedYear,
+        scope: scope ?? BudgetApplyScope.thisMonth,
+      );
+      await WalletCacheService.invalidateScopedBudget(
+        userScope: _activeUserScope,
+      );
+      await _fetchBudgetFromApi(silent: true);
+      await _loadGroups();
+      WalletDataSyncService.notifyDataChanged();
+      if (mounted) {
+        MessageService.showSuccess(
+          context: context,
+          message: context.l10n.categoryAddedSuccess,
+        );
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        MessageService.showError(
+          context: context,
+          message: e.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<bool> _deleteCategoryFromBudgetFlow(CategoryBudgetDto cat) async {
+    if (_isSaving) return false;
+    setState(() => _isSaving = true);
+    try {
+      await _categoryRepository.deleteCategory(cat.categoryId);
+      await WalletCacheService.invalidateScopedBudget(
+        userScope: _activeUserScope,
+      );
+      await _fetchBudgetFromApi(silent: true);
+      await _loadGroups();
+      WalletDataSyncService.notifyDataChanged();
+      if (mounted) {
+        MessageService.showSuccess(
+          context: context,
+          message: context.l10n.categoryDeletedSuccess,
+        );
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        MessageService.showError(
+          context: context,
+          message: e.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<bool> _moveCategoryToGroupFlow(
+    CategoryBudgetDto cat,
+    String? newGroupId, {
+    required bool isDarkMode,
+    required bool isAr,
+  }) async {
+    if (_isSaving) return false;
+    final oldGroupId = _categoryGroupMap[cat.categoryId];
+    if (oldGroupId == newGroupId) return true;
+
+    double? raiseGroupTo;
+    if (newGroupId != null && cat.budget > 0) {
+      final groupCap = _groupBudgetCapFor(newGroupId);
+      if (groupCap > 0) {
+        final projectedSum =
+            _childrenBudgetSumForGroup(newGroupId) + cat.budget;
+        if (projectedSum > groupCap) {
+          final groupName =
+              _groups.where((g) => g.id == newGroupId).firstOrNull?.localizedName(isAr) ??
+              (isAr ? 'المجموعة' : 'Group');
+          final res = await _confirmGroupBudgetConflict(
+            groupName: groupName,
+            groupLimit: groupCap,
+            childrenTotal: projectedSum,
+            isDarkMode: isDarkMode,
+            isAr: isAr,
+          );
+          if (res == _GroupConflictResolution.cancel) return false;
+          if (res == _GroupConflictResolution.raiseGroup) {
+            raiseGroupTo = projectedSum;
+          }
+        }
+      }
+    }
+
+    setState(() => _isSaving = true);
+    try {
+      await _repository.applyBudgetCategoryMutation(
+        categoryId: cat.categoryId,
+        changeGroup: true,
+        groupId: newGroupId,
+        groupBudgetGroupId: raiseGroupTo != null ? newGroupId : null,
+        groupBudget: raiseGroupTo,
+        month: _selectedMonth,
+        year: _selectedYear,
+      );
+      await WalletCacheService.invalidateScopedBudget(
+        userScope: _activeUserScope,
+      );
+      await _fetchBudgetFromApi(silent: true);
+      await _loadGroups();
+      WalletDataSyncService.notifyDataChanged();
+      if (mounted) {
+        MessageService.showSuccess(
+          context: context,
+          message: newGroupId == null
+              ? (isAr
+                    ? 'تمت إزالة الفئة من المجموعة'
+                    : 'Category removed from group')
+              : (isAr ? 'تم نقل الفئة للمجموعة' : 'Category moved to group'),
+        );
+      }
+      return true;
+    } catch (e) {
+      if (mounted) {
+        MessageService.showError(
+          context: context,
+          message: e.toString().replaceFirst('Exception: ', ''),
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _showMoveCategoryToGroupSheet(
+    CategoryBudgetDto cat,
+    bool isDarkMode,
+    bool isAr,
+  ) async {
+    final currentGroupId = _categoryGroupMap[cat.categoryId];
+    await _showUnifiedBudgetSheet<void>(
+      isDarkMode: isDarkMode,
+      halfSize: 0.48,
+      fullSize: 0.72,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildUnifiedSheetHeader(
+            sheetContext: ctx,
+            title: isAr ? 'نقل إلى مجموعة' : 'Move to group',
+            isDarkMode: isDarkMode,
+          ),
+          const SizedBox(height: 12),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(isAr ? 'بدون مجموعة' : 'No group'),
+            trailing: currentGroupId == null
+                ? const Icon(Icons.check_rounded)
+                : null,
+            onTap: () {
+              Navigator.pop(ctx);
+              _moveCategoryToGroupFlow(
+                cat,
+                null,
+                isDarkMode: isDarkMode,
+                isAr: isAr,
+              );
+            },
+          ),
+          for (final g in _groups)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(_getGroupIcon(g), color: g.color, size: 20),
+              title: Text(g.localizedName(isAr)),
+              trailing: currentGroupId == g.id
+                  ? const Icon(Icons.check_rounded)
+                  : null,
+              onTap: () {
+                Navigator.pop(ctx);
+                _moveCategoryToGroupFlow(
+                  cat,
+                  g.id,
+                  isDarkMode: isDarkMode,
+                  isAr: isAr,
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
   String _formatAmount(double amount) {
-    final symbol = currencySymbols[_currencyCode] ?? _currencyCode;
+    final currency = _budgetData?.baseCurrency ?? 'EGP';
+    final symbol = currencySymbols[currency] ?? currency;
     return '$symbol ${MoneyFormatter.format(amount)}';
   }
 
@@ -207,263 +1492,18 @@ class _BudgetsTabState extends State<BudgetsTab>
     }
   }
 
-  void _showIosSetMonthlyBudgetDialog(bool isDarkMode) {
-    final hasExistingBudget = (_budgetData?.monthlyBudget ?? 0) > 0;
-    final controller = TextEditingController(
-      text: hasExistingBudget
-          ? MoneyFormatter.formatForInput(_budgetData!.monthlyBudget)
-          : '',
+  Future<void> _showIosSetMonthlyBudgetDialog(bool isDarkMode) async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final amount = await _askIosBudgetAmount(
+      title: context.l10n.setMonthlyBudget,
+      message: context.l10n.setMonthlyBudgetSpending,
+      isDarkMode: isDarkMode,
+      currentAmount: _budgetData?.monthlyBudget ?? 0,
+      removeLabel: context.l10n.removeMonthlyBudget,
     );
-
-    showGlassModalSheet(
-      context: context,
-      halfSize: 0.55,
-      fullSize: 0.85,
-      builder: (ctx) {
-        return Material(
-          type: MaterialType.transparency,
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          context.l10n.setMonthlyBudget,
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                            color: isDarkMode
-                                ? Colors.white
-                                : const Color(0xFF09090B),
-                          ),
-                        ),
-                        GlassButton(
-                          width: 44,
-                          height: 44,
-                          shape: const LiquidOval(),
-                          useOwnLayer: true,
-                          quality: GlassQuality.premium,
-                          settings: isDarkMode
-                              ? LiquidGlassSettings.ios27Dark.copyWith(
-                                  glassColor: const Color(0x18FFFFFF),
-                                  frostOpacity: 0.65,
-                                )
-                              : LiquidGlassSettings.ios27Light.copyWith(
-                                  glassColor: const Color(0x80F8F8F8),
-                                  frostOpacity: 0.65,
-                                ),
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            Navigator.pop(ctx);
-                          },
-                          icon: Icon(
-                            CupertinoIcons.xmark,
-                            size: 22,
-                            color: isDarkMode
-                                ? Colors.white
-                                : const Color(0xFF18181B),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      context.l10n.setMonthlyBudgetSpending,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: (isDarkMode ? Colors.white : Colors.black)
-                            .withValues(alpha: isDarkMode ? 0.08 : 0.05),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isDarkMode
-                              ? const Color(0xFF27272A)
-                              : const Color(0xFFE4E4E7),
-                        ),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                      child: AppAdaptiveTextField(
-                        controller: controller,
-                        keyboardAppearance: isDarkMode
-                            ? Brightness.dark
-                            : Brightness.light,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: const [MoneyInputFormatter()],
-                        autofocus: true,
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: isDarkMode ? Colors.white : Colors.black,
-                        ),
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          hintText: '0',
-                          hintStyle: TextStyle(
-                            color: isDarkMode
-                                ? Colors.grey[600]
-                                : Colors.grey[400],
-                          ),
-                          prefixIcon: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Text(
-                              _currencyCode,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                color: isDarkMode
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
-                              ),
-                            ),
-                          ),
-                          prefixIconConstraints: const BoxConstraints(
-                            minWidth: 44,
-                            minHeight: 0,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 50,
-                      child: ElevatedButton(
-                        onPressed: () async {
-                          final amount = MoneyFormatter.parse(controller.text);
-                          if (amount == null || amount < 0) {
-                            MessageService.showError(
-                              context: context,
-                              message: context.l10n.pleaseEnterValidAmount,
-                            );
-                            return;
-                          }
-                          Navigator.pop(ctx);
-                          HapticFeedback.mediumImpact();
-
-                          setState(() {
-                            _budgetData = _budgetData != null
-                                ? _budgetData!.copyWith(monthlyBudget: amount)
-                                : BudgetDto(
-                                    monthlyBudget: amount,
-                                    currentSpending: 0,
-                                    categoryBudgets:
-                                        BudgetDto.defaultSeed().categoryBudgets,
-                                  );
-                          });
-                          await _repository.updateMonthlyBudget(amount);
-                          await WalletCacheService.saveBudget(
-                            _budgetData!.toJson(),
-                          );
-                          WalletDataSyncService.notifyDataChanged();
-
-                          if (mounted) {
-                            MessageService.showSuccess(
-                              context: context,
-                              message: context.l10n.budgetUpdatedSuccessfully,
-                            );
-                          }
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isDarkMode
-                              ? Colors.white
-                              : const Color(0xFF09090B),
-                          foregroundColor: isDarkMode
-                              ? const Color(0xFF09090B)
-                              : Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          elevation: 0,
-                        ),
-                        child: Text(
-                          context.l10n.saveBudget,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (hasExistingBudget) ...[
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 44,
-                        child: CupertinoButton(
-                          padding: EdgeInsets.zero,
-                          onPressed: () async {
-                            Navigator.pop(ctx);
-                            HapticFeedback.mediumImpact();
-                            setState(() {
-                              if (_budgetData != null) {
-                                _budgetData = _budgetData!.copyWith(
-                                  monthlyBudget: 0.0,
-                                );
-                              }
-                            });
-                            if (_budgetData != null) {
-                              await _repository.updateMonthlyBudget(0.0);
-                              await WalletCacheService.saveBudget(
-                                _budgetData!.toJson(),
-                              );
-                              WalletDataSyncService.notifyDataChanged();
-                            }
-                            if (mounted) {
-                              MessageService.showSuccess(
-                                context: context,
-                                message: context.l10n.monthlyBudgetRemoved,
-                              );
-                            }
-                          },
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                CupertinoIcons.trash,
-                                size: 16,
-                                color: CupertinoColors.destructiveRed,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                context.l10n.removeMonthlyBudget,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: CupertinoColors.destructiveRed,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
+    if (!mounted || amount == null) return;
+    HapticFeedback.mediumImpact();
+    await _saveMonthlyBudgetFlow(amount, isDarkMode: isDarkMode, isAr: isAr);
   }
 
   void _showAndroidSetMonthlyBudgetDialog(bool isDarkMode) {
@@ -572,7 +1612,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                     prefixIcon: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Text(
-                        _currencyCode,
+                        _budgetCurrencyCode,
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w800,
@@ -603,34 +1643,15 @@ class _BudgetsTabState extends State<BudgetsTab>
                       );
                       return;
                     }
+                    final isAr =
+                        Localizations.localeOf(context).languageCode == 'ar';
                     Navigator.pop(ctx);
                     HapticFeedback.mediumImpact();
-
-                    setState(() {
-                      _budgetData = _budgetData != null
-                          ? _budgetData!.copyWith(monthlyBudget: amount)
-                          : BudgetDto(
-                              monthlyBudget: amount,
-                              currentSpending: 0,
-                              categoryBudgets:
-                                  BudgetDto.defaultSeed().categoryBudgets,
-                            );
-                    });
-                    await _repository.updateMonthlyBudget(amount);
-                    await WalletCacheService.saveBudget(_budgetData!.toJson());
-                    WalletDataSyncService.notifyDataChanged();
-
-                    if (mounted) {
-                      MessageService.showSuccess(
-                        context: context,
-                        message: context.l10n.budgetUpdatedSuccessfully,
-                      );
-                    }
-
-                    // Backend API call disabled temporarily
-                    // try {
-                    //   await _repository.updateMonthlyBudget(amount);
-                    // } catch (_) {}
+                    await _saveMonthlyBudgetFlow(
+                      amount,
+                      isDarkMode: isDarkMode,
+                      isAr: isAr,
+                    );
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: isDarkMode ? Colors.white : Colors.black,
@@ -656,28 +1677,15 @@ class _BudgetsTabState extends State<BudgetsTab>
                   height: 44,
                   child: TextButton.icon(
                     onPressed: () async {
+                      final isAr =
+                          Localizations.localeOf(context).languageCode == 'ar';
                       Navigator.pop(ctx);
                       HapticFeedback.mediumImpact();
-                      setState(() {
-                        if (_budgetData != null) {
-                          _budgetData = _budgetData!.copyWith(
-                            monthlyBudget: 0.0,
-                          );
-                        }
-                      });
-                      if (_budgetData != null) {
-                        await _repository.updateMonthlyBudget(0.0);
-                        await WalletCacheService.saveBudget(
-                          _budgetData!.toJson(),
-                        );
-                        WalletDataSyncService.notifyDataChanged();
-                      }
-                      if (mounted) {
-                        MessageService.showSuccess(
-                          context: context,
-                          message: context.l10n.monthlyBudgetRemoved,
-                        );
-                      }
+                      await _saveMonthlyBudgetFlow(
+                        0.0,
+                        isDarkMode: isDarkMode,
+                        isAr: isAr,
+                      );
                     },
                     icon: const Icon(
                       Icons.money_off_rounded,
@@ -710,217 +1718,26 @@ class _BudgetsTabState extends State<BudgetsTab>
     }
   }
 
-  void _showIosSetCategoryBudgetDialog(CategoryBudgetDto cat, bool isDarkMode) {
+  Future<void> _showIosSetCategoryBudgetDialog(
+    CategoryBudgetDto cat,
+    bool isDarkMode,
+  ) async {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final name = isAr ? cat.categoryNameAr : cat.categoryNameEn;
-    final controller = TextEditingController(
-      text: cat.budget > 0 ? MoneyFormatter.formatForInput(cat.budget) : '',
+    final amount = await _askIosBudgetAmount(
+      title: name,
+      message: context.l10n.setCategorySpendingLimit,
+      isDarkMode: isDarkMode,
+      currentAmount: cat.budget,
+      removeLabel: isAr ? 'إزالة الحد' : 'Remove limit',
     );
-
-    showGlassModalSheet(
-      context: context,
-      halfSize: 0.52,
-      fullSize: 0.82,
-      builder: (ctx) {
-        return Material(
-          type: MaterialType.transparency,
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          name,
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                            color: isDarkMode
-                                ? Colors.white
-                                : const Color(0xFF09090B),
-                          ),
-                        ),
-                        GlassButton(
-                          width: 44,
-                          height: 44,
-                          shape: const LiquidOval(),
-                          useOwnLayer: true,
-                          quality: GlassQuality.premium,
-                          settings: isDarkMode
-                              ? LiquidGlassSettings.ios27Dark.copyWith(
-                                  glassColor: const Color(0x18FFFFFF),
-                                  frostOpacity: 0.65,
-                                )
-                              : LiquidGlassSettings.ios27Light.copyWith(
-                                  glassColor: const Color(0x80F8F8F8),
-                                  frostOpacity: 0.65,
-                                ),
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            Navigator.pop(ctx);
-                          },
-                          icon: Icon(
-                            CupertinoIcons.xmark,
-                            size: 22,
-                            color: isDarkMode
-                                ? Colors.white
-                                : const Color(0xFF18181B),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      context.l10n.setCategorySpendingLimit,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: (isDarkMode ? Colors.white : Colors.black)
-                            .withValues(alpha: isDarkMode ? 0.08 : 0.05),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isDarkMode
-                              ? const Color(0xFF27272A)
-                              : const Color(0xFFE4E4E7),
-                        ),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                      child: AppAdaptiveTextField(
-                        controller: controller,
-                        keyboardAppearance: isDarkMode
-                            ? Brightness.dark
-                            : Brightness.light,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: const [MoneyInputFormatter()],
-                        autofocus: true,
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: isDarkMode ? Colors.white : Colors.black,
-                        ),
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          hintText: '0',
-                          hintStyle: TextStyle(
-                            color: isDarkMode
-                                ? Colors.grey[600]
-                                : Colors.grey[400],
-                          ),
-                          prefixIcon: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Text(
-                              _currencyCode,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                color: isDarkMode
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
-                              ),
-                            ),
-                          ),
-                          prefixIconConstraints: const BoxConstraints(
-                            minWidth: 44,
-                            minHeight: 0,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 50,
-                      child: ElevatedButton(
-                        onPressed: () async {
-                          final amount = MoneyFormatter.parse(controller.text);
-                          if (amount == null || amount < 0) {
-                            MessageService.showError(
-                              context: context,
-                              message: context.l10n.pleaseEnterValidAmount,
-                            );
-                            return;
-                          }
-                          Navigator.pop(ctx);
-                          HapticFeedback.mediumImpact();
-
-                          setState(() {
-                            if (_budgetData != null) {
-                              final updatedList = _budgetData!.categoryBudgets
-                                  .map((item) {
-                                    if (item.categoryId == cat.categoryId) {
-                                      return item.copyWith(budget: amount);
-                                    }
-                                    return item;
-                                  })
-                                  .toList();
-                              _budgetData = _budgetData!.copyWith(
-                                categoryBudgets: updatedList,
-                              );
-                            }
-                          });
-                          if (_budgetData != null) {
-                            await _repository.updateCategoryBudget(
-                              cat.categoryId,
-                              amount,
-                            );
-                            await WalletCacheService.saveBudget(
-                              _budgetData!.toJson(),
-                            );
-                          }
-
-                          if (mounted) {
-                            MessageService.showSuccess(
-                              context: context,
-                              message: context.l10n.categoryBudgetUpdated,
-                            );
-                          }
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isDarkMode
-                              ? Colors.white
-                              : const Color(0xFF09090B),
-                          foregroundColor: isDarkMode
-                              ? const Color(0xFF09090B)
-                              : Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          elevation: 0,
-                        ),
-                        child: Text(
-                          context.l10n.save,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+    if (!mounted || amount == null) return;
+    HapticFeedback.mediumImpact();
+    await _saveCategoryBudgetFlow(
+      cat.categoryId,
+      amount,
+      isDarkMode: isDarkMode,
+      isAr: isAr,
     );
   }
 
@@ -1032,7 +1849,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                     prefixIcon: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Text(
-                        _currencyCode,
+                        _budgetCurrencyCode,
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w800,
@@ -1063,40 +1880,16 @@ class _BudgetsTabState extends State<BudgetsTab>
                       );
                       return;
                     }
+                    final isAr =
+                        Localizations.localeOf(context).languageCode == 'ar';
                     Navigator.pop(ctx);
                     HapticFeedback.mediumImpact();
-
-                    setState(() {
-                      if (_budgetData != null) {
-                        final updatedList = _budgetData!.categoryBudgets.map((
-                          item,
-                        ) {
-                          if (item.categoryId == cat.categoryId) {
-                            return item.copyWith(budget: amount);
-                          }
-                          return item;
-                        }).toList();
-                        _budgetData = _budgetData!.copyWith(
-                          categoryBudgets: updatedList,
-                        );
-                      }
-                    });
-                    if (_budgetData != null) {
-                      await _repository.updateCategoryBudget(
-                        cat.categoryId,
-                        amount,
-                      );
-                      await WalletCacheService.saveBudget(
-                        _budgetData!.toJson(),
-                      );
-                    }
-
-                    if (mounted) {
-                      MessageService.showSuccess(
-                        context: context,
-                        message: context.l10n.categoryBudgetUpdated,
-                      );
-                    }
+                    await _saveCategoryBudgetFlow(
+                      cat.categoryId,
+                      amount,
+                      isDarkMode: isDarkMode,
+                      isAr: isAr,
+                    );
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: isDarkMode ? Colors.white : Colors.black,
@@ -1125,6 +1918,7 @@ class _BudgetsTabState extends State<BudgetsTab>
   void _showAddMenuAndroid(bool isDarkMode, bool isAr) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         return Container(
@@ -1139,159 +1933,117 @@ class _BudgetsTabState extends State<BudgetsTab>
               width: 1,
             ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
+          child: Material(
+            type: MaterialType.transparency,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: isDarkMode
+                            ? const Color(0xFF2E2E36)
+                            : const Color(0xFFD4D4D8),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: (isDarkMode ? Colors.white : Colors.black)
+                            .withValues(alpha: 0.07),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.add_circle_outline_rounded,
+                        size: 20,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    title: Text(
+                      context.l10n.newCategory,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    subtitle: Text(
+                      context.l10n.addNewCategorySubtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                    ),
+                    trailing: Icon(
+                      appForwardIconOf(context),
+                      size: 14,
+                      color: isDarkMode ? Colors.grey[600] : Colors.grey[400],
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _showAddCategoryDialog(isDarkMode);
+                    },
+                  ),
+                  Divider(
+                    height: 16,
                     color: isDarkMode
-                        ? const Color(0xFF2E2E36)
-                        : const Color(0xFFD4D4D8),
-                    borderRadius: BorderRadius.circular(2),
+                        ? const Color(0xFF27272A)
+                        : const Color(0xFFE4E4E7),
                   ),
-                ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: (isDarkMode ? Colors.white : Colors.black)
+                            .withValues(alpha: 0.07),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.create_new_folder_outlined,
+                        size: 20,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    title: Text(
+                      context.l10n.newGroup,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    subtitle: Text(
+                      context.l10n.createAGroupToOrganizeMultiple,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                    ),
+                    trailing: Icon(
+                      appForwardIconOf(context),
+                      size: 14,
+                      color: isDarkMode ? Colors.grey[600] : Colors.grey[400],
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _showAddGroupDialog(isDarkMode);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                ],
               ),
-              const SizedBox(height: 18),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: (isDarkMode ? Colors.white : Colors.black)
-                        .withValues(alpha: 0.07),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.add_circle_outline_rounded,
-                    size: 20,
-                    color: isDarkMode ? Colors.white : Colors.black,
-                  ),
-                ),
-                title: Text(
-                  context.l10n.newCategory,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: isDarkMode ? Colors.white : Colors.black,
-                  ),
-                ),
-                subtitle: Text(
-                  context.l10n.addNewCategorySubtitle,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
-                  ),
-                ),
-                trailing: Icon(
-                  appForwardIconOf(context),
-                  size: 14,
-                  color: isDarkMode ? Colors.grey[600] : Colors.grey[400],
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _showAddCategoryDialog(isDarkMode);
-                },
-              ),
-              Divider(
-                height: 16,
-                color: isDarkMode
-                    ? const Color(0xFF27272A)
-                    : const Color(0xFFE4E4E7),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: (isDarkMode ? Colors.white : Colors.black)
-                        .withValues(alpha: 0.07),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.create_new_folder_outlined,
-                    size: 20,
-                    color: isDarkMode ? Colors.white : Colors.black,
-                  ),
-                ),
-                title: Text(
-                  context.l10n.newGroup,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: isDarkMode ? Colors.white : Colors.black,
-                  ),
-                ),
-                subtitle: Text(
-                  context.l10n.createAGroupToOrganizeMultiple,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
-                  ),
-                ),
-                trailing: Icon(
-                  appForwardIconOf(context),
-                  size: 14,
-                  color: isDarkMode ? Colors.grey[600] : Colors.grey[400],
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _showAddGroupDialog(isDarkMode);
-                },
-              ),
-              Divider(
-                height: 16,
-                color: isDarkMode
-                    ? const Color(0xFF27272A)
-                    : const Color(0xFFE4E4E7),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: (isDarkMode ? Colors.white : Colors.black)
-                        .withValues(alpha: 0.07),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    Icons.tune_rounded,
-                    size: 20,
-                    color: isDarkMode ? Colors.white : Colors.black,
-                  ),
-                ),
-                title: Text(
-                  context.l10n.monthlyBudget,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: isDarkMode ? Colors.white : Colors.black,
-                  ),
-                ),
-                subtitle: Text(
-                  context.l10n.setOrEditOverallMonthlyLimit,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
-                  ),
-                ),
-                trailing: Icon(
-                  appForwardIconOf(context),
-                  size: 14,
-                  color: isDarkMode ? Colors.grey[600] : Colors.grey[400],
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _showSetMonthlyBudgetDialog(isDarkMode);
-                },
-              ),
-              const SizedBox(height: 12),
-            ],
+            ),
           ),
         );
       },
@@ -1299,7 +2051,6 @@ class _BudgetsTabState extends State<BudgetsTab>
   }
 
   Future<void> _showAddGroupDialog(bool isDarkMode) async {
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     await CategoriesManagementScreen.showAddGroupModal(
       context: context,
       isDarkMode: isDarkMode,
@@ -1325,6 +2076,8 @@ class _BudgetsTabState extends State<BudgetsTab>
           return;
         }
         if (sheetContext.mounted) Navigator.pop(sheetContext);
+        await _loadGroups();
+        WalletDataSyncService.notifyDataChanged();
         if (mounted) {
           MessageService.showSuccess(
             context: context,
@@ -1339,7 +2092,6 @@ class _BudgetsTabState extends State<BudgetsTab>
     CategoryGroup group,
     bool isDarkMode,
   ) async {
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     await CategoriesManagementScreen.showEditGroupModal(
       context: context,
       isDarkMode: isDarkMode,
@@ -1364,6 +2116,8 @@ class _BudgetsTabState extends State<BudgetsTab>
           return;
         }
         if (sheetContext.mounted) Navigator.pop(sheetContext);
+        await _loadGroups();
+        WalletDataSyncService.notifyDataChanged();
         if (mounted) {
           MessageService.showSuccess(
             context: context,
@@ -1476,6 +2230,14 @@ class _BudgetsTabState extends State<BudgetsTab>
   }
 
   void _showGroupOptionsMenu(CategoryGroup group, bool isDarkMode, bool isAr) {
+    final currentCap =
+        (_budgetData?.groupBudgets ?? const [])
+            .where((g) => g.groupId == group.id)
+            .firstOrNull
+            ?.budgetAmount ??
+        0.0;
+    final hasBudget = currentCap > 0;
+
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1499,25 +2261,48 @@ class _BudgetsTabState extends State<BudgetsTab>
               ),
               const SizedBox(height: 16),
               ListTile(
+                leading: const Icon(Icons.account_balance_wallet_outlined),
+                title: Text(
+                  hasBudget
+                      ? (isAr ? 'تعديل الميزانية' : 'Edit budget')
+                      : (isAr ? 'تحديد ميزانية' : 'Set budget'),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showSetGroupBudgetDialog(
+                    group,
+                    currentCap,
+                    isDarkMode,
+                    isAr,
+                  );
+                },
+              ),
+              if (hasBudget)
+                ListTile(
+                  leading: const Icon(
+                    Icons.remove_circle_outline_rounded,
+                    color: Colors.redAccent,
+                  ),
+                  title: Text(
+                    isAr ? 'إزالة الميزانية' : 'Remove budget',
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _saveGroupBudgetFlow(
+                      group.id,
+                      0,
+                      isDarkMode: isDarkMode,
+                      isAr: isAr,
+                    );
+                  },
+                ),
+              ListTile(
                 leading: const Icon(Icons.edit_outlined),
                 title: Text(context.l10n.editGroup),
                 onTap: () {
                   Navigator.pop(ctx);
                   _showEditGroupDialog(group, isDarkMode);
-                },
-              ),
-              ListTile(
-                leading: const Icon(
-                  Icons.delete_outline,
-                  color: Colors.redAccent,
-                ),
-                title: Text(
-                  context.l10n.deleteGroup,
-                  style: const TextStyle(color: Colors.redAccent),
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _confirmDeleteGroup(group, isDarkMode);
                 },
               ),
             ],
@@ -1527,559 +2312,34 @@ class _BudgetsTabState extends State<BudgetsTab>
     );
   }
 
-  void _showAddCategoryDialog(bool isDarkMode) {
-    if (Platform.isIOS) {
-      _showIosAddCategoryDialog(isDarkMode);
-    } else {
-      _showAndroidAddCategoryDialog(isDarkMode);
-    }
-  }
-
-  void _showIosAddCategoryDialog(bool isDarkMode) {
-    final nameController = TextEditingController();
-    final budgetController = TextEditingController();
-
-    showGlassModalSheet(
+  Future<void> _showAddCategoryDialog(
+    bool isDarkMode, {
+    String? initialGroupId,
+  }) async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    await CategoriesManagementScreen.showAddCategoryModal(
       context: context,
-      halfSize: 0.60,
-      fullSize: 0.88,
-      builder: (ctx) {
-        return Material(
-          type: MaterialType.transparency,
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          context.l10n.newCategory,
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                            color: isDarkMode
-                                ? Colors.white
-                                : const Color(0xFF09090B),
-                          ),
-                        ),
-                        GlassButton(
-                          width: 44,
-                          height: 44,
-                          shape: const LiquidOval(),
-                          useOwnLayer: true,
-                          quality: GlassQuality.premium,
-                          settings: isDarkMode
-                              ? LiquidGlassSettings.ios27Dark.copyWith(
-                                  glassColor: const Color(0x18FFFFFF),
-                                  frostOpacity: 0.65,
-                                )
-                              : LiquidGlassSettings.ios27Light.copyWith(
-                                  glassColor: const Color(0x80F8F8F8),
-                                  frostOpacity: 0.65,
-                                ),
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            Navigator.pop(ctx);
-                          },
-                          icon: Icon(
-                            CupertinoIcons.xmark,
-                            size: 22,
-                            color: isDarkMode
-                                ? Colors.white
-                                : const Color(0xFF18181B),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      context.l10n.addCategoryToTrackSubtitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      context.l10n.categoryName,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: isDarkMode ? Colors.grey[300] : Colors.grey[800],
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: (isDarkMode ? Colors.white : Colors.black)
-                            .withValues(alpha: isDarkMode ? 0.08 : 0.05),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isDarkMode
-                              ? const Color(0xFF27272A)
-                              : const Color(0xFFE4E4E7),
-                        ),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                      child: AppAdaptiveTextField(
-                        controller: nameController,
-                        keyboardAppearance: isDarkMode
-                            ? Brightness.dark
-                            : Brightness.light,
-                        autofocus: true,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: isDarkMode ? Colors.white : Colors.black,
-                        ),
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          hintText: context.l10n.categoryNameHint,
-                          hintStyle: TextStyle(
-                            color: isDarkMode
-                                ? Colors.grey[600]
-                                : Colors.grey[400],
-                            fontWeight: FontWeight.normal,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      context.l10n.budgetLimitOptional,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: isDarkMode ? Colors.grey[300] : Colors.grey[800],
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: (isDarkMode ? Colors.white : Colors.black)
-                            .withValues(alpha: isDarkMode ? 0.08 : 0.05),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isDarkMode
-                              ? const Color(0xFF27272A)
-                              : const Color(0xFFE4E4E7),
-                        ),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                      child: AppAdaptiveTextField(
-                        controller: budgetController,
-                        keyboardAppearance: isDarkMode
-                            ? Brightness.dark
-                            : Brightness.light,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: const [MoneyInputFormatter()],
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: isDarkMode ? Colors.white : Colors.black,
-                        ),
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          hintText: '0',
-                          hintStyle: TextStyle(
-                            color: isDarkMode
-                                ? Colors.grey[600]
-                                : Colors.grey[400],
-                          ),
-                          prefixIcon: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Text(
-                              _currencyCode,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: isDarkMode
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
-                              ),
-                            ),
-                          ),
-                          prefixIconConstraints: const BoxConstraints(
-                            minWidth: 44,
-                            minHeight: 0,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 50,
-                      child: ElevatedButton(
-                        onPressed: () async {
-                          final name = nameController.text.trim();
-                          if (name.isEmpty) {
-                            MessageService.showError(
-                              context: context,
-                              message: context.l10n.pleaseEnterCategoryName,
-                            );
-                            return;
-                          }
-                          final budgetVal =
-                              MoneyFormatter.parse(budgetController.text) ??
-                              0.0;
-                          Navigator.pop(ctx);
-                          HapticFeedback.mediumImpact();
-
-                          final currentCats =
-                              _budgetData?.categoryBudgets ?? [];
-                          final maxId = currentCats.fold<int>(
-                            0,
-                            (prev, c) =>
-                                c.categoryId > prev ? c.categoryId : prev,
-                          );
-                          final newCat = CategoryBudgetDto(
-                            id: maxId + 1,
-                            categoryId: maxId + 1,
-                            categoryNameAr: name,
-                            categoryNameEn: name,
-                            budget: budgetVal,
-                            spent: 0.0,
-                          );
-
-                          setState(() {
-                            if (_budgetData != null) {
-                              _budgetData = _budgetData!.copyWith(
-                                categoryBudgets: [
-                                  ..._budgetData!.categoryBudgets,
-                                  newCat,
-                                ],
-                              );
-                            }
-                          });
-                          if (_budgetData != null) {
-                            await _repository.updateMonthlyBudget(0.0);
-                            await WalletCacheService.saveBudget(
-                              _budgetData!.toJson(),
-                            );
-                          }
-                          if (mounted) {
-                            MessageService.showSuccess(
-                              context: context,
-                              message: context.l10n.categoryAddedSuccess,
-                            );
-                          }
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isDarkMode
-                              ? Colors.white
-                              : const Color(0xFF09090B),
-                          foregroundColor: isDarkMode
-                              ? const Color(0xFF09090B)
-                              : Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          elevation: 0,
-                        ),
-                        child: Text(
-                          context.l10n.addCategory,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+      isDarkMode: isDarkMode,
+      initialGroupId: initialGroupId,
+      onSaveWithGroup: (name, iconIndex, groupId, sheetContext) async {
+        final trimmed = name.trim();
+        if (trimmed.isEmpty) {
+          MessageService.showWarning(
+            context: context,
+            message: context.l10n.pleaseEnterCategoryName,
+          );
+          return;
+        }
+        final ok = await _createCategoryFromBudgetFlow(
+          name: trimmed,
+          groupId: groupId,
+          budgetAmount: 0,
+          isDarkMode: isDarkMode,
+          isAr: isAr,
         );
-      },
-    );
-  }
-
-  void _showAndroidAddCategoryDialog(bool isDarkMode) {
-    final nameController = TextEditingController();
-    final budgetController = TextEditingController();
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (dialogCtx, setModalState) {
-            final bottomInset = MediaQuery.of(dialogCtx).viewInsets.bottom;
-
-            return Container(
-              padding: EdgeInsets.only(
-                left: 22,
-                right: 22,
-                top: 20,
-                bottom: bottomInset > 0 ? bottomInset + 16 : 32,
-              ),
-              decoration: BoxDecoration(
-                color: isDarkMode ? const Color(0xFF141418) : Colors.white,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(28),
-                ),
-                border: Border.all(
-                  color: isDarkMode
-                      ? const Color(0xFF27272A)
-                      : const Color(0xFFE4E4E7),
-                  width: 1,
-                ),
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 38,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: isDarkMode
-                              ? const Color(0xFF2E2E36)
-                              : const Color(0xFFD4D4D8),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      context.l10n.newCategory,
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                        color: isDarkMode ? Colors.white : Colors.black,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      context.l10n.addCategoryToTrackSubtitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      context.l10n.categoryName,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: isDarkMode ? Colors.grey[300] : Colors.grey[800],
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: isDarkMode
-                            ? const Color(0xFF09090B)
-                            : const Color(0xFFF4F4F5),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isDarkMode
-                              ? const Color(0xFF27272A)
-                              : const Color(0xFFE4E4E7),
-                        ),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                      child: AppAdaptiveTextField(
-                        controller: nameController,
-                        keyboardAppearance: isDarkMode
-                            ? Brightness.dark
-                            : Brightness.light,
-                        autofocus: true,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: isDarkMode ? Colors.white : Colors.black,
-                        ),
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          hintText: context.l10n.categoryNameHint,
-                          hintStyle: TextStyle(
-                            color: isDarkMode
-                                ? Colors.grey[600]
-                                : Colors.grey[400],
-                            fontWeight: FontWeight.normal,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      context.l10n.budgetLimitOptional,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: isDarkMode ? Colors.grey[300] : Colors.grey[800],
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: isDarkMode
-                            ? const Color(0xFF09090B)
-                            : const Color(0xFFF4F4F5),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isDarkMode
-                              ? const Color(0xFF27272A)
-                              : const Color(0xFFE4E4E7),
-                        ),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                      child: AppAdaptiveTextField(
-                        controller: budgetController,
-                        keyboardAppearance: isDarkMode
-                            ? Brightness.dark
-                            : Brightness.light,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: const [MoneyInputFormatter()],
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: isDarkMode ? Colors.white : Colors.black,
-                        ),
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          hintText: '0',
-                          hintStyle: TextStyle(
-                            color: isDarkMode
-                                ? Colors.grey[600]
-                                : Colors.grey[400],
-                          ),
-                          prefixIcon: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Text(
-                              _currencyCode,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: isDarkMode
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
-                              ),
-                            ),
-                          ),
-                          prefixIconConstraints: const BoxConstraints(
-                            minWidth: 44,
-                            minHeight: 0,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 50,
-                      child: ElevatedButton(
-                        onPressed: () async {
-                          final name = nameController.text.trim();
-                          if (name.isEmpty) {
-                            MessageService.showError(
-                              context: context,
-                              message: context.l10n.pleaseEnterCategoryName,
-                            );
-                            return;
-                          }
-                          final budgetVal =
-                              MoneyFormatter.parse(budgetController.text) ??
-                              0.0;
-                          Navigator.pop(ctx);
-                          HapticFeedback.mediumImpact();
-
-                          final currentCats =
-                              _budgetData?.categoryBudgets ?? [];
-                          final maxId = currentCats.fold<int>(
-                            0,
-                            (prev, c) =>
-                                c.categoryId > prev ? c.categoryId : prev,
-                          );
-                          final newCat = CategoryBudgetDto(
-                            id: maxId + 1,
-                            categoryId: maxId + 1,
-                            categoryNameAr: name,
-                            categoryNameEn: name,
-                            budget: budgetVal,
-                            spent: 0.0,
-                          );
-
-                          setState(() {
-                            if (_budgetData != null) {
-                              _budgetData = _budgetData!.copyWith(
-                                categoryBudgets: [
-                                  ..._budgetData!.categoryBudgets,
-                                  newCat,
-                                ],
-                              );
-                            }
-                          });
-                          if (_budgetData != null) {
-                            await WalletCacheService.saveBudget(
-                              _budgetData!.toJson(),
-                            );
-                          }
-                          if (mounted) {
-                            MessageService.showSuccess(
-                              context: context,
-                              message: context.l10n.categoryAddedSuccess,
-                            );
-                          }
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: isDarkMode
-                              ? Colors.white
-                              : Colors.black,
-                          foregroundColor: isDarkMode
-                              ? Colors.black
-                              : Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          elevation: 0,
-                        ),
-                        child: Text(
-                          context.l10n.addCategory,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
+        if (ok && sheetContext.mounted) {
+          Navigator.pop(sheetContext);
+        }
       },
     );
   }
@@ -2106,23 +2366,7 @@ class _BudgetsTabState extends State<BudgetsTab>
             role: NeoDialogActionRole.destructive,
             onPressed: () async {
               HapticFeedback.mediumImpact();
-              setState(() {
-                if (_budgetData != null) {
-                  final updated = _budgetData!.categoryBudgets
-                      .where((item) => item.categoryId != cat.categoryId)
-                      .toList();
-                  _budgetData = _budgetData!.copyWith(categoryBudgets: updated);
-                }
-              });
-              if (_budgetData != null) {
-                await WalletCacheService.saveBudget(_budgetData!.toJson());
-              }
-              if (mounted) {
-                MessageService.showSuccess(
-                  context: context,
-                  message: context.l10n.categoryDeletedSuccess,
-                );
-              }
+              await _deleteCategoryFromBudgetFlow(cat);
             },
           ),
         ],
@@ -2165,23 +2409,7 @@ class _BudgetsTabState extends State<BudgetsTab>
             onPressed: () async {
               Navigator.pop(ctx);
               HapticFeedback.mediumImpact();
-              setState(() {
-                if (_budgetData != null) {
-                  final updated = _budgetData!.categoryBudgets
-                      .where((item) => item.categoryId != cat.categoryId)
-                      .toList();
-                  _budgetData = _budgetData!.copyWith(categoryBudgets: updated);
-                }
-              });
-              if (_budgetData != null) {
-                await WalletCacheService.saveBudget(_budgetData!.toJson());
-              }
-              if (mounted) {
-                MessageService.showSuccess(
-                  context: context,
-                  message: context.l10n.categoryDeletedSuccess,
-                );
-              }
+              await _deleteCategoryFromBudgetFlow(cat);
             },
             child: Text(
               context.l10n.delete,
@@ -2212,9 +2440,9 @@ class _BudgetsTabState extends State<BudgetsTab>
     final name = isAr ? cat.categoryNameAr : cat.categoryNameEn;
     final icon = _getCategoryIcon(cat.categoryId, name);
     final hasBudget = cat.budget > 0;
+    final currentGroupId = _categoryGroupMap[cat.categoryId];
 
-    showGlassModalSheet(
-      context: context,
+    _presentBudgetGlassSheet(
       halfSize: 0.38,
       fullSize: 0.50,
       builder: (ctx) {
@@ -2283,7 +2511,9 @@ class _BudgetsTabState extends State<BudgetsTab>
                     ),
                     title: Text(
                       hasBudget
-                          ? context.l10n.editBudget
+                          ? (isAr
+                                ? 'تعديل الميزانية (${_formatAmount(cat.budget)})'
+                                : 'Edit budget (${_formatAmount(cat.budget)})')
                           : context.l10n.setBudget,
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
@@ -2296,6 +2526,76 @@ class _BudgetsTabState extends State<BudgetsTab>
                       _showSetCategoryBudgetDialog(cat, isDarkMode);
                     },
                   ),
+                  if (hasBudget)
+                    CupertinoListTile(
+                      leading: const Icon(
+                        CupertinoIcons.minus_circle,
+                        size: 20,
+                        color: CupertinoColors.destructiveRed,
+                      ),
+                      title: Text(
+                        isAr ? 'إزالة الميزانية' : 'Remove budget',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: CupertinoColors.destructiveRed,
+                        ),
+                      ),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _saveCategoryBudgetFlow(
+                          cat.categoryId,
+                          0,
+                          isDarkMode: isDarkMode,
+                          isAr: isAr,
+                        );
+                      },
+                    ),
+                  if (_groups.isNotEmpty)
+                    CupertinoListTile(
+                      leading: Icon(
+                        CupertinoIcons.folder,
+                        size: 20,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                      title: Text(
+                        isAr ? 'تغيير المجموعة' : 'Change group',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _showMoveCategoryToGroupSheet(cat, isDarkMode, isAr);
+                      },
+                    ),
+                  if (currentGroupId != null)
+                    CupertinoListTile(
+                      leading: Icon(
+                        CupertinoIcons.folder_badge_minus,
+                        size: 20,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                      title: Text(
+                        isAr ? 'إزالة من المجموعة' : 'Remove from group',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      trailing: const CupertinoListTileChevron(),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _moveCategoryToGroupFlow(
+                          cat,
+                          null,
+                          isDarkMode: isDarkMode,
+                          isAr: isAr,
+                        );
+                      },
+                    ),
                   CupertinoListTile(
                     leading: const Icon(
                       CupertinoIcons.trash,
@@ -2332,9 +2632,11 @@ class _BudgetsTabState extends State<BudgetsTab>
     final name = isAr ? cat.categoryNameAr : cat.categoryNameEn;
     final icon = _getCategoryIcon(cat.categoryId, name);
     final hasBudget = cat.budget > 0;
+    final currentGroupId = _categoryGroupMap[cat.categoryId];
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         return Container(
@@ -2349,149 +2651,272 @@ class _BudgetsTabState extends State<BudgetsTab>
               width: 1,
             ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: isDarkMode
-                        ? const Color(0xFF2E2E36)
-                        : const Color(0xFFD4D4D8),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
+          child: Material(
+            type: MaterialType.transparency,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: (isDarkMode ? Colors.white : Colors.black)
-                          .withValues(alpha: 0.07),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      icon,
-                      size: 20,
-                      color: isDarkMode ? Colors.white : Colors.black,
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: isDarkMode
+                            ? const Color(0xFF2E2E36)
+                            : const Color(0xFFD4D4D8),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: isDarkMode ? Colors.white : Colors.black,
-                          ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: (isDarkMode ? Colors.white : Colors.black)
+                              .withValues(alpha: 0.07),
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          hasBudget
-                              ? context.l10n.currentLimitAmount(
-                                  _formatAmount(cat.budget),
-                                )
-                              : context.l10n.noLimitSet,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDarkMode
-                                ? Colors.grey[400]
-                                : Colors.grey[600],
-                          ),
+                        child: Icon(
+                          icon,
+                          size: 20,
+                          color: isDarkMode ? Colors.white : Colors.black,
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              name,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: isDarkMode ? Colors.white : Colors.black,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              hasBudget
+                                  ? context.l10n.currentLimitAmount(
+                                      _formatAmount(cat.budget),
+                                    )
+                                  : context.l10n.noLimitSet,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDarkMode
+                                    ? Colors.grey[400]
+                                    : Colors.grey[600],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 20),
+                  Divider(
+                    height: 1,
+                    color: isDarkMode
+                        ? const Color(0xFF27272A)
+                        : const Color(0xFFE4E4E7),
+                  ),
+                  const SizedBox(height: 10),
+                  // 1. تحديد أو تعديل الميزانية
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: (isDarkMode ? Colors.white : Colors.black)
+                            .withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        Icons.edit_outlined,
+                        size: 18,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    title: Text(
+                      hasBudget
+                          ? (isAr
+                                ? 'تعديل الميزانية (${_formatAmount(cat.budget)})'
+                                : 'Edit budget (${_formatAmount(cat.budget)})')
+                          : context.l10n.setBudget,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    trailing: Icon(
+                      appForwardIconOf(context),
+                      size: 14,
+                      color: isDarkMode ? Colors.grey[600] : Colors.grey[400],
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _showSetCategoryBudgetDialog(cat, isDarkMode);
+                    },
+                  ),
+                  if (hasBudget)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: Colors.red.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.remove_circle_outline_rounded,
+                          size: 18,
+                          color: Colors.redAccent,
+                        ),
+                      ),
+                      title: Text(
+                        isAr ? 'إزالة الميزانية' : 'Remove budget',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.redAccent,
+                        ),
+                      ),
+                      trailing: Icon(
+                        appForwardIconOf(context),
+                        size: 14,
+                        color: Colors.redAccent,
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _saveCategoryBudgetFlow(
+                          cat.categoryId,
+                          0,
+                          isDarkMode: isDarkMode,
+                          isAr: isAr,
+                        );
+                      },
+                    ),
+                  if (_groups.isNotEmpty)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: (isDarkMode ? Colors.white : Colors.black)
+                              .withValues(alpha: 0.06),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          Icons.folder_outlined,
+                          size: 18,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      title: Text(
+                        isAr ? 'تغيير المجموعة' : 'Change group',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      trailing: Icon(
+                        appForwardIconOf(context),
+                        size: 14,
+                        color: isDarkMode ? Colors.grey[600] : Colors.grey[400],
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _showMoveCategoryToGroupSheet(cat, isDarkMode, isAr);
+                      },
+                    ),
+                  if (currentGroupId != null)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: (isDarkMode ? Colors.white : Colors.black)
+                              .withValues(alpha: 0.06),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          Icons.drive_file_move_rtl_outlined,
+                          size: 18,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      title: Text(
+                        isAr ? 'إزالة من المجموعة' : 'Remove from group',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      trailing: Icon(
+                        appForwardIconOf(context),
+                        size: 14,
+                        color: isDarkMode ? Colors.grey[600] : Colors.grey[400],
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _moveCategoryToGroupFlow(
+                          cat,
+                          null,
+                          isDarkMode: isDarkMode,
+                          isAr: isAr,
+                        );
+                      },
+                    ),
+                  // 2. حذف الفئة
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: Colors.red.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.delete_outline_rounded,
+                        size: 18,
+                        color: Colors.redAccent,
+                      ),
+                    ),
+                    title: Text(
+                      context.l10n.deleteCategory,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.redAccent,
+                      ),
+                    ),
+                    trailing: Icon(
+                      appForwardIconOf(context),
+                      size: 14,
+                      color: Colors.redAccent,
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _confirmDeleteCategory(cat, isDarkMode);
+                    },
+                  ),
+                  const SizedBox(height: 12),
                 ],
               ),
-              const SizedBox(height: 20),
-              Divider(
-                height: 1,
-                color: isDarkMode
-                    ? const Color(0xFF27272A)
-                    : const Color(0xFFE4E4E7),
-              ),
-              const SizedBox(height: 10),
-              // 1. تحديد الميزانية
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: (isDarkMode ? Colors.white : Colors.black)
-                        .withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.edit_outlined,
-                    size: 18,
-                    color: isDarkMode ? Colors.white : Colors.black,
-                  ),
-                ),
-                title: Text(
-                  hasBudget ? context.l10n.editBudget : context.l10n.setBudget,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: isDarkMode ? Colors.white : Colors.black,
-                  ),
-                ),
-                trailing: Icon(
-                  appForwardIconOf(context),
-                  size: 14,
-                  color: isDarkMode ? Colors.grey[600] : Colors.grey[400],
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _showSetCategoryBudgetDialog(cat, isDarkMode);
-                },
-              ),
-              // 2. حذف الفئة
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: Colors.red.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    Icons.delete_outline_rounded,
-                    size: 18,
-                    color: Colors.redAccent,
-                  ),
-                ),
-                title: Text(
-                  context.l10n.deleteCategory,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.redAccent,
-                  ),
-                ),
-                trailing: Icon(
-                  appForwardIconOf(context),
-                  size: 14,
-                  color: Colors.redAccent,
-                ),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _confirmDeleteCategory(cat, isDarkMode);
-                },
-              ),
-              const SizedBox(height: 12),
-            ],
+            ),
           ),
         );
       },
@@ -2516,20 +2941,26 @@ class _BudgetsTabState extends State<BudgetsTab>
       backgroundColor: bgColor,
       resizeToAvoidBottomInset: !isIOS,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        titleSpacing: 16,
         title: Text(
           context.l10n.budgets,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 18,
+            fontSize: 20,
             fontWeight: FontWeight.w800,
-            letterSpacing: -0.3,
+            letterSpacing: -0.4,
             color: isDarkMode ? Colors.white : const Color(0xFF09090B),
           ),
         ),
-        centerTitle: true,
+        centerTitle: false,
         backgroundColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         actions: [
+          Center(child: _buildHeaderMonthPill(isDarkMode, isAr, borderColor)),
+          const SizedBox(width: 8),
           Center(
             child: isIOS
                 ? GlassContainer(
@@ -2537,31 +2968,22 @@ class _BudgetsTabState extends State<BudgetsTab>
                     height: 38,
                     shape: const LiquidOval(),
                     useOwnLayer: true,
-                    platformViewBackdrop: true,
-                    settings: LiquidGlassSettings(
-                      thickness: 14,
-                      blur: 10,
-                      glassColor: isDarkMode
-                          ? Colors.white.withValues(alpha: 0.12)
-                          : Colors.white.withValues(alpha: 0.85),
-                    ),
+                    quality: GlassQuality.premium,
+                    settings: isDarkMode
+                        ? LiquidGlassSettings.ios27Dark
+                        : LiquidGlassSettings.ios27Light,
                     child: Center(
                       child: IosSingleTapContextMenu(
                         actions: [
-                          IosContextMenuAction(
-                            id: 'new_category',
-                            title: context.l10n.newCategory,
-                            iconSystemName: 'plus.circle',
-                          ),
                           IosContextMenuAction(
                             id: 'new_group',
                             title: context.l10n.newGroup,
                             iconSystemName: 'folder.badge.plus',
                           ),
                           IosContextMenuAction(
-                            id: 'monthly_budget',
-                            title: context.l10n.monthlyBudget,
-                            iconSystemName: 'slider.horizontal.3',
+                            id: 'new_category',
+                            title: context.l10n.newCategory,
+                            iconSystemName: 'plus.circle',
                           ),
                         ],
                         onSelected: (id) {
@@ -2569,8 +2991,6 @@ class _BudgetsTabState extends State<BudgetsTab>
                             _showAddCategoryDialog(isDarkMode);
                           } else if (id == 'new_group') {
                             _showAddGroupDialog(isDarkMode);
-                          } else if (id == 'monthly_budget') {
-                            _showSetMonthlyBudgetDialog(isDarkMode);
                           }
                         },
                         child: SizedBox(
@@ -2578,8 +2998,8 @@ class _BudgetsTabState extends State<BudgetsTab>
                           height: 38,
                           child: Center(
                             child: Icon(
-                              Icons.add_rounded,
-                              size: 20,
+                              CupertinoIcons.add,
+                              size: 19,
                               color: isDarkMode
                                   ? Colors.white
                                   : const Color(0xFF09090B),
@@ -2626,7 +3046,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                   onRefresh: () => _loadBudget(forceRefresh: true),
                 ),
                 SliverToBoxAdapter(
-                  child: _isLoading
+                  child: (_isLoading && _budgetData == null)
                       ? const SizedBox(
                           height: 300,
                           child: Center(child: AppProgressIndicator()),
@@ -2646,7 +3066,7 @@ class _BudgetsTabState extends State<BudgetsTab>
               backgroundColor: isDarkMode
                   ? const Color(0xFF141418)
                   : Colors.white,
-              child: _isLoading
+              child: (_isLoading && _budgetData == null)
                   ? const Center(child: AppProgressIndicator())
                   : _buildContent(
                       isDarkMode,
@@ -2666,25 +3086,50 @@ class _BudgetsTabState extends State<BudgetsTab>
   }) {
     final data = _budgetData ?? BudgetDto.defaultSeed();
     final monthlyBudget = data.monthlyBudget;
-    final hasMonthlyBudget = monthlyBudget > 0;
+    final hasMonthlyBudget = data.isMonthlyBudgetSet && monthlyBudget > 0;
     final currentSpending = data.currentSpending;
-    final remaining = (monthlyBudget - currentSpending).clamp(
-      0.0,
-      double.infinity,
-    );
+    final rawRemaining = monthlyBudget - currentSpending;
+    final remaining = rawRemaining.clamp(0.0, double.infinity);
+    final overAmount = rawRemaining < 0 ? rawRemaining.abs() : 0.0;
     final ratio = monthlyBudget > 0
         ? (currentSpending / monthlyBudget).clamp(0.0, 1.0)
         : 0.0;
     final percentage = (ratio * 100).toInt();
-    final isOverBudget = monthlyBudget > 0 && currentSpending > monthlyBudget;
+    final isOverBudget = hasMonthlyBudget && currentSpending > monthlyBudget;
 
-    // Daily safe spend calculation
+    // Period days left using server periodEnd when available
     final now = DateTime.now();
-    final lastDayOfMonth = DateTime(now.year, now.month + 1, 0).day;
-    final daysLeft = (lastDayOfMonth - now.day + 1).clamp(1, 31);
+    final periodEndLocal = data.periodEnd?.toLocal();
+    final daysLeft = periodEndLocal != null
+        ? (periodEndLocal
+                      .difference(DateTime(now.year, now.month, now.day))
+                      .inDays +
+                  1)
+              .clamp(1, 31)
+        : (DateTime(_selectedYear, _selectedMonth + 1, 0).day - now.day + 1)
+              .clamp(1, 31);
     final dailySafeSpend = remaining / daysLeft;
 
     final categories = data.categoryBudgets;
+    final unbudgetedCount = categories.where((c) => c.budget <= 0).length;
+    final cappedGroupIds = data.groupBudgets
+        .where((group) => group.budgetAmount > 0)
+        .map((group) => group.groupId)
+        .toSet();
+    final totalCategoryAllocated = categories
+        .where(
+          (category) =>
+              category.groupId == null ||
+              !cappedGroupIds.contains(category.groupId),
+        )
+        .fold<double>(0.0, (sum, c) => sum + (c.budget > 0 ? c.budget : 0.0));
+    final totalGroupAllocated = data.groupBudgets.fold<double>(
+      0.0,
+      (sum, g) => sum + (g.budgetAmount > 0 ? g.budgetAmount : 0.0),
+    );
+    final unassignedAmount = hasMonthlyBudget
+        ? (monthlyBudget - (totalCategoryAllocated + totalGroupAllocated))
+        : 0.0;
 
     final content = Padding(
       padding: const EdgeInsets.only(left: 12, right: 12, top: 8, bottom: 120),
@@ -2692,6 +3137,39 @@ class _BudgetsTabState extends State<BudgetsTab>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // ================= 0. CYCLE / ERROR STATUS (IF ANY) =================
+            if (data.billingCycleStartDay > 1 &&
+                data.periodStart != null &&
+                data.periodEnd != null) ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8, left: 4, right: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      isAr
+                          ? 'الدورة: ${_formatShortDate(data.periodStart!.toLocal(), isAr)} – ${_formatShortDate(data.periodEnd!.toLocal(), isAr)}'
+                          : 'Cycle: ${_formatShortDate(data.periodStart!.toLocal(), isAr)} – ${_formatShortDate(data.periodEnd!.toLocal(), isAr)}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                    ),
+                    if (_isBackgroundRefreshing)
+                      const SizedBox(
+                        width: 11,
+                        height: 11,
+                        child: CircularProgressIndicator(strokeWidth: 1.8),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            if (_loadError != null) ...[
+              _buildErrorBanner(isDarkMode, isAr, borderColor),
+              const SizedBox(height: 10),
+            ],
             // ================= 1. HERO MONTHLY BUDGET CARD =================
             Container(
               width: double.infinity,
@@ -2753,7 +3231,13 @@ class _BudgetsTabState extends State<BudgetsTab>
                                       ),
                                       const SizedBox(width: 10),
                                       Text(
-                                        context.l10n.monthlySpendingBudget,
+                                        isAr
+                                            ? (isOverBudget
+                                                  ? 'تجاوزت الميزانية بـ'
+                                                  : 'المتبقي للصرف')
+                                            : (isOverBudget
+                                                  ? 'Over budget by'
+                                                  : 'Left to spend'),
                                         style: TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w700,
@@ -2823,29 +3307,89 @@ class _BudgetsTabState extends State<BudgetsTab>
                                 textBaseline: TextBaseline.alphabetic,
                                 children: [
                                   Text(
-                                    _formatAmount(currentSpending),
+                                    isOverBudget
+                                        ? '-${_formatAmount(overAmount)}'
+                                        : _formatAmount(remaining),
                                     style: TextStyle(
                                       fontSize: 27,
                                       fontWeight: FontWeight.w900,
                                       letterSpacing: -0.6,
-                                      color: isDarkMode
-                                          ? Colors.white
-                                          : Colors.black,
+                                      color: isOverBudget
+                                          ? Colors.redAccent
+                                          : (isDarkMode
+                                                ? Colors.white
+                                                : Colors.black),
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    context.l10n.ofMonthlyBudget(
-                                      _formatAmount(monthlyBudget),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      isAr
+                                          ? 'صرفت ${_formatAmount(currentSpending)} من ${_formatAmount(monthlyBudget)}'
+                                          : 'Spent ${_formatAmount(currentSpending)} of ${_formatAmount(monthlyBudget)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: isDarkMode
+                                            ? Colors.grey[400]
+                                            : Colors.grey[600],
+                                      ),
                                     ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    isAr
+                                        ? 'على مستوى كل الحسابات'
+                                        : 'Across all your accounts',
                                     style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
                                       color: isDarkMode
-                                          ? Colors.grey[400]
+                                          ? Colors.grey[500]
                                           : Colors.grey[600],
                                     ),
                                   ),
+                                  if (unbudgetedCount > 0)
+                                    Text(
+                                      isAr
+                                          ? '• $unbudgetedCount فئات بلا حد'
+                                          : '• $unbudgetedCount unbudgeted',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: isDarkMode
+                                            ? Colors.grey[400]
+                                            : Colors.grey[600],
+                                      ),
+                                    ),
+                                  if (unassignedAmount.abs() >= 1)
+                                    Text(
+                                      isAr
+                                          ? (unassignedAmount >= 0
+                                                ? '• غير مخصص: ${_formatAmount(unassignedAmount)}'
+                                                : '• مخصص بزيادة: ${_formatAmount(unassignedAmount.abs())}')
+                                          : (unassignedAmount >= 0
+                                                ? '• Unassigned: ${_formatAmount(unassignedAmount)}'
+                                                : '• Over-allocated: ${_formatAmount(unassignedAmount.abs())}'),
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: unassignedAmount < 0
+                                            ? Colors.amber[600]
+                                            : (isDarkMode
+                                                  ? Colors.grey[400]
+                                                  : Colors.grey[600]),
+                                      ),
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 12),
@@ -2983,185 +3527,251 @@ class _BudgetsTabState extends State<BudgetsTab>
                         ),
                       ),
                     )
-                  : Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                context.l10n.monthlySpendingBudget,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: isDarkMode
-                                      ? Colors.grey[400]
-                                      : Colors.grey[600],
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isDarkMode
-                                      ? const Color(0xFF222228)
-                                      : const Color(0xFFF4F4F5),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  context.l10n.notSet,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: isDarkMode
-                                        ? Colors.grey[400]
-                                        : Colors.grey[600],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.baseline,
-                            textBaseline: TextBaseline.alphabetic,
-                            children: [
-                              Text(
-                                _formatAmount(currentSpending),
-                                style: TextStyle(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: -0.6,
-                                  color: isDarkMode
-                                      ? Colors.white
-                                      : Colors.black,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                context.l10n.totalSpentThisMonth,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: isDarkMode
-                                      ? Colors.grey[500]
-                                      : Colors.grey[600],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          InkWell(
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              _showSetMonthlyBudgetDialog(isDarkMode);
-                            },
-                            borderRadius: BorderRadius.circular(14),
-                            child: Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 11,
-                              ),
-                              decoration: BoxDecoration(
-                                color: isDarkMode
-                                    ? const Color(0xFF1B1B22)
-                                    : const Color(0xFFF8F9FA),
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: borderColor,
-                                  width: 0.8,
-                                ),
+                  : Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(22),
+                      child: InkWell(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          _showSetMonthlyBudgetDialog(isDarkMode);
+                        },
+                        borderRadius: BorderRadius.circular(22),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                18,
+                                18,
+                                18,
+                                16,
                               ),
                               child: Row(
                                 children: [
-                                  Container(
-                                    width: 36,
-                                    height: 36,
-                                    decoration: BoxDecoration(
-                                      color:
-                                          (isDarkMode
-                                                  ? Colors.white
-                                                  : Colors.black)
-                                              .withValues(alpha: 0.08),
-                                      borderRadius: BorderRadius.circular(11),
-                                    ),
-                                    child: Icon(
-                                      Icons.add_chart_rounded,
-                                      size: 18,
-                                      color: isDarkMode
-                                          ? Colors.white
-                                          : Colors.black,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          context.l10n.setMonthlyBudget,
+                                          isAr
+                                              ? 'مصروف ${DateFormat('MMMM', 'ar').format(DateTime(_selectedYear, _selectedMonth, 1))}'
+                                              : '${DateFormat('MMMM', 'en').format(DateTime(_selectedYear, _selectedMonth, 1))} spending',
                                           style: TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w800,
-                                            color: isDarkMode
-                                                ? Colors.white
-                                                : Colors.black,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          context.l10n.setLimitToTrackSafeSpend,
-                                          style: TextStyle(
-                                            fontSize: 11,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
                                             color: isDarkMode
                                                 ? Colors.grey[400]
                                                 : Colors.grey[600],
                                           ),
                                         ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          _formatAmount(currentSpending),
+                                          style: TextStyle(
+                                            fontSize: 27,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: -0.7,
+                                            color: isDarkMode
+                                                ? Colors.white
+                                                : Colors.black,
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 11,
-                                      vertical: 6.5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: isDarkMode
-                                          ? Colors.white
-                                          : Colors.black,
-                                      borderRadius: BorderRadius.circular(9),
-                                    ),
-                                    child: Text(
-                                      context.l10n.selectAction,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w800,
+                                  const SizedBox(width: 16),
+                                  SizedBox(
+                                    width: 60,
+                                    height: 60,
+                                    child: CustomPaint(
+                                      painter: _DashedRingPainter(
                                         color: isDarkMode
-                                            ? Colors.black
-                                            : Colors.white,
+                                            ? const Color(0xFF2E2E36)
+                                            : const Color(0xFFD4D4D8),
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          isAr ? 'بلا حد' : 'No cap',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: isDarkMode
+                                                ? Colors.grey[400]
+                                                : Colors.grey[600],
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                          ),
-                        ],
+                            Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: isDarkMode
+                                  ? const Color(0xFF222228)
+                                  : const Color(0xFFF1F1F4),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                18,
+                                12,
+                                18,
+                                13,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      isAr
+                                          ? 'اضبط ميزانية الشهر لتتبع المتبقي'
+                                          : 'Set a monthly limit to track what\'s left',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: isDarkMode
+                                            ? Colors.grey[200]
+                                            : const Color(0xFF27272A),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    isAr ? 'تحديد' : 'Set',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: isDarkMode
+                                          ? Colors.white
+                                          : const Color(0xFF09090B),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    appForwardIconOf(context),
+                                    size: 13,
+                                    color: isDarkMode
+                                        ? Colors.grey[400]
+                                        : Colors.grey[600],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
             ),
 
+            if (data.hasUnconvertedCurrencies) ...[
+              const SizedBox(height: 12),
+              Container(
+                key: const Key('budget_unconverted_warning'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: isDarkMode
+                      ? const Color(0xFF2B2419)
+                      : const Color(0xFFFFF5DF),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isDarkMode
+                        ? const Color(0xFF6A5124)
+                        : const Color(0xFFE8C987),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.info_outline_rounded,
+                      size: 19,
+                      color: Color(0xFFD69B29),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        isAr
+                            ? 'فيه حركات بعملة أجنبية لم تُحتسب لعدم توفر سعر الصرف. إجمالي المصروفات المعروض قد يكون غير مكتمل.'
+                            : 'Some foreign-currency transactions are excluded because an exchange rate is unavailable. The spending total may be incomplete.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: isDarkMode
+                              ? const Color(0xFFF3E2B8)
+                              : const Color(0xFF634A19),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (data.otherSpending > 0) ...[
+              const SizedBox(height: 12),
+              Container(
+                key: const Key('budget_other_spending'),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 13,
+                ),
+                decoration: BoxDecoration(
+                  color: isDarkMode ? const Color(0xFF141418) : Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: borderColor),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isAr ? 'مصروفات أخرى' : 'Other spending',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: isDarkMode ? Colors.white : Colors.black,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            isAr
+                                ? 'حركات بلا تصنيف أو بتصنيف غير ظاهر'
+                                : 'Transactions without a visible category',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: isDarkMode
+                                  ? Colors.grey[400]
+                                  : Colors.grey[600],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      _formatAmount(data.otherSpending),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
             const SizedBox(height: 22),
 
-            // ================= 2. CATEGORY BUDGETS HEADER =================
+            // ================= 2. CATEGORY BUDGETS HEADER + FILTERS =================
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -3191,7 +3801,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        '${categories.length}',
+                        '${_categoryFilter == _BudgetCategoryFilter.noBudget ? unbudgetedCount : categories.length}',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -3203,113 +3813,149 @@ class _BudgetsTabState extends State<BudgetsTab>
                     ),
                   ],
                 ),
-                Text(
-                  context.l10n.tapToEdit,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: isDarkMode ? Colors.grey[500] : Colors.grey[600],
-                  ),
-                ),
               ],
+            ),
+
+            const SizedBox(height: 10),
+
+            _buildCategoryFilterTabs(
+              allLabel: isAr
+                  ? 'الكل (${categories.length})'
+                  : 'All (${categories.length})',
+              noBudgetLabel: isAr
+                  ? 'بلا حد ($unbudgetedCount)'
+                  : 'No Budget ($unbudgetedCount)',
+              isDarkMode: isDarkMode,
+              borderColor: borderColor,
             ),
 
             const SizedBox(height: 12),
 
             // ================= 3. CATEGORIES / GROUPS LIST =================
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 280),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              transitionBuilder: (child, animation) {
-                return FadeTransition(opacity: animation, child: child);
-              },
-              child: _groups.isEmpty
-                  ? Container(
-                      key: const ValueKey('budgets_flat_categories'),
-                      decoration: BoxDecoration(
-                        color: isDarkMode
-                            ? const Color(0xFF141418)
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: borderColor, width: 1),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: isDarkMode ? 0.25 : 0.03,
-                            ),
-                            blurRadius: 14,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        padding: EdgeInsets.zero,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: categories.length,
-                        separatorBuilder: (context, index) => Divider(
-                          height: 1,
-                          thickness: 1,
-                          color: isDarkMode
-                              ? const Color(0xFF222228)
-                              : const Color(0xFFF4F4F5),
-                        ),
-                        itemBuilder: (context, index) =>
-                            _buildCategoryBudgetRow(
-                              cat: categories[index],
-                              isDarkMode: isDarkMode,
-                              isAr: isAr,
-                              isFirst: index == 0,
-                              isLast: index == categories.length - 1,
-                            ),
-                      ),
-                    )
-                  : KeyedSubtree(
-                      key: const ValueKey('budgets_groups_list'),
-                      child: Column(
-                        children: [
-                          for (final group in _groups) ...[
-                            Builder(
-                              builder: (context) {
-                                final groupCats = categories
-                                    .where(
-                                      (c) =>
-                                          _categoryGroupMap[c.categoryId] ==
-                                          group.id,
-                                    )
-                                    .toList();
-                                return _buildGroupBudgetCard(
-                                  group: group,
-                                  groupCats: groupCats,
-                                  isDarkMode: isDarkMode,
-                                  isAr: isAr,
-                                  borderColor: borderColor,
-                                );
-                              },
-                            ),
-                          ],
-                          Builder(
-                            builder: (context) {
-                              final ungroupedCats = categories
-                                  .where(
-                                    (c) =>
-                                        _categoryGroupMap[c.categoryId] == null,
-                                  )
-                                  .toList();
-                              if (ungroupedCats.isEmpty)
-                                return const SizedBox.shrink();
-                              return _buildUngroupedBudgetCard(
-                                ungroupedCats: ungroupedCats,
-                                isDarkMode: isDarkMode,
-                                isAr: isAr,
-                                borderColor: borderColor,
-                              );
-                            },
-                          ),
-                        ],
+            Builder(
+              builder: (context) {
+                final filteredCategories =
+                    _categoryFilter == _BudgetCategoryFilter.noBudget
+                    ? categories.where((c) => c.budget <= 0).toList()
+                    : categories;
+
+                if (filteredCategories.isEmpty) {
+                  return Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: isDarkMode
+                          ? const Color(0xFF141418)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: borderColor, width: 1),
+                    ),
+                    child: Text(
+                      isAr
+                          ? 'جميع الفئات لديها حد ميزانية في هذه الفترة'
+                          : 'All categories have a budget set for this period',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
                       ),
                     ),
+                  );
+                }
+
+                return _groups.isEmpty
+                    ? Container(
+                        decoration: BoxDecoration(
+                            color: isDarkMode
+                                ? const Color(0xFF141418)
+                                : Colors.white,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: borderColor, width: 1),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: isDarkMode ? 0.25 : 0.03,
+                                ),
+                                blurRadius: 14,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            padding: EdgeInsets.zero,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: filteredCategories.length,
+                            separatorBuilder: (context, index) => Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: isDarkMode
+                                  ? const Color(0xFF222228)
+                                  : const Color(0xFFF4F4F5),
+                            ),
+                            itemBuilder: (context, index) =>
+                                _buildCategoryBudgetRow(
+                                  cat: filteredCategories[index],
+                                  isDarkMode: isDarkMode,
+                                  isAr: isAr,
+                                  isFirst: index == 0,
+                                  isLast:
+                                      index == filteredCategories.length - 1,
+                                ),
+                          ),
+                        )
+                      : Column(
+                          children: [
+                              for (final group in _groups) ...[
+                                Builder(
+                                  builder: (context) {
+                                    final groupCats = filteredCategories
+                                        .where(
+                                          (c) =>
+                                              _categoryGroupMap[c.categoryId] ==
+                                              group.id,
+                                        )
+                                        .toList();
+                                    // In No Budget filter, hide groups that have no unbudgeted categories
+                                    if (_categoryFilter ==
+                                            _BudgetCategoryFilter.noBudget &&
+                                        groupCats.isEmpty) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return _buildGroupBudgetCard(
+                                      group: group,
+                                      groupCats: groupCats,
+                                      isDarkMode: isDarkMode,
+                                      isAr: isAr,
+                                      borderColor: borderColor,
+                                    );
+                                  },
+                                ),
+                              ],
+                              Builder(
+                                builder: (context) {
+                                  final ungroupedCats = filteredCategories
+                                      .where(
+                                        (c) =>
+                                            _categoryGroupMap[c.categoryId] ==
+                                            null,
+                                      )
+                                      .toList();
+                                  if (ungroupedCats.isEmpty) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return _buildUngroupedBudgetCard(
+                                    ungroupedCats: ungroupedCats,
+                                    isDarkMode: isDarkMode,
+                                    isAr: isAr,
+                                    borderColor: borderColor,
+                                  );
+                                },
+                              ),
+                            ],
+                          );
+              },
             ),
           ],
         ),
@@ -3332,8 +3978,14 @@ class _BudgetsTabState extends State<BudgetsTab>
     required bool isAr,
     required Color borderColor,
   }) {
-    final groupBudget = groupCats.fold<double>(0.0, (s, c) => s + c.budget);
-    final groupSpent = groupCats.fold<double>(0.0, (s, c) => s + c.spent);
+    final groupDto = (_budgetData?.groupBudgets ?? const [])
+        .where((g) => g.groupId == group.id)
+        .firstOrNull;
+    final groupBudget = (groupDto != null && groupDto.budgetAmount > 0)
+        ? groupDto.budgetAmount
+        : 0.0;
+    final groupSpent =
+        groupDto?.spent ?? groupCats.fold<double>(0.0, (s, c) => s + c.spent);
     final hasBudget = groupBudget > 0;
     final groupRatio = hasBudget
         ? (groupSpent / groupBudget).clamp(0.0, 1.0)
@@ -3411,7 +4063,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          group.name,
+                          group.localizedName(isAr),
                           style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w800,
@@ -3423,6 +4075,21 @@ class _BudgetsTabState extends State<BudgetsTab>
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
+                        if (hasBudget &&
+                            _childrenBudgetSumForGroup(group.id) >
+                                groupBudget) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            isAr
+                                ? 'مجموع الفئات (${_formatAmount(_childrenBudgetSumForGroup(group.id))}) يتجاوز حد المجموعة'
+                                : 'Category limits (${_formatAmount(_childrenBudgetSumForGroup(group.id))}) exceed group limit',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.amber,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 2),
                         Row(
                           children: [
@@ -3519,22 +4186,44 @@ class _BudgetsTabState extends State<BudgetsTab>
                             child: IosSingleTapContextMenu(
                               actions: [
                                 IosContextMenuAction(
+                                  id: 'set_group_budget',
+                                  title: hasBudget
+                                      ? (isAr ? 'تعديل الميزانية' : 'Edit budget')
+                                      : (isAr ? 'تحديد ميزانية' : 'Set budget'),
+                                  iconSystemName: 'slider.horizontal.3',
+                                ),
+                                if (hasBudget)
+                                  IosContextMenuAction(
+                                    id: 'remove_group_budget',
+                                    title: isAr
+                                        ? 'إزالة الميزانية'
+                                        : 'Remove budget',
+                                    iconSystemName: 'minus.circle',
+                                    destructive: true,
+                                  ),
+                                IosContextMenuAction(
                                   id: 'edit_group',
                                   title: context.l10n.editGroup,
                                   iconSystemName: 'pencil',
                                 ),
-                                IosContextMenuAction(
-                                  id: 'delete_group',
-                                  title: context.l10n.deleteGroup,
-                                  iconSystemName: 'trash',
-                                  destructive: true,
-                                ),
                               ],
                               onSelected: (id) {
-                                if (id == 'edit_group') {
+                                if (id == 'set_group_budget') {
+                                  _showSetGroupBudgetDialog(
+                                    group,
+                                    groupBudget,
+                                    isDarkMode,
+                                    isAr,
+                                  );
+                                } else if (id == 'remove_group_budget') {
+                                  _saveGroupBudgetFlow(
+                                    group.id,
+                                    0,
+                                    isDarkMode: isDarkMode,
+                                    isAr: isAr,
+                                  );
+                                } else if (id == 'edit_group') {
                                   _showEditGroupDialog(group, isDarkMode);
-                                } else if (id == 'delete_group') {
-                                  _confirmDeleteGroup(group, isDarkMode);
                                 }
                               },
                               child: SizedBox(
@@ -3565,7 +4254,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                             ),
                           ),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 10),
 
                   // Rotating Chevron
                   AnimatedRotation(
@@ -3649,9 +4338,62 @@ class _BudgetsTabState extends State<BudgetsTab>
                       isDarkMode: isDarkMode,
                       isAr: isAr,
                       isFirst: false,
-                      isLast: index == groupCats.length - 1,
+                      isLast: false,
                     ),
                   ),
+                Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: isDarkMode
+                      ? const Color(0xFF222228)
+                      : const Color(0xFFF4F4F5),
+                ),
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      _showAddCategoryDialog(
+                        isDarkMode,
+                        initialGroupId: group.id,
+                      );
+                    },
+                    borderRadius: const BorderRadius.vertical(
+                      bottom: Radius.circular(20),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            isIOS
+                                ? CupertinoIcons.add_circled
+                                : Icons.add_circle_outline_rounded,
+                            size: 16,
+                            color: isDarkMode
+                                ? Colors.grey[300]
+                                : Colors.grey[700],
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            isAr ? 'إضافة فئة' : 'Add category',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: isDarkMode
+                                  ? Colors.grey[300]
+                                  : Colors.grey[700],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
             crossFadeState: isCollapsed
@@ -3859,6 +4601,7 @@ class _BudgetsTabState extends State<BudgetsTab>
     final isIOS =
         Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
     final icon = _getCategoryIcon(cat.categoryId, name);
+    final isDuplicateName = _isDuplicateCategoryName(cat, isAr);
 
     Color progressColor;
     if (isCatOver) {
@@ -3913,33 +4656,68 @@ class _BudgetsTabState extends State<BudgetsTab>
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Flexible(
-                          child: Text(
-                            name,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  name,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDarkMode
+                                        ? Colors.white
+                                        : Colors.black,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (isDuplicateName && cat.isCustomCategory) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDarkMode
+                                        ? const Color(0xFF222228)
+                                        : const Color(0xFFF4F4F5),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    isAr ? 'مخصصة' : 'Custom',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: isDarkMode
+                                          ? Colors.grey[400]
+                                          : Colors.grey[600],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (hasBudget) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            _formatAmount(spent),
                             style: TextStyle(
-                              fontSize: 14,
+                              fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: isDarkMode ? Colors.white : Colors.black,
+                              color: isCatOver
+                                  ? Colors.redAccent
+                                  : (isDarkMode ? Colors.white : Colors.black),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _formatAmount(spent),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: isCatOver
-                                ? Colors.redAccent
-                                : (isDarkMode ? Colors.white : Colors.black),
-                          ),
-                        ),
+                        ],
                       ],
                     ),
-                    const SizedBox(height: 6),
-
                     if (hasBudget) ...[
+                      const SizedBox(height: 6),
                       // Micro progress bar
                       ClipRRect(
                         borderRadius: BorderRadius.circular(3),
@@ -3996,20 +4774,65 @@ class _BudgetsTabState extends State<BudgetsTab>
                         ],
                       ),
                     ] else ...[
+                      const SizedBox(height: 2),
                       Text(
-                        context.l10n.noLimitSet,
+                        isAr
+                            ? '${_formatAmount(spent)} مصروف · بلا حد'
+                            : '${_formatAmount(spent)} spent · No limit',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w500,
-                          color: isDarkMode
-                              ? Colors.grey[500]
-                              : Colors.grey[500],
+                          color: spent > 0
+                              ? (isDarkMode
+                                    ? Colors.grey[300]
+                                    : Colors.grey[700])
+                              : (isDarkMode
+                                    ? Colors.grey[500]
+                                    : Colors.grey[500]),
                         ),
                       ),
                     ],
                   ],
                 ),
               ),
+              if (!hasBudget) ...[
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    _showSetCategoryBudgetDialog(cat, isDarkMode);
+                  },
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDarkMode
+                          ? const Color(0xFF1E1E26)
+                          : const Color(0xFFF4F4F5),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: isDarkMode
+                            ? const Color(0xFF2E2E38)
+                            : const Color(0xFFE4E4E7),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      isAr ? 'تحديد' : 'Set',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: isDarkMode
+                            ? Colors.white
+                            : const Color(0xFF09090B),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(width: 8),
 
               // Action / 3-dots
@@ -4029,10 +4852,39 @@ class _BudgetsTabState extends State<BudgetsTab>
                             IosContextMenuAction(
                               id: 'budget',
                               title: hasBudget
-                                  ? context.l10n.editBudget
+                                  ? (isAr
+                                        ? 'تعديل الميزانية (${_formatAmount(cat.budget)})'
+                                        : 'Edit budget (${_formatAmount(cat.budget)})')
                                   : context.l10n.setBudget,
-                              iconSystemName: 'pencil',
+                              iconSystemName: hasBudget
+                                  ? 'pencil'
+                                  : 'slider.horizontal.3',
                             ),
+                            if (hasBudget)
+                              IosContextMenuAction(
+                                id: 'remove_budget',
+                                title: isAr
+                                    ? 'إزالة الميزانية'
+                                    : 'Remove budget',
+                                iconSystemName: 'minus.circle',
+                                destructive: true,
+                              ),
+                            if (_groups.isNotEmpty)
+                              IosContextMenuAction(
+                                id: 'change_group',
+                                title: isAr
+                                    ? 'تغيير المجموعة'
+                                    : 'Change group',
+                                iconSystemName: 'folder',
+                              ),
+                            if (_categoryGroupMap[cat.categoryId] != null)
+                              IosContextMenuAction(
+                                id: 'remove_from_group',
+                                title: isAr
+                                    ? 'إزالة من المجموعة'
+                                    : 'Remove from group',
+                                iconSystemName: 'folder.badge.minus',
+                              ),
                             IosContextMenuAction(
                               id: 'delete',
                               title: context.l10n.deleteCategory,
@@ -4043,6 +4895,26 @@ class _BudgetsTabState extends State<BudgetsTab>
                           onSelected: (id) {
                             if (id == 'budget') {
                               _showSetCategoryBudgetDialog(cat, isDarkMode);
+                            } else if (id == 'remove_budget') {
+                              _saveCategoryBudgetFlow(
+                                cat.categoryId,
+                                0,
+                                isDarkMode: isDarkMode,
+                                isAr: isAr,
+                              );
+                            } else if (id == 'change_group') {
+                              _showMoveCategoryToGroupSheet(
+                                cat,
+                                isDarkMode,
+                                isAr,
+                              );
+                            } else if (id == 'remove_from_group') {
+                              _moveCategoryToGroupFlow(
+                                cat,
+                                null,
+                                isDarkMode: isDarkMode,
+                                isAr: isAr,
+                              );
                             } else if (id == 'delete') {
                               _confirmDeleteCategory(cat, isDarkMode);
                             }
@@ -4083,4 +4955,581 @@ class _BudgetsTabState extends State<BudgetsTab>
       ),
     );
   }
+
+  bool _isDuplicateCategoryName(CategoryBudgetDto cat, bool isAr) {
+    final cats = _budgetData?.categoryBudgets ?? const <CategoryBudgetDto>[];
+    final target = (isAr ? cat.categoryNameAr : cat.categoryNameEn)
+        .trim()
+        .toLowerCase();
+    int count = 0;
+    for (final c in cats) {
+      final n = (isAr ? c.categoryNameAr : c.categoryNameEn)
+          .trim()
+          .toLowerCase();
+      if (n == target) {
+        count++;
+        if (count > 1) return true;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _showSetGroupBudgetDialog(
+    CategoryGroup group,
+    double currentCap,
+    bool isDarkMode,
+    bool isAr,
+  ) async {
+    if (Platform.isIOS) {
+      final amount = await _askIosBudgetAmount(
+        title: group.localizedName(isAr),
+        message: isAr
+            ? 'كم تريد تخصيصه لهذه المجموعة في الفترة الحالية؟'
+            : 'How much do you want to allow this group this period?',
+        isDarkMode: isDarkMode,
+        currentAmount: currentCap,
+        removeLabel: isAr ? 'إزالة الحد' : 'Remove limit',
+      );
+      if (!mounted || amount == null) return;
+      HapticFeedback.mediumImpact();
+      await _saveGroupBudgetFlow(
+        group.id,
+        amount,
+        isDarkMode: isDarkMode,
+        isAr: isAr,
+      );
+      return;
+    }
+    final controller = TextEditingController(
+      text: currentCap > 0 ? MoneyFormatter.formatForInput(currentCap) : '',
+    );
+    final groupDto = (_budgetData?.groupBudgets ?? const [])
+        .where((g) => g.groupId == group.id)
+        .firstOrNull;
+    final groupCatsCount = (_budgetData?.categoryBudgets ?? const [])
+        .where((c) => _categoryGroupMap[c.categoryId] == group.id)
+        .length;
+    final groupSpent = groupDto?.spent ?? 0.0;
+
+    _showUnifiedBudgetSheet<void>(
+      isDarkMode: isDarkMode,
+      halfSize: 0.52,
+      fullSize: 0.74,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildUnifiedSheetHeader(
+            sheetContext: ctx,
+            title: isAr ? 'ميزانية المجموعة' : 'Group Budget',
+            isDarkMode: isDarkMode,
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: isDarkMode
+                  ? const Color(0xFF1B1B22)
+                  : const Color(0xFFF8F9FA),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: isDarkMode
+                    ? const Color(0xFF27272A)
+                    : const Color(0xFFE4E4E7),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: group.color.withValues(
+                      alpha: isDarkMode ? 0.22 : 0.14,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    _getGroupIcon(group),
+                    color: group.color,
+                    size: 19,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        group.localizedName(isAr),
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isAr
+                            ? 'المصروف: ${_formatAmount(groupSpent)} · $groupCatsCount فئات'
+                            : 'Spent: ${_formatAmount(groupSpent)} · $groupCatsCount categories',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: isDarkMode
+                              ? Colors.grey[400]
+                              : Colors.grey[600],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _buildBudgetAmountField(
+            controller: controller,
+            isDarkMode: isDarkMode,
+            hint: isAr ? 'الحد المستقل للمجموعة' : 'Independent group limit',
+          ),
+          const SizedBox(height: 8),
+          Text(
+            isAr
+                ? 'حد مستقل للمجموعة ولا يُجمع فوق حدود الفئات الفرعية.'
+                : 'Independent cap for the group; never double-counts child category limits.',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: isDarkMode ? Colors.grey[500] : Colors.grey[600],
+            ),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            height: 48,
+            child: ElevatedButton(
+              onPressed: () {
+                final val = MoneyFormatter.parse(controller.text) ?? -1;
+                if (val < 0) return;
+                Navigator.pop(ctx);
+                _saveGroupBudgetFlow(
+                  group.id,
+                  val,
+                  isDarkMode: isDarkMode,
+                  isAr: isAr,
+                );
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: isDarkMode
+                    ? Colors.white
+                    : const Color(0xFF09090B),
+                foregroundColor: isDarkMode
+                    ? const Color(0xFF09090B)
+                    : Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(15),
+                ),
+              ),
+              child: Text(
+                isAr ? 'حفظ حد المجموعة' : 'Save group budget',
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+          if (currentCap > 0) ...[
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _saveGroupBudgetFlow(
+                  group.id,
+                  0.0,
+                  isDarkMode: isDarkMode,
+                  isAr: isAr,
+                );
+              },
+              child: Text(
+                isAr ? 'إزالة حد المجموعة' : 'Remove group limit',
+                style: const TextStyle(
+                  color: Colors.redAccent,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCategoryFilterTabs({
+    required String allLabel,
+    required String noBudgetLabel,
+    required bool isDarkMode,
+    required Color borderColor,
+  }) {
+    final isNoBudget = _categoryFilter == _BudgetCategoryFilter.noBudget;
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+
+    if (isIOS) {
+      return GlassSegmentedControl(
+        selectedIndex: isNoBudget ? 1 : 0,
+        onSegmentSelected: (idx) {
+          HapticFeedback.selectionClick();
+          final next = idx == 1
+              ? _BudgetCategoryFilter.noBudget
+              : _BudgetCategoryFilter.all;
+          if (next != _categoryFilter) {
+            setState(() => _categoryFilter = next);
+          }
+        },
+        segments: [
+          GlassSegment(label: allLabel),
+          GlassSegment(label: noBudgetLabel),
+        ],
+        height: 42,
+        quality: GlassQuality.standard,
+        indicatorExpansion: const EdgeInsets.symmetric(horizontal: 8),
+        backgroundColor: isDarkMode
+            ? Colors.white.withValues(alpha: 0.08)
+            : Colors.black.withValues(alpha: 0.06),
+        indicatorColor: isDarkMode ? Colors.white : Colors.black,
+        selectedTextStyle: TextStyle(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+          color: isDarkMode ? Colors.black : Colors.white,
+          fontFamily: isAr ? 'Cairo' : null,
+        ),
+        unselectedTextStyle: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          color: isDarkMode
+              ? Colors.white.withValues(alpha: 0.6)
+              : Colors.black.withValues(alpha: 0.55),
+          fontFamily: isAr ? 'Cairo' : null,
+        ),
+      );
+    }
+
+    final trackBg = isDarkMode
+        ? const Color(0xFF141418)
+        : const Color(0xFFF4F4F5);
+    final thumbColor = isDarkMode ? Colors.white : const Color(0xFF09090B);
+    final activeTextColor = isDarkMode
+        ? const Color(0xFF09090B)
+        : Colors.white;
+    final inactiveTextColor = isDarkMode
+        ? Colors.grey[400]
+        : const Color(0xFF52525B);
+
+    Widget buildTab({
+      required Key key,
+      required String label,
+      required bool selected,
+      required VoidCallback onTap,
+    }) {
+      return Expanded(
+        child: GestureDetector(
+          key: key,
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: Center(
+            child: AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected ? activeTextColor : inactiveTextColor,
+              ),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: trackBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor, width: 1),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AnimatedAlign(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            alignment: isNoBudget
+                ? AlignmentDirectional.centerEnd
+                : AlignmentDirectional.centerStart,
+            child: FractionallySizedBox(
+              widthFactor: 0.5,
+              heightFactor: 1,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: thumbColor,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: isDarkMode ? 0.30 : 0.12,
+                      ),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              buildTab(
+                key: const ValueKey('budget_filter_all'),
+                label: allLabel,
+                selected: !isNoBudget,
+                onTap: () => setState(
+                  () => _categoryFilter = _BudgetCategoryFilter.all,
+                ),
+              ),
+              buildTab(
+                key: const ValueKey('budget_filter_no_budget'),
+                label: noBudgetLabel,
+                selected: isNoBudget,
+                onTap: () => setState(
+                  () => _categoryFilter = _BudgetCategoryFilter.noBudget,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeaderMonthPill(bool isDarkMode, bool isAr, Color borderColor) {
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final now = DateTime.now();
+    final isCurrentMonth =
+        _selectedYear == now.year && _selectedMonth == now.month;
+    final monthDate = DateTime(_selectedYear, _selectedMonth, 1);
+    final monthName = DateFormat(
+      isAr ? 'MMMM' : 'MMM',
+      isAr ? 'ar' : 'en',
+    ).format(monthDate);
+    final yearLabel = isCurrentMonth
+        ? '${monthDate.year}'
+        : '${monthDate.year}'.substring(2);
+    final monthLabel = '$monthName $yearLabel';
+
+    final innerRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          key: const Key('budget_prev_month_btn'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            _changeMonth(-1);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Icon(
+              // Material chevron_left_rounded has matchTextDirection: true,
+              // so it renders '<' in LTR and '>' in RTL automatically.
+              Icons.chevron_left_rounded,
+              size: 17,
+              color: isDarkMode ? Colors.grey[300] : Colors.grey[700],
+            ),
+          ),
+        ),
+        Flexible(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: isCurrentMonth
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      _selectedMonth = now.month;
+                      _selectedYear = now.year;
+                      _loadError = null;
+                      _budgetData = null;
+                    });
+                    _loadBudget();
+                  },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      monthLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                    ),
+                  ),
+                  if (_isBackgroundRefreshing) ...[
+                    const SizedBox(width: 5),
+                    const SizedBox(
+                      width: 10,
+                      height: 10,
+                      child: CupertinoActivityIndicator(radius: 5),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+        GestureDetector(
+          key: const Key('budget_next_month_btn'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            _changeMonth(1);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Icon(
+              // Material chevron_right_rounded has matchTextDirection: true,
+              // so it renders '>' in LTR and '<' in RTL automatically.
+              Icons.chevron_right_rounded,
+              size: 17,
+              color: isDarkMode ? Colors.grey[300] : Colors.grey[700],
+            ),
+          ),
+        ),
+      ],
+    );
+
+    if (isIOS) {
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 174),
+        child: GlassContainer(
+          height: 36,
+          shape: const LiquidRoundedSuperellipse(borderRadius: 18),
+          useOwnLayer: true,
+          quality: GlassQuality.premium,
+          settings: isDarkMode
+              ? LiquidGlassSettings.ios27Dark
+              : LiquidGlassSettings.ios27Light,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Center(child: innerRow),
+          ),
+        ),
+      );
+    }
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 168),
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        decoration: BoxDecoration(
+          color: isDarkMode ? const Color(0xFF141418) : Colors.white,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: borderColor, width: 1),
+        ),
+        child: innerRow,
+      ),
+    );
+  }
+
+  Widget _buildErrorBanner(bool isDarkMode, bool isAr, Color borderColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.redAccent.withValues(alpha: isDarkMode ? 0.16 : 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.redAccent.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            color: Colors.redAccent,
+            size: 18,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _loadError ??
+                  (isAr ? 'تعذر تحديث الميزانية' : 'Could not refresh budget'),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: isDarkMode ? Colors.white : Colors.black87,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => _loadBudget(forceRefresh: true),
+            child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatShortDate(DateTime date, bool isAr) {
+    return DateFormat('d MMM', isAr ? 'ar' : 'en').format(date);
+  }
+
+}
+
+class _DashedRingPainter extends CustomPainter {
+  final Color color;
+
+  const _DashedRingPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 4.5
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    const dashCount = 12;
+    const twoPi = 6.283185307179586;
+    const segment = twoPi / dashCount;
+    const sweep = segment * 0.56;
+    final rect = Rect.fromCircle(
+      center: Offset(size.width / 2, size.height / 2),
+      radius: (size.shortestSide - 6) / 2,
+    );
+
+    for (int i = 0; i < dashCount; i++) {
+      canvas.drawArc(rect, i * segment, sweep, false, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedRingPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

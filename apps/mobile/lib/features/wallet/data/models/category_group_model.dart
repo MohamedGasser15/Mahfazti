@@ -17,6 +17,24 @@ class CategoryGroup {
 
   Color get color => Color(colorValue);
 
+  /// Localized display name for default system-organized groups; custom group names pass through unchanged.
+  String localizedName(bool isAr) {
+    switch (name.trim()) {
+      case 'Food & Drinks':
+        return isAr ? 'طعام ومشروبات' : 'Food & Drinks';
+      case 'Transport':
+        return isAr ? 'مواصلات' : 'Transport';
+      case 'Bills & Utilities':
+        return isAr ? 'فواتير واشتراكات' : 'Bills & Utilities';
+      case 'Shopping & Leisure':
+        return isAr ? 'تسوق وترفيه' : 'Shopping & Leisure';
+      case 'Health & Education':
+        return isAr ? 'صحة وتعليم' : 'Health & Education';
+      default:
+        return name;
+    }
+  }
+
   CategoryGroup copyWith({
     String? id,
     String? name,

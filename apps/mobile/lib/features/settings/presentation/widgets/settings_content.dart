@@ -51,6 +51,8 @@ class _SettingsContentState extends State<SettingsContent> {
   String _currencyCode = 'USD';
   UserProfile? _profile;
   bool _isLoadingProfile = true;
+  bool _isClosingAccount = false;
+  bool _isCheckingCloseAccount = false;
 
   @override
   void initState() {
@@ -244,13 +246,6 @@ class _SettingsContentState extends State<SettingsContent> {
 
   void _showErrorSnackbar(String message) {
     MessageService.showError(context: context, message: message);
-  }
-
-  void _showComingSoonSnackbar() {
-    MessageService.showInfo(
-      context: context,
-      message: context.l10n.featureComingSoon,
-    );
   }
 
   // Adaptive Glass Switch with RTL/LTR normalization
@@ -1482,50 +1477,99 @@ class _SettingsContentState extends State<SettingsContent> {
           title: context.l10n.closeAccount,
           subtitle: context.l10n.permanentlyDeleteYourAccount,
           isDanger: true,
-          onTap: () => _showCloseAccountDialog(isDarkMode),
+          onTap: _isClosingAccount || _isCheckingCloseAccount
+              ? null
+              : () => _showCloseAccountDialog(isDarkMode),
           showDivider: false,
         ),
       ],
     );
   }
 
-  void _showCloseAccountDialog(bool isDarkMode) {
-    if (Platform.isIOS) {
-      _showIosCloseAccountDialog(isDarkMode);
-    } else {
-      _showAndroidCloseAccountDialog(isDarkMode);
+  Future<void> _showCloseAccountDialog(bool isDarkMode) async {
+    if (_isCheckingCloseAccount || _isClosingAccount) return;
+    setState(() => _isCheckingCloseAccount = true);
+    try {
+      final requiresPassword = await AuthRepository()
+          .closeAccountRequiresPassword();
+      if (!mounted) return;
+      if (Platform.isIOS) {
+        await _showIosCloseAccountDialog(isDarkMode, requiresPassword);
+      } else {
+        final passwordController = TextEditingController();
+        await _showAndroidCloseAccountDialog(
+          isDarkMode,
+          passwordController,
+          requiresPassword,
+        );
+        passwordController.dispose();
+      }
+    } catch (_) {
+      if (mounted) {
+        MessageService.showError(
+          context: context,
+          message: context.l10n.closeAccountFailed,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isCheckingCloseAccount = false);
     }
   }
 
-  void _showIosCloseAccountDialog(bool isDarkMode) {
-    NeoAlertDialog.show(
-      context: context,
-      title: context.l10n.closeAccount,
-      message: context.l10n.closeAccountConfirmation,
-      icon: 'exclamationmark.triangle',
-      iconColor: const Color(0xFFEF4444),
-      actions: [
-        NeoDialogAction(
-          title: context.l10n.cancel,
-          role: NeoDialogActionRole.cancel,
-          onPressed: () {},
+  Future<void> _showIosCloseAccountDialog(
+    bool isDarkMode,
+    bool requiresPassword,
+  ) async {
+    var confirmed = false;
+    final actions = [
+      DialogAction(
+        title: context.l10n.cancel,
+        role: DialogActionRole.cancel,
+        onPressed: () {},
+      ),
+      DialogAction(
+        title: context.l10n.closeAccountContinue,
+        role: DialogActionRole.primary,
+        onPressed: () => confirmed = true,
+      ),
+    ];
+    String? password;
+    if (requiresPassword) {
+      password = await NeoAlertDialog.inputShow(
+        context: context,
+        title: context.l10n.confirmCloseAccountTitle,
+        message: context.l10n.closeAccountConfirmation,
+        isDark: isDarkMode,
+        input: NeoAlertDialogInput(
+          placeholder: context.l10n.closeAccountPasswordHint,
+          obscureText: true,
         ),
-        NeoDialogAction(
-          title: context.l10n.closeAccount,
-          role: NeoDialogActionRole.destructive,
-          onPressed: () => _showComingSoonSnackbar(),
-        ),
-      ],
-    );
+        actions: actions,
+      );
+    } else {
+      await NeoAlertDialog.show(
+        context: context,
+        title: context.l10n.confirmCloseAccountTitle,
+        message: context.l10n.closeAccountConfirmation,
+        isDark: isDarkMode,
+        actions: actions,
+      );
+    }
+    if (confirmed && mounted) {
+      await _showFinalCloseConfirmation(isDarkMode, password ?? '');
+    }
   }
 
-  void _showAndroidCloseAccountDialog(bool isDarkMode) {
-    final pureRed = isDarkMode
-        ? const Color(0xFFEF4444)
-        : const Color(0xFFDC2626);
+  Future<void> _showAndroidCloseAccountDialog(
+    bool isDarkMode,
+    TextEditingController passwordController,
+    bool requiresPassword,
+  ) async {
     final dialogBg = isDarkMode ? const Color(0xFF141418) : Colors.white;
 
-    showDialog(
+    var confirmed = false;
+    var password = '';
+    await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: dialogBg,
@@ -1545,13 +1589,28 @@ class _SettingsContentState extends State<SettingsContent> {
             color: isDarkMode ? Colors.white : const Color(0xFF09090B),
           ),
         ),
-        content: Text(
-          context.l10n.closeAccountConfirmation,
-          style: TextStyle(
-            color: isDarkMode
-                ? const Color(0xFFA1A1AA)
-                : const Color(0xFF71717A),
-          ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              context.l10n.closeAccountConfirmation,
+              style: TextStyle(
+                color: isDarkMode
+                    ? const Color(0xFFA1A1AA)
+                    : const Color(0xFF71717A),
+              ),
+            ),
+            if (requiresPassword) ...[
+              const SizedBox(height: 16),
+              TextField(
+                controller: passwordController,
+                obscureText: true,
+                decoration: InputDecoration(
+                  hintText: context.l10n.closeAccountPasswordHint,
+                ),
+              ),
+            ],
+          ],
         ),
         actions: [
           TextButton(
@@ -1567,17 +1626,132 @@ class _SettingsContentState extends State<SettingsContent> {
           ),
           TextButton(
             onPressed: () {
+              password = passwordController.text;
+              confirmed = true;
               Navigator.pop(context);
-              _showComingSoonSnackbar();
             },
             child: Text(
-              context.l10n.closeAccount,
-              style: TextStyle(color: pureRed, fontWeight: FontWeight.w700),
+              context.l10n.closeAccountContinue,
+              style: TextStyle(
+                color: isDarkMode ? Colors.white : Colors.black,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
       ),
     );
+    if (confirmed && mounted) {
+      await _showFinalCloseConfirmation(isDarkMode, password);
+    }
+  }
+
+  Future<void> _showFinalCloseConfirmation(
+    bool isDarkMode,
+    String password,
+  ) async {
+    if (Platform.isIOS) {
+      var confirmed = false;
+      await NeoAlertDialog.show(
+        context: context,
+        title: context.l10n.closeAccountFinalTitle,
+        message: context.l10n.closeAccountFinalMessage,
+        isDark: isDarkMode,
+        actions: [
+          DialogAction(
+            title: context.l10n.cancel,
+            role: DialogActionRole.cancel,
+            onPressed: () {},
+          ),
+          DialogAction(
+            title: context.l10n.closeAccountFinalAction,
+            role: DialogActionRole.destructive,
+            onPressed: () => confirmed = true,
+          ),
+        ],
+      );
+      if (confirmed && mounted) await _closeAccount(password);
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: isDarkMode ? const Color(0xFF141418) : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(
+            color: isDarkMode
+                ? const Color(0xFF27272A)
+                : const Color(0xFFE4E4E7),
+          ),
+        ),
+        title: Text(
+          context.l10n.closeAccountFinalTitle,
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            color: isDarkMode ? Colors.white : const Color(0xFF09090B),
+          ),
+        ),
+        content: Text(
+          context.l10n.closeAccountFinalMessage,
+          style: TextStyle(
+            color: isDarkMode
+                ? const Color(0xFFA1A1AA)
+                : const Color(0xFF71717A),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(context.l10n.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(
+              context.l10n.closeAccountFinalAction,
+              style: TextStyle(
+                color: isDarkMode
+                    ? const Color(0xFFEF4444)
+                    : const Color(0xFFDC2626),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await _closeAccount(password);
+  }
+
+  Future<void> _closeAccount(String password) async {
+    if (_isClosingAccount) return;
+    setState(() => _isClosingAccount = true);
+    MessageService.showInfo(
+      context: context,
+      message: context.l10n.closeAccountDeleting,
+    );
+    try {
+      await AuthRepository().closeAccount(
+        password: password.isEmpty ? null : password,
+      );
+      if (!mounted) return;
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        AppRoutes.email,
+        (route) => false,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      MessageService.showError(
+        context: context,
+        message: error.toString().replaceFirst('Exception: ', '').trim().isEmpty
+            ? context.l10n.closeAccountFailed
+            : error.toString().replaceFirst('Exception: ', ''),
+      );
+    } finally {
+      if (mounted) setState(() => _isClosingAccount = false);
+    }
   }
 
   Widget _buildLogoutButton(bool isDarkMode) {

@@ -156,14 +156,22 @@ class CategoriesManagementScreen extends StatefulWidget {
   static Future<void> showAddCategoryModal({
     required BuildContext context,
     required bool isDarkMode,
-    required void Function(
+    void Function(
       String name,
       int iconIndex,
       BuildContext sheetContext,
-    )
+    )?
     onSave,
+    void Function(
+      String name,
+      int iconIndex,
+      String? groupId,
+      BuildContext sheetContext,
+    )?
+    onSaveWithGroup,
     String? initialGroupId,
   }) async {
+    assert(onSave != null || onSaveWithGroup != null);
     final groups = await CategoryGroupService.getGroups();
     if (!context.mounted) return;
     await _presentCategoryModal(
@@ -172,7 +180,11 @@ class CategoriesManagementScreen extends StatefulWidget {
       availableGroups: groups,
       initialGroupId: initialGroupId,
       onSave: (name, iconIndex, groupId, sheetContext) {
-        onSave(name, iconIndex, sheetContext);
+        if (onSaveWithGroup != null) {
+          onSaveWithGroup(name, iconIndex, groupId, sheetContext);
+        } else {
+          onSave?.call(name, iconIndex, sheetContext);
+        }
       },
     );
   }
@@ -924,6 +936,8 @@ class _CategoriesManagementScreenState
       }
       if (groupId != null) {
         await CategoryGroupService.assignCategoryToGroup(created.id, groupId);
+      } else {
+        WalletDataSyncService.notifyDataChanged();
       }
       await _loadData(silent: true);
       if (bottomSheetContext.mounted) {
@@ -956,24 +970,137 @@ class _CategoriesManagementScreenState
       return;
     }
 
+    final oldGroupId = _categoryGroupMap[category.id];
+    double? raiseGroupTo;
+
+    if (groupId != oldGroupId) {
+      try {
+        final budgetData = await _walletRepository.getBudget();
+        final catBudget =
+            budgetData.categoryBudgets
+                .where((c) => c.categoryId == category.id)
+                .firstOrNull
+                ?.budget ??
+            0.0;
+        if (groupId != null && catBudget > 0) {
+          final groupDto = budgetData.groupBudgets
+              .where((g) => g.groupId == groupId)
+              .firstOrNull;
+          final groupCap = groupDto?.budgetAmount ?? 0.0;
+          if (groupCap > 0) {
+            final currentChildrenSum = budgetData.categoryBudgets
+                .where(
+                  (c) =>
+                      c.categoryId != category.id &&
+                      _categoryGroupMap[c.categoryId] == groupId &&
+                      c.budget > 0,
+                )
+                .fold<double>(0.0, (s, c) => s + c.budget);
+            final projectedSum = currentChildrenSum + catBudget;
+            if (projectedSum > groupCap && mounted) {
+              final isAr = Localizations.localeOf(context).languageCode == 'ar';
+              final isDark = Theme.of(context).brightness == Brightness.dark;
+              final groupName =
+                  _groups.where((g) => g.id == groupId).firstOrNull?.name ??
+                  (isAr ? 'المجموعة' : 'Group');
+              final title = isAr
+                  ? 'تعارض مع حد المجموعة'
+                  : 'Exceeds group budget';
+              final message = isAr
+                  ? 'مجموع حدود الفئات داخل "$groupName" (${projectedSum.toStringAsFixed(0)}) أصبح أعلى من حد المجموعة (${groupCap.toStringAsFixed(0)}).'
+                  : 'Category limits in "$groupName" (${projectedSum.toStringAsFixed(0)}) exceed the group limit (${groupCap.toStringAsFixed(0)}).';
+              final raiseLabel = isAr
+                  ? 'رفع حد المجموعة إلى ${projectedSum.toStringAsFixed(0)}'
+                  : 'Raise group limit to ${projectedSum.toStringAsFixed(0)}';
+              final keepLabel = isAr
+                  ? 'الاحتفاظ بحد المجموعة (${groupCap.toStringAsFixed(0)})'
+                  : 'Keep group limit (${groupCap.toStringAsFixed(0)})';
+
+              var choice = 'cancel';
+              if (Platform.isIOS) {
+                await NeoAlertDialog.show(
+                  context: context,
+                  title: title,
+                  message: message,
+                  isDark: isDark,
+                  actions: [
+                    NeoDialogAction(
+                      title: raiseLabel,
+                      role: NeoDialogActionRole.standard,
+                      onPressed: () => choice = 'raise',
+                    ),
+                    NeoDialogAction(
+                      title: keepLabel,
+                      role: NeoDialogActionRole.standard,
+                      onPressed: () => choice = 'keep',
+                    ),
+                    NeoDialogAction(
+                      title: context.l10n.cancel,
+                      role: NeoDialogActionRole.cancel,
+                      onPressed: () => choice = 'cancel',
+                    ),
+                  ],
+                );
+              } else {
+                final dlgChoice = await showDialog<String>(
+                  context: context,
+                  builder: (dlgCtx) => AlertDialog(
+                    title: Text(title),
+                    content: Text(message),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dlgCtx, 'cancel'),
+                        child: Text(context.l10n.cancel),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(dlgCtx, 'keep'),
+                        child: Text(keepLabel),
+                      ),
+                      ElevatedButton(
+                        onPressed: () => Navigator.pop(dlgCtx, 'raise'),
+                        child: Text(raiseLabel),
+                      ),
+                    ],
+                  ),
+                );
+                choice = dlgChoice ?? 'cancel';
+              }
+              if (choice == 'cancel') return;
+              if (choice == 'raise') {
+                raiseGroupTo = projectedSum;
+              }
+            }
+          }
+        }
+      } catch (e) {
+        if (mounted) {
+          MessageService.showError(context: context, message: e.toString());
+        }
+        return;
+      }
+    }
+
     try {
-      await _categoryRepository.updateCategory(
-        category.id,
-        trimmedName,
-        trimmedName,
+      await _walletRepository.applyBudgetCategoryMutation(
+        categoryId: category.id,
+        nameAr: trimmedName,
+        nameEn: trimmedName,
+        changeGroup: true,
+        groupId: groupId,
+        groupBudgetGroupId: raiseGroupTo != null ? groupId : null,
+        groupBudget: raiseGroupTo,
       );
       if (iconIndex >= 0 && iconIndex < _availableCategoryIcons.length) {
         final icon = _availableCategoryIcons[iconIndex];
         _categoryCustomIcons[category.id] = icon;
         CategoryIconHelper.setCustomIcon(category.id, icon);
       }
-      await CategoryGroupService.assignCategoryToGroup(category.id, groupId);
+      WalletDataSyncService.notifyDataChanged();
       await _loadData(silent: true);
       if (bottomSheetContext.mounted) {
         Navigator.pop(bottomSheetContext);
       }
       if (!mounted) return;
-      final isAr = Directionality.of(context) == TextDirection.rtl;
       MessageService.showSuccess(
         context: context,
         message: context.l10n.categoryUpdatedSuccessfully,
@@ -1077,8 +1204,6 @@ class _CategoriesManagementScreenState
     final categories = _filteredCategories;
 
     final listPadding = EdgeInsets.only(
-      left: 16,
-      right: 16,
       top: 12,
       bottom: Platform.isIOS
           ? (MediaQuery.of(context).viewPadding.bottom > 0
@@ -1135,9 +1260,10 @@ class _CategoriesManagementScreenState
         ),
       ),
 
-      // Usage filters (All / Used / Unused) — same pill style as Transactions
+      // Usage filters (All / Used / Unused) — full-width edge-to-edge horizontal scroll
       Padding(
-        padding: const EdgeInsetsDirectional.only(start: 4, end: 4, bottom: 14),
+        key: const ValueKey('cat_mgmt_usage_filters'),
+        padding: const EdgeInsets.only(bottom: 14),
         child: _buildUsageFilters(isDarkMode),
       ),
 
@@ -1197,12 +1323,27 @@ class _CategoriesManagementScreenState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Group Header
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(
-                      start: 6,
-                      end: 4,
-                      top: 14,
-                      bottom: 8,
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOutCubic,
+                    padding: isCollapsed
+                        ? const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          )
+                        : const EdgeInsetsDirectional.only(
+                            start: 6,
+                            end: 4,
+                            top: 8,
+                            bottom: 8,
+                          ),
+                    decoration: BoxDecoration(
+                      color: isCollapsed ? cardBg : Colors.transparent,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: isCollapsed ? borderColor : Colors.transparent,
+                        width: 1,
+                      ),
                     ),
                     child: Row(
                       children: [
@@ -1248,7 +1389,12 @@ class _CategoriesManagementScreenState
                                 const SizedBox(width: 10),
                                 Flexible(
                                   child: Text(
-                                    group.name,
+                                    group.localizedName(
+                                      Localizations.localeOf(
+                                            context,
+                                          ).languageCode ==
+                                          'ar',
+                                    ),
                                     style: TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w700,
@@ -1392,6 +1538,9 @@ class _CategoriesManagementScreenState
             final ungroupedCats = categories
                 .where((c) => _categoryGroupMap[c.id] == null)
                 .toList();
+            if (ungroupedCats.isEmpty) {
+              return const SizedBox.shrink();
+            }
             final isUngroupedCollapsed = _collapsedGroupIds.contains(
               'ungrouped',
             );
@@ -1399,12 +1548,29 @@ class _CategoriesManagementScreenState
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    start: 6,
-                    end: 4,
-                    top: 10,
-                    bottom: 8,
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  padding: isUngroupedCollapsed
+                      ? const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        )
+                      : const EdgeInsetsDirectional.only(
+                          start: 6,
+                          end: 4,
+                          top: 8,
+                          bottom: 8,
+                        ),
+                  decoration: BoxDecoration(
+                    color: isUngroupedCollapsed ? cardBg : Colors.transparent,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: isUngroupedCollapsed
+                          ? borderColor
+                          : Colors.transparent,
+                      width: 1,
+                    ),
                   ),
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
@@ -1420,56 +1586,69 @@ class _CategoriesManagementScreenState
                     },
                     child: Row(
                       children: [
-                        Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: (isDarkMode ? Colors.white : Colors.black)
-                                .withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Center(
-                            child: Icon(
-                              CupertinoIcons.square_stack_3d_down_dottedline,
-                              size: 14,
-                              color: isDarkMode
-                                  ? Colors.grey[400]
-                                  : Colors.grey[600],
-                            ),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  color:
+                                      (isDarkMode ? Colors.white : Colors.black)
+                                          .withValues(alpha: 0.06),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: isDarkMode
+                                        ? Colors.white.withValues(alpha: 0.14)
+                                        : Colors.black.withValues(alpha: 0.10),
+                                    width: 1,
+                                  ),
+                                ),
+                                child: Center(
+                                  child: Icon(
+                                    CupertinoIcons.tray,
+                                    size: 14.5,
+                                    color: isDarkMode
+                                        ? Colors.grey[300]
+                                        : Colors.grey[700],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Flexible(
+                                child: Text(
+                                  isRtl ? 'غير مصنفة' : 'Ungrouped',
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.2,
+                                    color: isDarkMode
+                                        ? Colors.white
+                                        : const Color(0xFF09090B),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              AnimatedRotation(
+                                turns: isUngroupedCollapsed
+                                    ? (isRtl ? 0.25 : -0.25)
+                                    : 0.0,
+                                duration: const Duration(milliseconds: 200),
+                                curve: Curves.easeInOut,
+                                child: Icon(
+                                  CupertinoIcons.chevron_down,
+                                  size: 13,
+                                  color: isDarkMode
+                                      ? Colors.grey[400]
+                                      : Colors.grey[600],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: Text(
-                            isRtl ? 'غير مصنفة' : 'Ungrouped',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.2,
-                              color: isDarkMode
-                                  ? Colors.white
-                                  : const Color(0xFF09090B),
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        AnimatedRotation(
-                          turns: isUngroupedCollapsed
-                              ? (isRtl ? 0.25 : -0.25)
-                              : 0.0,
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeInOut,
-                          child: Icon(
-                            CupertinoIcons.chevron_down,
-                            size: 13,
-                            color: isDarkMode
-                                ? Colors.grey[400]
-                                : Colors.grey[600],
-                          ),
-                        ),
-                        const Spacer(),
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -1605,7 +1784,23 @@ class _CategoriesManagementScreenState
                             padding: listPadding,
                             sliver: SliverList(
                               delegate: SliverChildListDelegate(
-                                categoryListChildren,
+                                categoryListChildren
+                                    .map(
+                                      (w) =>
+                                          w.key ==
+                                              const ValueKey(
+                                                'cat_mgmt_usage_filters',
+                                              )
+                                          ? w
+                                          : Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 16,
+                                                  ),
+                                              child: w,
+                                            ),
+                                    )
+                                    .toList(),
                               ),
                             ),
                           ),
@@ -1620,7 +1815,20 @@ class _CategoriesManagementScreenState
                           keyboardDismissBehavior:
                               ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: listPadding,
-                          children: categoryListChildren,
+                          children: categoryListChildren
+                              .map(
+                                (w) =>
+                                    w.key ==
+                                        const ValueKey('cat_mgmt_usage_filters')
+                                    ? w
+                                    : Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 16,
+                                        ),
+                                        child: w,
+                                      ),
+                              )
+                              .toList(),
                         ),
                       ),
 
@@ -1988,6 +2196,7 @@ class _CategoriesManagementScreenState
       height: 38,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
         physics: const BouncingScrollPhysics(),
         itemCount: filters.length,
         separatorBuilder: (context, index) => const SizedBox(width: 8),
