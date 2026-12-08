@@ -91,6 +91,78 @@ namespace Mahfazti.UnitTests.Services
         }
 
         [Fact]
+        public async Task PositionHistory_UsesDatedTradeAndCurrentQuoteWhenDailyHistoryIsMissing()
+        {
+            var tradeDate = DateTime.UtcNow.AddDays(-10);
+            var quoteDate = DateTime.UtcNow.AddDays(-1);
+            var marketData = new Mock<IMarketDataService>();
+            marketData.Setup(m => m.GetHistoryAsync(
+                    "COMI", "EGX", "EGP", It.IsAny<string?>(),
+                    It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new List<MarketPricePointDto>());
+            marketData.Setup(m => m.GetQuoteAsync(
+                    "COMI", "EGX", "EGP", It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new MarketQuoteDto
+                {
+                    Symbol = "COMI",
+                    Market = "EGX",
+                    Currency = "EGP",
+                    Price = 120m,
+                    PriceStatus = "delayed",
+                    PriceUpdatedAt = quoteDate
+                });
+
+            var (conn, db, svc, _, _) = CreateHarness(marketData.Object);
+            using var _ = conn;
+            using var __ = db;
+            const string userId = "user-position-history";
+            var portfolio = await svc.CreatePortfolioAsync(userId, new CreatePortfolioRequest
+            {
+                Name = "EGX",
+                BrokerPlatform = "Thndr",
+                Currency = "EGP"
+            });
+            var buy = await svc.BuyPositionAsync(userId, portfolio.AccountId, new PortfolioTradeRequest
+            {
+                Symbol = "COMI",
+                Name = "CIB",
+                AssetClass = "stock",
+                Market = "EGX",
+                Currency = "EGP",
+                EntryMode = "quantity_price",
+                Quantity = 10m,
+                UnitPrice = 100m,
+                TransactionDate = tradeDate,
+                SettlementMode = "already_owned"
+            });
+
+            var history = await svc.GetPositionHistoryAsync(
+                userId, portfolio.AccountId, buy.PositionId!.Value);
+
+            Assert.Equal(2, history.Count);
+            Assert.Equal(100m, history[0].Price);
+            Assert.Equal("trade_buy", history[0].Source);
+            Assert.Equal(120m, history[1].Price);
+            Assert.Equal("market_snapshot", history[1].Source);
+            Assert.Equal(quoteDate, history[1].Timestamp);
+
+            marketData.Setup(m => m.GetQuoteAsync(
+                    "COMI", "EGX", "EGP", It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new MarketQuoteDto
+                {
+                    Currency = "EGP",
+                    Price = 120m,
+                    PriceStatus = "delayed",
+                    PriceUpdatedAt = null
+                });
+            var undatedHistory = await svc.GetPositionHistoryAsync(
+                userId, portfolio.AccountId, buy.PositionId.Value);
+            Assert.Single(undatedHistory);
+        }
+
+        [Fact]
         public async Task BuyAndPartialSell_ComputesWeightedAverageCostAndRealizedPnL_AndRejectsOversell()
         {
             var (conn, db, svc, _, _) = CreateHarness();

@@ -19,7 +19,7 @@ public class ProfileControllerTests
     public ProfileControllerTests()
     {
         _profileServiceMock = new Mock<IProfileService>();
-        _sut = new ProfileController(_profileServiceMock.Object);
+        _sut = new ProfileController(_profileServiceMock.Object, null!);
     }
 
     private void SetUserContext(string? userId)
