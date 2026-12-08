@@ -500,11 +500,59 @@ abstract class AppLocalizations {
   /// **'Close Account'**
   String get closeAccount;
 
+  /// No description provided for @confirmCloseAccountTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete your account?'**
+  String get confirmCloseAccountTitle;
+
   /// No description provided for @closeAccountConfirmation.
   ///
   /// In en, this message translates to:
-  /// **'Are you sure you want to close your account? This action cannot be undone.'**
+  /// **'Your account data will be deleted permanently. Cancel any renewing subscription separately in the app store.'**
   String get closeAccountConfirmation;
+
+  /// No description provided for @closeAccountPasswordHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Current password (if any)'**
+  String get closeAccountPasswordHint;
+
+  /// No description provided for @closeAccountContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get closeAccountContinue;
+
+  /// No description provided for @closeAccountFinalTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete your account?'**
+  String get closeAccountFinalTitle;
+
+  /// No description provided for @closeAccountFinalMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'This is the final step. Your financial data will be deleted permanently and cannot be restored.'**
+  String get closeAccountFinalMessage;
+
+  /// No description provided for @closeAccountFinalAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete my account'**
+  String get closeAccountFinalAction;
+
+  /// No description provided for @closeAccountDeleting.
+  ///
+  /// In en, this message translates to:
+  /// **'Closing account...'**
+  String get closeAccountDeleting;
+
+  /// No description provided for @closeAccountFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not close account. Please try again.'**
+  String get closeAccountFailed;
 
   /// No description provided for @codeResent.
   ///

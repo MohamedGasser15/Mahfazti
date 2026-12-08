@@ -15,9 +15,12 @@ import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
 import 'package:my_wallet/features/wallet/data/models/certificate_models.dart';
 import 'package:my_wallet/features/wallet/data/models/credit_card_models.dart';
+import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/certificate_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/credit_card_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/recurring_bill_repository.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/certificate_details_modal.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class SubscriptionItem {
@@ -100,6 +103,8 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
   List<SubscriptionItem> _subscriptions = [];
   List<CreditCardUpcomingItemModel> _creditCardUpcoming = [];
   List<CertificateUpcomingItemModel> _certificateUpcoming = [];
+  List<AccountItem> _allAccounts = [];
+  List<AccountItem> _maturedCertificates = [];
   bool _isLoading = true;
   String _currencyCode = 'EGP';
 
@@ -126,6 +131,10 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
     final list = await _billRepository.getSubscriptions();
     final ccUpcoming = await CreditCardRepository().getUpcomingItems();
     final certUpcoming = await CertificateRepository().getUpcomingItems();
+    List<AccountItem> accounts = [];
+    try {
+      accounts = await AccountRepository().getAccounts();
+    } catch (_) {}
 
     if (mounted) {
       setState(() {
@@ -133,6 +142,11 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
         _subscriptions = list;
         _creditCardUpcoming = ccUpcoming;
         _certificateUpcoming = certUpcoming;
+        _allAccounts = accounts;
+        _maturedCertificates = accounts
+            .where((a) =>
+                a.isCertificateMatured && !a.certificateMaturityAcknowledged)
+            .toList();
         _isLoading = false;
       });
     }
@@ -1682,6 +1696,73 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                                     ),
                                   ),
                                 ],
+                              ),
+                            ),
+                          ],
+                          if (_maturedCertificates.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            ..._maturedCertificates.map(
+                              (certAcc) => Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () => CertificateDetailsModal.show(
+                                    context,
+                                    certificateAccount: certAcc,
+                                    availableAccounts: _allAccounts,
+                                    onUpdated: _loadData,
+                                  ),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF6366F1)
+                                          .withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                        color: const Color(0xFF6366F1)
+                                            .withValues(alpha: 0.35),
+                                        width: 0.9,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.verified_rounded,
+                                          size: 18,
+                                          color: Color(0xFF6366F1),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            Localizations.localeOf(context)
+                                                        .languageCode ==
+                                                    'ar'
+                                                ? '${certAcc.name} · انتهت المدة — اتخذ قرارًا'
+                                                : '${certAcc.name} · Matured — Action needed',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          '${MoneyFormatter.format(certAcc.balance)} ${certAcc.currency}',
+                                          style: const TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFF6366F1),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ],

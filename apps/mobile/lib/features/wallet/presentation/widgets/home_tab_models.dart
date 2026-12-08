@@ -73,14 +73,37 @@ class AccountItem {
   final bool certificateAutoAddIncome;
   final bool certificateSubscriptionActive;
   final DateTime? certificateNextPayoutDate;
+  final DateTime? certificateMaturityDate;
+  final bool certificateMaturityAcknowledged;
+  final double? targetSavingsGoal;
+  final DateTime? targetDate;
+  final int? savingsGoalId;
+  final int? legacySavingsAccountId;
+  final double linkedCertificatesBalance;
+  final List<GoalLinkedCertificateItem> linkedCertificates;
+  final double linkedGoldBalance;
+  final List<GoalLinkedGoldItem> linkedGoldAccounts;
   final String portfolioValuationStatus;
   final double? portfolioCashBalance;
   final double? portfolioPositionsValue;
+
+  bool get isSavingsGoal => type.toLowerCase() == 'savings';
+  bool get isIndependentSavingsGoal =>
+      isSavingsGoal && savingsGoalId != null && legacySavingsAccountId == null;
 
   bool get isMetal =>
       type.toLowerCase() == 'gold' || type.toLowerCase() == 'silver';
   bool get isPortfolio => type.toLowerCase() == 'portfolio';
   bool get isCertificate => type.toLowerCase() == 'certificate';
+  bool get isCertificateMatured {
+    if (!isCertificate) return false;
+    if (status.toLowerCase() == 'matured') return true;
+    final mat = certificateMaturityDate;
+    if (mat == null) return false;
+    final today = DateUtils.dateOnly(DateTime.now());
+    final matDay = DateTime(mat.year, mat.month, mat.day);
+    return !matDay.isAfter(today);
+  }
   bool get isAsset =>
       propertyCategory != null || type.toLowerCase() == 'investment';
   bool get isFinancialAccount => !isAll && !isMetal && !isAsset;
@@ -89,7 +112,11 @@ class AccountItem {
       !isArchived &&
       (type == 'cash' || type == 'bank' || type == 'ewallet');
   bool get isSpendableAccount =>
-      isFinancialAccount && !isPortfolio && !isCertificate && !isCreditCard;
+      isFinancialAccount &&
+      !isPortfolio &&
+      !isCertificate &&
+      !isCreditCard &&
+      !isSavingsGoal;
   bool get isArchived => status.toLowerCase() != 'active';
   bool get isSold => status.toLowerCase() == 'sold';
   bool get isRemoved => status.toLowerCase() == 'removed';
@@ -159,6 +186,16 @@ class AccountItem {
     this.certificateAutoAddIncome = false,
     this.certificateSubscriptionActive = false,
     this.certificateNextPayoutDate,
+    this.certificateMaturityDate,
+    this.certificateMaturityAcknowledged = false,
+    this.targetSavingsGoal,
+    this.targetDate,
+    this.savingsGoalId,
+    this.legacySavingsAccountId,
+    this.linkedCertificatesBalance = 0.0,
+    this.linkedCertificates = const [],
+    this.linkedGoldBalance = 0.0,
+    this.linkedGoldAccounts = const [],
     this.portfolioValuationStatus = 'complete',
     this.portfolioCashBalance,
     this.portfolioPositionsValue,
@@ -219,6 +256,24 @@ class AccountItem {
     DateTime? archivedAt,
     DateTime? soldDate,
     double? soldPrice,
+    String? certificatePayoutFrequency,
+    int? certificateDepositAccountId,
+    bool? certificateAutoAddIncome,
+    bool? certificateSubscriptionActive,
+    DateTime? certificateNextPayoutDate,
+    DateTime? certificateMaturityDate,
+    bool? certificateMaturityAcknowledged,
+    double? targetSavingsGoal,
+    DateTime? targetDate,
+    int? savingsGoalId,
+    int? legacySavingsAccountId,
+    double? linkedCertificatesBalance,
+    List<GoalLinkedCertificateItem>? linkedCertificates,
+    double? linkedGoldBalance,
+    List<GoalLinkedGoldItem>? linkedGoldAccounts,
+    String? portfolioValuationStatus,
+    double? portfolioCashBalance,
+    double? portfolioPositionsValue,
     bool clearArchivedFields = false,
     bool clearAccountNumber = false,
     bool clearBankName = false,
@@ -304,6 +359,35 @@ class AccountItem {
       archivedAt: clearArchivedFields ? null : (archivedAt ?? this.archivedAt),
       soldDate: clearArchivedFields ? null : (soldDate ?? this.soldDate),
       soldPrice: clearArchivedFields ? null : (soldPrice ?? this.soldPrice),
+      certificatePayoutFrequency:
+          certificatePayoutFrequency ?? this.certificatePayoutFrequency,
+      certificateDepositAccountId:
+          certificateDepositAccountId ?? this.certificateDepositAccountId,
+      certificateAutoAddIncome:
+          certificateAutoAddIncome ?? this.certificateAutoAddIncome,
+      certificateSubscriptionActive:
+          certificateSubscriptionActive ?? this.certificateSubscriptionActive,
+      certificateNextPayoutDate:
+          certificateNextPayoutDate ?? this.certificateNextPayoutDate,
+      certificateMaturityDate:
+          certificateMaturityDate ?? this.certificateMaturityDate,
+      certificateMaturityAcknowledged:
+          certificateMaturityAcknowledged ?? this.certificateMaturityAcknowledged,
+      targetSavingsGoal: targetSavingsGoal ?? this.targetSavingsGoal,
+      targetDate: targetDate ?? this.targetDate,
+      savingsGoalId: savingsGoalId ?? this.savingsGoalId,
+      legacySavingsAccountId:
+          legacySavingsAccountId ?? this.legacySavingsAccountId,
+      linkedCertificatesBalance:
+          linkedCertificatesBalance ?? this.linkedCertificatesBalance,
+      linkedCertificates: linkedCertificates ?? this.linkedCertificates,
+      linkedGoldBalance: linkedGoldBalance ?? this.linkedGoldBalance,
+      linkedGoldAccounts: linkedGoldAccounts ?? this.linkedGoldAccounts,
+      portfolioValuationStatus:
+          portfolioValuationStatus ?? this.portfolioValuationStatus,
+      portfolioCashBalance: portfolioCashBalance ?? this.portfolioCashBalance,
+      portfolioPositionsValue:
+          portfolioPositionsValue ?? this.portfolioPositionsValue,
     );
   }
 
@@ -370,6 +454,19 @@ class AccountItem {
     if (archivedAt != null) 'archivedAt': archivedAt!.toIso8601String(),
     if (soldDate != null) 'soldDate': soldDate!.toIso8601String(),
     if (soldPrice != null) 'soldPrice': soldPrice,
+    if (targetSavingsGoal != null) 'targetSavingsGoal': targetSavingsGoal,
+    if (targetDate != null) 'targetDate': targetDate!.toIso8601String(),
+    if (savingsGoalId != null) 'savingsGoalId': savingsGoalId,
+    if (legacySavingsAccountId != null)
+      'legacySavingsAccountId': legacySavingsAccountId,
+    if (linkedCertificatesBalance != 0.0)
+      'linkedCertificatesBalance': linkedCertificatesBalance,
+    if (linkedCertificates.isNotEmpty)
+      'linkedCertificates': linkedCertificates.map((c) => c.toJson()).toList(),
+    if (linkedGoldBalance != 0.0)
+      'linkedGoldBalance': linkedGoldBalance,
+    if (linkedGoldAccounts.isNotEmpty)
+      'linkedGoldAccounts': linkedGoldAccounts.map((g) => g.toJson()).toList(),
   };
 
   factory AccountItem.fromJson(Map<String, dynamic> json) {
@@ -536,11 +633,135 @@ class AccountItem {
       certificateNextPayoutDate: json['certificateNextPayoutDate'] != null
           ? DateTime.tryParse(json['certificateNextPayoutDate'].toString())
           : null,
+      certificateMaturityDate: json['certificateMaturityDate'] != null
+          ? DateTime.tryParse(json['certificateMaturityDate'].toString())
+          : null,
+      certificateMaturityAcknowledged:
+          json['certificateMaturityAcknowledged'] as bool? ?? false,
+      targetSavingsGoal: (json['targetSavingsGoal'] as num?)?.toDouble() ??
+          ((json['type']?.toString().toLowerCase() == 'savings' &&
+                  json['accountNumber'] != null)
+              ? double.tryParse(
+                  json['accountNumber'].toString().trim().replaceAll(',', ''),
+                )
+              : null),
+      targetDate: json['targetDate'] != null
+          ? DateTime.tryParse(json['targetDate'].toString())
+          : null,
+      savingsGoalId: (json['savingsGoalId'] as num?)?.toInt(),
+      legacySavingsAccountId:
+          (json['legacySavingsAccountId'] as num?)?.toInt(),
+      linkedCertificatesBalance:
+          (json['linkedCertificatesBalance'] as num?)?.toDouble() ?? 0.0,
+      linkedCertificates: (json['linkedCertificates'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(GoalLinkedCertificateItem.fromJson)
+          .toList(),
+      linkedGoldBalance:
+          (json['linkedGoldBalance'] as num?)?.toDouble() ?? 0.0,
+      linkedGoldAccounts: (json['linkedGoldAccounts'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(GoalLinkedGoldItem.fromJson)
+          .toList(),
       portfolioValuationStatus:
           (json['portfolioValuationStatus'] ?? 'complete').toString(),
       portfolioCashBalance: (json['portfolioCashBalance'] as num?)?.toDouble(),
       portfolioPositionsValue:
           (json['portfolioPositionsValue'] as num?)?.toDouble(),
+    );
+  }
+}
+
+class GoalLinkedCertificateItem {
+  final int certificateAccountId;
+  final String certificateName;
+  final String currency;
+  final double certificatePrincipal;
+  final double effectiveContribution;
+  final int sharedAcrossGoalsCount;
+  final bool isMatured;
+
+  const GoalLinkedCertificateItem({
+    required this.certificateAccountId,
+    required this.certificateName,
+    required this.currency,
+    required this.certificatePrincipal,
+    required this.effectiveContribution,
+    this.sharedAcrossGoalsCount = 1,
+    this.isMatured = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'certificateAccountId': certificateAccountId,
+    'certificateName': certificateName,
+    'currency': currency,
+    'certificatePrincipal': certificatePrincipal,
+    'effectiveContribution': effectiveContribution,
+    'sharedAcrossGoalsCount': sharedAcrossGoalsCount,
+    'isMatured': isMatured,
+  };
+
+  factory GoalLinkedCertificateItem.fromJson(Map<String, dynamic> json) {
+    return GoalLinkedCertificateItem(
+      certificateAccountId:
+          (json['certificateAccountId'] as num?)?.toInt() ?? 0,
+      certificateName: json['certificateName']?.toString() ?? '',
+      currency: json['currency']?.toString() ?? 'EGP',
+      certificatePrincipal:
+          (json['certificatePrincipal'] as num?)?.toDouble() ?? 0.0,
+      effectiveContribution:
+          (json['effectiveContribution'] as num?)?.toDouble() ?? 0.0,
+      sharedAcrossGoalsCount:
+          (json['sharedAcrossGoalsCount'] as num?)?.toInt() ?? 1,
+      isMatured: json['isMatured'] as bool? ?? false,
+    );
+  }
+}
+
+class GoalLinkedGoldItem {
+  final int goldAccountId;
+  final String goldAccountName;
+  final String currency;
+  final String? metalKarat;
+  final double? metalWeightGrams;
+  final double goldCurrentValue;
+  final double effectiveContribution;
+  final int sharedAcrossGoalsCount;
+
+  const GoalLinkedGoldItem({
+    required this.goldAccountId,
+    required this.goldAccountName,
+    required this.currency,
+    this.metalKarat,
+    this.metalWeightGrams,
+    required this.goldCurrentValue,
+    required this.effectiveContribution,
+    this.sharedAcrossGoalsCount = 1,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'goldAccountId': goldAccountId,
+    'goldAccountName': goldAccountName,
+    'currency': currency,
+    if (metalKarat != null) 'metalKarat': metalKarat,
+    if (metalWeightGrams != null) 'metalWeightGrams': metalWeightGrams,
+    'goldCurrentValue': goldCurrentValue,
+    'effectiveContribution': effectiveContribution,
+    'sharedAcrossGoalsCount': sharedAcrossGoalsCount,
+  };
+
+  factory GoalLinkedGoldItem.fromJson(Map<String, dynamic> json) {
+    return GoalLinkedGoldItem(
+      goldAccountId: (json['goldAccountId'] as num?)?.toInt() ?? 0,
+      goldAccountName: json['goldAccountName']?.toString() ?? '',
+      currency: json['currency']?.toString() ?? 'EGP',
+      metalKarat: json['metalKarat']?.toString(),
+      metalWeightGrams: (json['metalWeightGrams'] as num?)?.toDouble(),
+      goldCurrentValue: (json['goldCurrentValue'] as num?)?.toDouble() ?? 0.0,
+      effectiveContribution:
+          (json['effectiveContribution'] as num?)?.toDouble() ?? 0.0,
+      sharedAcrossGoalsCount:
+          (json['sharedAcrossGoalsCount'] as num?)?.toInt() ?? 1,
     );
   }
 }

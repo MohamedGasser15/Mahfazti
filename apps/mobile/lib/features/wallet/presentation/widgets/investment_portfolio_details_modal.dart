@@ -853,34 +853,6 @@ class _InvestmentPortfolioDetailsModalState
     );
   }
 
-  List<PortfolioChartPoint> _buildSeedChartSeries(double baseValue) {
-    final base = baseValue > 0 ? baseValue : 10000.0;
-    const multipliers = [
-      0.88,
-      0.90,
-      0.89,
-      0.92,
-      0.91,
-      0.94,
-      0.93,
-      0.96,
-      0.95,
-      0.98,
-      0.97,
-      0.99,
-      0.985,
-      1.00,
-    ];
-    final now = DateTime.now();
-    return List.generate(multipliers.length, (i) {
-      return PortfolioChartPoint(
-        date: now.subtract(Duration(days: multipliers.length - 1 - i)),
-        value: base * multipliers[i],
-        pointType: 'market',
-      );
-    });
-  }
-
   Widget _buildBody(
       ScrollController? controller, PortfolioDetailsModel details) {
     final s = details.summary;
@@ -1041,14 +1013,24 @@ class _InvestmentPortfolioDetailsModalState
                   ),
           ),
           const SizedBox(height: 16),
-          _PortfolioChartWidget(
-            series: chartPointsCount >= 2
-                ? s.chartSeries
-                : _buildSeedChartSeries(s.worthNow ?? s.totalValue),
-            currency: s.currency,
-            isDark: isDark,
-            isAr: isAr,
-          ),
+          if (chartPointsCount >= 2)
+            _PortfolioChartWidget(
+              series: s.chartSeries,
+              currency: s.currency,
+              isDark: isDark,
+              isAr: isAr,
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 18),
+              child: Text(
+                isAr
+                    ? 'يظهر أداء المحفظة بعد توفر نقطتي تقييم حقيقيتين.'
+                    : 'Portfolio performance appears after two real valuations are available.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: mutedColor, fontSize: 12),
+              ),
+            ),
           if (!s.isReadOnly) ...[
             const SizedBox(height: 18),
             Row(
@@ -2398,7 +2380,8 @@ class _InvestmentPortfolioDetailsModalState
     final marketPoints = _positionHistory
         .where((point) =>
             !point.source.startsWith('trade_') &&
-            point.source != 'manual_valuation')
+            point.source != 'manual_valuation' &&
+            point.source != 'market_snapshot')
         .toList();
     final hasMarketHistory = marketPoints.length >= 2;
     final recordedPoints = details.transactions
@@ -2416,52 +2399,43 @@ class _InvestmentPortfolioDetailsModalState
               source: 'recorded_${tx.type.toLowerCase()}',
             ))
         .toList();
-    final snapshotPrice = pos.activePriceSourceType == 'market'
-        ? pos.currentPrice
-        : pos.activePriceSourceType == 'manual'
-            ? pos.manualUnitPrice
-            : null;
-    final snapshotTime = pos.activePriceSourceType == 'market'
-        ? (pos.marketPriceUpdatedAt ?? pos.priceUpdatedAt)
-        : pos.activePriceSourceType == 'manual'
-            ? pos.manualValuationUpdatedAt
-            : null;
-    if (snapshotPrice != null &&
-        snapshotPrice.isFinite &&
-        snapshotPrice > 0 &&
-        snapshotTime != null &&
-        !recordedPoints.any((point) =>
-            point.timestamp.isAtSameMomentAs(snapshotTime) &&
-            point.price == snapshotPrice)) {
+    void addSnapshot(double? price, DateTime? timestamp, String source) {
+      if (price == null ||
+          !price.isFinite ||
+          price <= 0 ||
+          timestamp == null ||
+          recordedPoints.any((point) =>
+              point.timestamp.isAtSameMomentAs(timestamp) &&
+              point.price == price)) {
+        return;
+      }
       recordedPoints.add(MarketPricePoint(
-        timestamp: snapshotTime,
-        price: snapshotPrice,
-        source: 'latest_price',
+        timestamp: timestamp,
+        price: price,
+        source: source,
       ));
+    }
+    addSnapshot(pos.currentPrice, pos.marketPriceUpdatedAt, 'market_snapshot');
+    addSnapshot(pos.manualUnitPrice, pos.manualValuationUpdatedAt,
+        'manual_valuation');
+    for (final point in _positionHistory.where((point) =>
+        point.source.startsWith('trade_') ||
+        point.source == 'manual_valuation' ||
+        point.source == 'market_snapshot')) {
+      addSnapshot(point.price, point.timestamp, point.source);
     }
     recordedPoints.sort((a, b) => a.timestamp.compareTo(b.timestamp));
     final isRecorded = !hasMarketHistory && recordedPoints.isNotEmpty;
-    final rawPoints = hasMarketHistory
+    final points = hasMarketHistory
         ? marketPoints
         : isRecorded
             ? recordedPoints
             : _positionHistory;
-    final fallbackUnitPrice = snapshotPrice ??
-        (pos.quantity > 0 ? pos.marketValue / pos.quantity : pos.marketValue);
-    final isPreview = rawPoints.length < 2;
-    final points = isPreview
-        ? _buildSeedChartSeries(fallbackUnitPrice > 0 ? fallbackUnitPrice : 100)
-            .map((p) => MarketPricePoint(
-                  timestamp: p.date,
-                  price: p.value ?? 100,
-                  source: 'preview',
-                ))
-            .toList()
-        : rawPoints;
     final hasTrend = points.length >= 2;
     final change = hasTrend ? points.last.price - points.first.price : 0.0;
-    final changePercent =
-        (hasTrend && points.first.price > 0) ? change / points.first.price * 100 : 0.0;
+    final changePercent = hasTrend && points.first.price > 0
+        ? change / points.first.price * 100
+        : 0.0;
     final trendColor = change >= 0
         ? (isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A))
         : Colors.redAccent;
@@ -2489,7 +2463,7 @@ class _InvestmentPortfolioDetailsModalState
               Expanded(
                 child: Text(
                   isRecorded
-                      ? (isAr ? 'الأسعار المسجلة للسهم' : 'Recorded stock prices')
+                      ? (isAr ? 'الأسعار المسجلة' : 'Recorded prices')
                       : (isAr ? 'أداء سعر الوحدة' : 'Unit price history'),
                   style: TextStyle(
                     fontSize: 15,
@@ -2598,25 +2572,43 @@ class _InvestmentPortfolioDetailsModalState
               ],
             ),
             const SizedBox(height: 12),
-            _InteractivePositionChart(
-              points: points,
-              currency: pos.currency,
-              isDark: isDark,
-              isAr: isAr,
-              isRecorded: isRecorded && !isPreview,
-              dateFormat: dateFormat,
-              fmtMoney: _fmtMoney,
-            ),
+            if (hasTrend)
+              _InteractivePositionChart(
+                points: points,
+                currency: pos.currency,
+                isDark: isDark,
+                isAr: isAr,
+                isRecorded: isRecorded,
+                dateFormat: dateFormat,
+                fmtMoney: _fmtMoney,
+              )
+            else ...[
+              SizedBox(
+                height: 82,
+                child: CustomPaint(
+                  painter: _PositionHistoryPainter(
+                    points: points,
+                    isDark: isDark,
+                    isRecorded: isRecorded,
+                  ),
+                ),
+              ),
+              Text(
+                dateFormat.format(points.first.timestamp.toLocal()),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: mutedColor, fontSize: 10.5),
+              ),
+            ],
             const SizedBox(height: 8),
             Text(
-              isPreview
+              !hasTrend
                   ? (isAr
-                      ? 'معاينة تقريبية — تتحدث تلقائياً مع توفر أسعار تاريخية'
-                      : 'Preview curve — updates automatically with historical prices')
+                      ? 'سعر واحد متاح؛ تظهر حركة السعر عند توفر سعر ثانٍ'
+                      : 'One price available; a second price is needed to show a trend')
                   : isRecorded
                       ? (isAr
-                          ? 'نقاط من التداولات والتقييمات وآخر سعر متاح'
-                          : 'Trades, valuations and latest price')
+                          ? 'نقاط من التداولات والتقييمات وآخر سعر متاح؛ الخط المتقطع لا يمثل أسعارًا يومية'
+                          : 'Trades, valuations and latest price; the dashed line is not daily market history')
                       : (isAr
                           ? 'أسعار سوق تاريخية'
                           : 'Historical market prices'),
@@ -5379,8 +5371,22 @@ class _InteractivePositionChartState extends State<_InteractivePositionChart> {
 
   void _updateScrub(Offset localPos, double width) {
     if (widget.points.length < 2 || width <= 0) return;
-    final frac = (localPos.dx / width).clamp(0.0, 1.0);
-    final idx = (frac * (widget.points.length - 1)).round();
+    final first = widget.points.first.timestamp.millisecondsSinceEpoch;
+    final span = widget.points.last.timestamp.millisecondsSinceEpoch - first;
+    final target = ((localPos.dx - 5) / (width - 10).clamp(1.0, double.infinity))
+        .clamp(0.0, 1.0);
+    var idx = 0;
+    var nearest = double.infinity;
+    for (var i = 0; i < widget.points.length; i++) {
+      final fraction = span > 0
+          ? (widget.points[i].timestamp.millisecondsSinceEpoch - first) / span
+          : i / (widget.points.length - 1);
+      final distance = (fraction - target).abs();
+      if (distance < nearest) {
+        nearest = distance;
+        idx = i;
+      }
+    }
     if (_scrubIndex != idx) setState(() => _scrubIndex = idx);
   }
 
@@ -5478,7 +5484,14 @@ class _PositionHistoryPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (points.length < 2 || size.isEmpty) return;
+    if (points.isEmpty || size.isEmpty) return;
+    if (points.length == 1) {
+      final color = isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A);
+      final center = Offset(size.width / 2, size.height / 2);
+      canvas.drawCircle(center, 8, Paint()..color = color.withValues(alpha: 0.18));
+      canvas.drawCircle(center, 4.5, Paint()..color = color);
+      return;
+    }
 
     final prices = points.map((point) => point.price).toList();
     final low = prices.reduce((a, b) => a < b ? a : b);

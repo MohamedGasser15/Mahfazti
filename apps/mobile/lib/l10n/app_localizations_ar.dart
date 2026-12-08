@@ -216,8 +216,33 @@ class AppLocalizationsAr extends AppLocalizations {
   String get closeAccount => 'إغلاق الحساب';
 
   @override
+  String get confirmCloseAccountTitle => 'حذف الحساب نهائيًا؟';
+
+  @override
   String get closeAccountConfirmation =>
-      'هل أنت متأكد أنك تريد إغلاق حسابك؟ لا يمكن التراجع عن هذا الإجراء.';
+      'هتتحذف بيانات حسابك نهائيًا. لو عندك اشتراك متجدد، ألغِه من المتجر بشكل منفصل.';
+
+  @override
+  String get closeAccountPasswordHint => 'كلمة المرور (إن وجدت)';
+
+  @override
+  String get closeAccountContinue => 'متابعة';
+
+  @override
+  String get closeAccountFinalTitle => 'متأكد من حذف الحساب؟';
+
+  @override
+  String get closeAccountFinalMessage =>
+      'دي آخر خطوة. هتتحذف بياناتك المالية نهائيًا ومش هتقدر ترجعها.';
+
+  @override
+  String get closeAccountFinalAction => 'حذف حسابي';
+
+  @override
+  String get closeAccountDeleting => 'جارٍ إغلاق الحساب...';
+
+  @override
+  String get closeAccountFailed => 'تعذر إغلاق الحساب. حاول مرة أخرى.';
 
   @override
   String get codeResent => 'تم إعادة إرسال الرمز';

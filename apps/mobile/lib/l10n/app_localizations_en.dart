@@ -216,8 +216,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get closeAccount => 'Close Account';
 
   @override
+  String get confirmCloseAccountTitle => 'Delete your account?';
+
+  @override
   String get closeAccountConfirmation =>
-      'Are you sure you want to close your account? This action cannot be undone.';
+      'Your account data will be deleted permanently. Cancel any renewing subscription separately in the app store.';
+
+  @override
+  String get closeAccountPasswordHint => 'Current password (if any)';
+
+  @override
+  String get closeAccountContinue => 'Continue';
+
+  @override
+  String get closeAccountFinalTitle => 'Delete your account?';
+
+  @override
+  String get closeAccountFinalMessage =>
+      'This is the final step. Your financial data will be deleted permanently and cannot be restored.';
+
+  @override
+  String get closeAccountFinalAction => 'Delete my account';
+
+  @override
+  String get closeAccountDeleting => 'Closing account...';
+
+  @override
+  String get closeAccountFailed => 'Could not close account. Please try again.';
 
   @override
   String get codeResent => 'Code resent';

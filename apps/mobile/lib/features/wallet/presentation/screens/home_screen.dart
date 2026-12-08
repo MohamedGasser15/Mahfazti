@@ -28,17 +28,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _navigateToTab(int index) {
+    if (_currentIndex == index) return;
     setState(() => _currentIndex = index);
-    _pageController.animateToPage(
-      index,
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeInOutCubic,
-    );
+    if (_pageController.hasClients) {
+      _pageController.jumpToPage(index);
+    }
   }
 
   void _openMonthlyBudgetSetup() {
     _navigateToTab(2);
-    Future.delayed(const Duration(milliseconds: 350), () {
+    Future.delayed(const Duration(milliseconds: 60), () {
       if (!mounted) return;
       _openMonthlyBudgetTrigger.value++;
     });
@@ -150,7 +149,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildAndroidNavigationBar(BuildContext context, bool isDarkMode) {
     final l10n = context.l10n;
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
 
     return Container(
       decoration: BoxDecoration(

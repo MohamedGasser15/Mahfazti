@@ -1566,7 +1566,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                                         ? IosSingleTapContextMenu(
                                             actions:
                                                 buildHeroAccountMenuActions(
-                                                  accounts: _accounts,
+                                                  accounts: _heroAccounts,
                                                   selectedAccountId:
                                                       _selectedAccountId,
                                                   allAccountsTitle:
@@ -1576,19 +1576,19 @@ mixin _HomeTabWidgets on _HomeTabState {
                                             onSelected: (id) {
                                               if (id.startsWith('acc_')) {
                                                 final accId = id.substring(4);
-                                                final targetAcc = _accounts
+                                                final targetAcc = _heroAccounts
                                                     .firstWhere(
                                                       (a) => a.id == accId,
                                                       orElse: () =>
-                                                          _accounts.first,
+                                                          _heroAccounts.first,
                                                     );
-                                                final curIdx = _accounts
+                                                final curIdx = _heroAccounts
                                                     .indexWhere(
                                                       (a) =>
                                                           a.id ==
                                                           _selectedAccountId,
                                                     );
-                                                final targetIdx = _accounts
+                                                final targetIdx = _heroAccounts
                                                     .indexWhere(
                                                       (a) => a.id == accId,
                                                     );
@@ -1967,9 +1967,9 @@ mixin _HomeTabWidgets on _HomeTabState {
           ).format(lastValuation.toLocal());
 
     void selectAccount(String id) {
-      final targetIndex = _accounts.indexWhere((account) => account.id == id);
+      final targetIndex = _heroAccounts.indexWhere((account) => account.id == id);
       if (targetIndex < 0) return;
-      final currentIndex = _accounts.indexWhere(
+      final currentIndex = _heroAccounts.indexWhere(
         (account) => account.id == _selectedAccountId,
       );
       final isMovingForward = targetIndex > currentIndex;
@@ -2011,7 +2011,7 @@ mixin _HomeTabWidgets on _HomeTabState {
     final accountControl = Platform.isIOS
         ? IosSingleTapContextMenu(
             actions: buildHeroAccountMenuActions(
-              accounts: _accounts,
+              accounts: _heroAccounts,
               selectedAccountId: _selectedAccountId,
               allAccountsTitle: context.l10n.allAccounts,
               isAr: Localizations.localeOf(context).languageCode == 'ar',
@@ -5147,40 +5147,45 @@ mixin _HomeTabWidgets on _HomeTabState {
                   letterSpacing: -0.3,
                 ),
               ),
-              Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: _showManageAccountsModal,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 4,
-                    ),
-                    child: Row(
-                      children: [
-                        Text(
-                          context.l10n.viewAll,
-                          style: TextStyle(
-                            color: isDarkMode
-                                ? Colors.grey[400]
-                                : Colors.grey[600],
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: _showManageAccountsModal,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
                         ),
-                        const SizedBox(width: 3),
-                        Icon(
-                          appForwardIconOf(context),
-                          size: 11,
-                          color: isDarkMode
-                              ? Colors.grey[400]
-                              : Colors.grey[600],
+                        child: Row(
+                          children: [
+                            Text(
+                              context.l10n.viewAll,
+                              style: TextStyle(
+                                color: isDarkMode
+                                    ? Colors.grey[400]
+                                    : Colors.grey[600],
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                            Icon(
+                              appForwardIconOf(context),
+                              size: 11,
+                              color: isDarkMode
+                                  ? Colors.grey[400]
+                                  : Colors.grey[600],
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
             ],
           ),
@@ -5368,6 +5373,34 @@ mixin _HomeTabWidgets on _HomeTabState {
                                         : Colors.grey[600],
                                   ),
                                 ),
+                              if (acc.isCertificateMatured &&
+                                  !acc.certificateMaturityAcknowledged)
+                                Text(
+                                  isAr
+                                      ? 'انتهت المدة — اتخذ قرارًا'
+                                      : 'Matured — Action needed',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF6366F1),
+                                  ),
+                                ),
+                              if (acc.type.toLowerCase() == 'savings' &&
+                                  acc.linkedCertificatesBalance > 0)
+                                Text(
+                                  isAr
+                                      ? 'تغطية شهادات: +${NumberFormat('#,##0.##', 'en_US').format(acc.linkedCertificatesBalance)}'
+                                      : 'Backed: +${NumberFormat('#,##0.##', 'en_US').format(acc.linkedCertificatesBalance)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF10B981),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -5493,6 +5526,38 @@ mixin _HomeTabWidgets on _HomeTabState {
                   },
                   onLongPress:
                       null, // Long-press on metal card in Home does nothing
+                  child: accountCard,
+                );
+              }
+
+              if (acc.isCertificate) {
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    CertificateDetailsModal.show(
+                      context,
+                      certificateAccount: acc,
+                      availableAccounts: _customAccounts,
+                      onUpdated: () => _loadHomeData(forceRefresh: true),
+                    );
+                  },
+                  child: accountCard,
+                );
+              }
+
+              if (acc.isSavingsGoal) {
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    SavingsGoalDetailsModal.show(
+                      context,
+                      goalAccount: acc,
+                      availableAccounts: _customAccounts,
+                      onUpdated: () => _loadHomeData(forceRefresh: true),
+                    );
+                  },
                   child: accountCard,
                 );
               }
@@ -5629,15 +5694,6 @@ mixin _HomeTabWidgets on _HomeTabState {
                       context,
                       cardAccount: acc,
                       availableSpendableAccounts: _customAccounts,
-                      onUpdated: () => _loadHomeData(forceRefresh: true),
-                    );
-                    return;
-                  }
-                  if (acc.type.toLowerCase() == 'certificate') {
-                    CertificateDetailsModal.show(
-                      context,
-                      certificateAccount: acc,
-                      availableAccounts: _customAccounts,
                       onUpdated: () => _loadHomeData(forceRefresh: true),
                     );
                     return;
@@ -10046,12 +10102,15 @@ mixin _HomeTabWidgets on _HomeTabState {
         linkedAssetId != null &&
         ((transaction.tags?.contains('asset_sale') ?? false) ||
             (transaction.tags?.contains('asset_liquidation') ?? false));
+    final isGoalTransaction = (transaction.tags ?? '')
+        .split(';')
+        .any((tag) => tag.trim().toLowerCase().startsWith('goal:'));
 
     void handlePrimaryTap() {
       HapticFeedback.selectionClick();
       if (isAssetSaleTx) {
         _openAssetDetailsById(linkedAssetId);
-      } else {
+      } else if (!isGoalTransaction) {
         _showEditTransactionDialog(transaction);
       }
     }
@@ -10062,7 +10121,7 @@ mixin _HomeTabWidgets on _HomeTabState {
       child: Slidable(
         key: Key('transaction_${transaction.id}'),
         groupTag: 'home_transactions_list',
-        endActionPane: ActionPane(
+        endActionPane: isGoalTransaction ? null : ActionPane(
           motion: const StretchMotion(),
           extentRatio: 0.28,
           dismissible: Builder(
@@ -10116,7 +10175,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                         title: context.l10n.viewAssetDetailsLabel,
                         iconSystemName: 'building.columns',
                       ),
-                    IosContextMenuAction(
+                    if (!isGoalTransaction) IosContextMenuAction(
                       id: 'edit',
                       title: locale == 'ar'
                           ? 'تعديل المعاملة'
@@ -10128,7 +10187,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                       title: locale == 'ar' ? 'نسخ المبلغ' : 'Copy Amount',
                       iconSystemName: 'doc.on.doc',
                     ),
-                    IosContextMenuAction(
+                    if (!isGoalTransaction) IosContextMenuAction(
                       id: 'delete',
                       title: locale == 'ar'
                           ? 'حذف المعاملة'
@@ -10267,7 +10326,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                   color: Colors.transparent,
                   child: InkWell(
                     onTap: handlePrimaryTap,
-                    onLongPress: () {
+                    onLongPress: isGoalTransaction ? null : () {
                       _showDeleteConfirmationDialog(transaction);
                     },
                     borderRadius: grouped

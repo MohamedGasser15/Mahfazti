@@ -19,6 +19,7 @@ import 'package:my_wallet/features/wallet/data/repositories/account_repository.d
 import 'package:my_wallet/features/wallet/data/repositories/bank_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/bank_picker_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/currency_picker_screen.dart';
+import 'package:my_wallet/features/wallet/presentation/screens/home_tab.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/add_stocks_crypto_flow_sheet.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/credit_card_details_modal.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
@@ -129,13 +130,13 @@ const List<AccountTypeDefinition> kAccountTypeDefinitions = [
   AccountTypeDefinition(
     id: 'savings',
     section: 'spend',
-    titleAr: 'خزنة ادخار أو جمعية',
-    titleEn: 'Savings or Gam\'eya',
-    subtitleAr: 'فلوس مجمدة لهدف معين، تحويشة سفر أو جمعية شهرية.',
-    subtitleEn: 'Locked funds for a goal, emergency, or Gam\'eya.',
+    titleAr: 'هدف ادخار',
+    titleEn: 'Savings Goal',
+    subtitleAr: 'هدف ادخار مستقل لتتبّع التقدم وربط الشهادات دون نقل المال.',
+    subtitleEn: 'Independent savings goal to track progress & link certificates without moving money.',
     icon: Icons.savings_outlined,
-    namePlaceholderAr: 'مثال: حصالة الطوارئ، جمعية البيت',
-    namePlaceholderEn: 'e.g. Emergency Fund, Home Gam\'eya',
+    namePlaceholderAr: 'مثال: حصالة الطوارئ، سيارة جديدة',
+    namePlaceholderEn: 'e.g. Emergency Fund, New Car',
     extraFieldLabelAr: 'المبلغ المستهدف توفيره (اختياري)',
     extraFieldLabelEn: 'Target Savings Goal (optional)',
     extraFieldPlaceholderAr: 'مثال: 100,000',
@@ -289,12 +290,20 @@ class AddAccountScreen extends StatefulWidget {
   final String currencyCode;
   final bool thingsYouOwnFirst;
   final Future<double?> Function(String from, String to)? fetchExchangeRate;
+  final String? initialTypeId;
+  final double? initialPrincipalAmount;
+  final String? initialFundingSourceAccountId;
+  final List<AccountItem>? initialAccounts;
 
   const AddAccountScreen({
     super.key,
     this.currencyCode = 'EGP',
     this.thingsYouOwnFirst = false,
     this.fetchExchangeRate,
+    this.initialTypeId,
+    this.initialPrincipalAmount,
+    this.initialFundingSourceAccountId,
+    this.initialAccounts,
   });
 
   @override
@@ -581,7 +590,13 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
   final FocusNode _certRateFocusNode = FocusNode();
   final TextEditingController _certExchangeRateController =
       TextEditingController(text: '1.0');
-  DateTime _certStartDate = DateTime.now();
+  DateTime _certStartDate = DateUtils.dateOnly(DateTime.now());
+  DateTime? _certFirstPayoutDate;
+  bool _certHasEndDate = false;
+  bool _hasGoalTargetDate = false;
+  DateTime _goalTargetDate = DateTime.now().add(const Duration(days: 365));
+  DateTime _certMaturityDate =
+      DateUtils.dateOnly(DateTime.now()).add(const Duration(days: 365 * 3));
   String _certFrequency = 'monthly';
   String? _certDepositAccountId;
   bool _certAutoAddIncome = true;
@@ -655,6 +670,37 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     _selectedCurrency = widget.currencyCode.isNotEmpty
         ? widget.currencyCode
         : 'EGP';
+
+    if (widget.initialTypeId != null && widget.initialTypeId!.isNotEmpty) {
+      final matchedType = kAccountTypeDefinitions.firstWhere(
+        (t) => t.id == widget.initialTypeId,
+        orElse: () => kAccountTypeDefinitions.first,
+      );
+      _selectedTypeId = matchedType.id;
+      _selectedIcon = matchedType.icon;
+      _stepHistory
+        ..clear()
+        ..add(AddAccountStep.details);
+      if (widget.initialPrincipalAmount != null &&
+          widget.initialPrincipalAmount! > 0) {
+        final v = widget.initialPrincipalAmount!;
+        _certPrincipalController.text =
+            v % 1 == 0 ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+      }
+      if (widget.initialFundingSourceAccountId != null &&
+          widget.initialFundingSourceAccountId!.isNotEmpty) {
+        _certFundingSource = 'from_account';
+        _certSourceAccountId = widget.initialFundingSourceAccountId;
+      }
+    }
+    if (widget.initialAccounts != null && widget.initialAccounts!.isNotEmpty) {
+      _availableFinancialAccounts = widget.initialAccounts!
+          .where((a) =>
+              a.isFinancialAccount ||
+              (widget.initialFundingSourceAccountId != null &&
+                  a.id == widget.initialFundingSourceAccountId))
+          .toList();
+    }
 
     _nameFocusNode.addListener(_onFocusChange);
     _balanceFocusNode.addListener(_onFocusChange);
@@ -758,7 +804,10 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       if (!mounted) return;
       setState(() {
         _availableFinancialAccounts = accounts
-            .where((a) => a.isFinancialAccount)
+            .where((a) =>
+                a.isFinancialAccount ||
+                (widget.initialFundingSourceAccountId != null &&
+                    a.id == widget.initialFundingSourceAccountId))
             .toList();
         final liquid = _availableFinancialAccounts
             .where((a) => a.isLiquidPaymentAccount)
@@ -936,7 +985,13 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       _certPrincipalController.clear();
       _certRateController.clear();
       _certExchangeRateController.text = '1.0';
-      _certStartDate = DateTime.now();
+      _certStartDate = DateUtils.dateOnly(DateTime.now());
+      _certFirstPayoutDate = null;
+      _certHasEndDate = false;
+      _hasGoalTargetDate = false;
+      _goalTargetDate = DateTime.now().add(const Duration(days: 365));
+      _certMaturityDate =
+          DateUtils.dateOnly(DateTime.now()).add(const Duration(days: 365 * 3));
       _certFrequency = 'monthly';
       _certAutoAddIncome = true;
       _certFundingSource = 'already_in_bank';
@@ -1244,6 +1299,18 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             return;
           }
         }
+        final requiredFromSource =
+            certFx != null ? principal * certFx : principal;
+        if (srcAcc.id.isNotEmpty &&
+            srcAcc.type.toLowerCase() == 'certificate' &&
+            requiredFromSource > srcAcc.balance) {
+          setState(() {
+            _certValidationError = isAr
+                ? 'رصيد الشهادة المستحقة غير كافٍ لتمويل هذا المبلغ.'
+                : 'Source matured certificate does not have enough principal balance.';
+          });
+          return;
+        }
       }
       setState(() => _certValidationError = null);
     }
@@ -1337,6 +1404,19 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         : _defaultDueDay;
 
     final extraText = _extraFieldController.text.trim();
+    double? targetSavingsGoal;
+    if (_selectedTypeId == 'savings' && extraText.isNotEmpty) {
+      targetSavingsGoal = double.tryParse(extraText.replaceAll(',', ''));
+      if (targetSavingsGoal == null || targetSavingsGoal <= 0) {
+        MessageService.showError(
+          context: context,
+          message: Localizations.localeOf(context).languageCode == 'ar'
+              ? 'أدخل مبلغًا مستهدفًا صحيحًا أكبر من صفر.'
+              : 'Enter a valid target savings goal greater than zero.',
+        );
+        return;
+      }
+    }
     final newId = 'custom_${DateTime.now().millisecondsSinceEpoch}';
 
     final isMetal = _selectedTypeId == 'gold' || _selectedTypeId == 'silver';
@@ -1487,7 +1567,12 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       type: _selectedTypeId,
       balance: finalBalance,
       icon: _selectedIcon,
-      accountNumber: extraText.isNotEmpty ? extraText : null,
+      accountNumber:
+          (_selectedTypeId != 'savings' && extraText.isNotEmpty) ? extraText : null,
+      targetSavingsGoal: targetSavingsGoal,
+      targetDate: _selectedTypeId == 'savings' && _hasGoalTargetDate
+          ? _goalTargetDate
+          : null,
       currency: _selectedCurrency,
       bankName: _selectedBank,
       provider: _selectedEWallet,
@@ -1526,6 +1611,10 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           : null,
       certificateAutoAddIncome: isCertificate ? _certAutoAddIncome : false,
       certificateSubscriptionActive: isCertificate,
+      certificateNextPayoutDate:
+          isCertificate ? _computeCertFirstPayoutDate() : null,
+      certificateMaturityDate:
+          isCertificate && _certHasEndDate ? _certMaturityDate : null,
       autoEstimateValue: _autoEstimateValue,
       estimateRateYearly: estimateRate,
       estimateDirection: _estimateDirection,
@@ -4238,43 +4327,163 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             ] else ...[
               // ==========================================
               // STANDARD ACCOUNTS & INVESTMENTS
-              // رصيد البداية أو القيمة الحالية
+              // رصيد البداية أو القيمة الحالية (غير ظاهر عند إنشاء هدف ادخار)
               // ==========================================
-              Text(
-                isAr
-                    ? (type.id == 'investment'
-                          ? 'ما هي قيمته الآن؟'
-                          : 'رصيد البداية')
-                    : (type.id == 'investment'
-                          ? context.l10n.whatIsItWorthNow
-                          : 'Starting Balance'),
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: isDarkMode
-                      ? const Color(0xFFE4E4E7)
-                      : const Color(0xFF27272A),
+              if (type.id != 'savings') ...[
+                Text(
+                  isAr
+                      ? (type.id == 'investment'
+                            ? 'ما هي قيمته الآن؟'
+                            : 'رصيد البداية')
+                      : (type.id == 'investment'
+                            ? context.l10n.whatIsItWorthNow
+                            : 'Starting Balance'),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: isDarkMode
+                        ? const Color(0xFFE4E4E7)
+                        : const Color(0xFF27272A),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              _buildAdaptiveTextField(
-                controller: _balanceController,
-                focusNode: _balanceFocusNode,
-                placeholder: '0.00',
-                isIOS: isIOS,
-                isDarkMode: isDarkMode,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+                const SizedBox(height: 8),
+                _buildAdaptiveTextField(
+                  controller: _balanceController,
+                  focusNode: _balanceFocusNode,
+                  placeholder: '0.00',
+                  isIOS: isIOS,
+                  isDarkMode: isDarkMode,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: const [MoneyInputFormatter()],
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    color: isDarkMode ? Colors.white : Colors.black,
+                  ),
+                  suffix: _buildSuffixPill(_selectedCurrency, isDarkMode),
+                  onChanged: (_) => setState(() {}),
                 ),
-                inputFormatters: const [MoneyInputFormatter()],
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  color: isDarkMode ? Colors.white : Colors.black,
+              ],
+              if (type.id == 'savings') ...[
+                const SizedBox(height: 18),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: isDarkMode
+                        ? const Color(0xFF18181B)
+                        : Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: isDarkMode
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : Colors.black.withValues(alpha: 0.06),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  isAr ? 'تاريخ مستهدف (اختياري)' : 'Target date (optional)',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDarkMode
+                                        ? const Color(0xFFE4E4E7)
+                                        : const Color(0xFF27272A),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  isAr
+                                      ? 'سنعرض لك كم تحتاج أن تدخر شهريًا للوصول إليه.'
+                                      : "We'll show how much to save each month to make it.",
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: isDarkMode
+                                        ? const Color(0xFFA1A1AA)
+                                        : const Color(0xFF71717A),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Switch.adaptive(
+                            key: const ValueKey('goal_target_date_switch'),
+                            value: _hasGoalTargetDate,
+                            onChanged: (v) => setState(() => _hasGoalTargetDate = v),
+                          ),
+                        ],
+                      ),
+                      if (_hasGoalTargetDate) ...[
+                        const SizedBox(height: 12),
+                        InkWell(
+                          key: const ValueKey('goal_target_date_picker_btn'),
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () async {
+                            final now = DateTime.now();
+                            final picked = await showDatePicker(
+                              context: context,
+                              initialDate: _goalTargetDate.isAfter(now)
+                                  ? _goalTargetDate
+                                  : now.add(const Duration(days: 30)),
+                              firstDate: now,
+                              lastDate: DateTime(now.year + 30),
+                            );
+                            if (picked != null && mounted) {
+                              setState(() => _goalTargetDate = picked);
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDarkMode
+                                  ? const Color(0xFF27272A)
+                                  : const Color(0xFFF4F4F5),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.calendar_today_rounded,
+                                  size: 16,
+                                  color: isDarkMode
+                                      ? Colors.white70
+                                      : Colors.black87,
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  DateFormat(
+                                    'd MMM yyyy',
+                                    isAr ? 'ar' : 'en_US',
+                                  ).format(_goalTargetDate),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDarkMode
+                                        ? Colors.white
+                                        : Colors.black,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-                suffix: _buildSuffixPill(_selectedCurrency, isDarkMode),
-                onChanged: (_) => setState(() {}),
-              ),
+              ],
               if (type.id == 'investment' &&
                   _selectedPropertyCategory != PropertyCategory.stocksCrypto) ...[
                 const SizedBox(height: 18),
@@ -5410,8 +5619,11 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
   }
 
   DateTime _computeCertFirstPayoutDate() {
+    if (_certFirstPayoutDate != null) return _certFirstPayoutDate!;
     DateTime addPeriod(DateTime d) {
       switch (_certFrequency) {
+        case 'weekly':
+          return d.add(const Duration(days: 7));
         case 'quarterly':
           return DateTime(d.year, d.month + 3, d.day);
         case 'semi_annual':
@@ -5452,6 +5664,26 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
 
+    final fundingSourceAccounts = _availableFinancialAccounts
+        .where((a) =>
+            a.isLiquidPaymentAccount ||
+            (widget.initialFundingSourceAccountId != null &&
+                a.id == widget.initialFundingSourceAccountId))
+        .toList()
+      ..sort((a, b) {
+        final aIsInit = widget.initialFundingSourceAccountId != null &&
+            a.id == widget.initialFundingSourceAccountId;
+        final bIsInit = widget.initialFundingSourceAccountId != null &&
+            b.id == widget.initialFundingSourceAccountId;
+        if (aIsInit != bIsInit) return aIsInit ? -1 : 1;
+        final aSame =
+            a.currency.toUpperCase() == _selectedCurrency.toUpperCase();
+        final bSame =
+            b.currency.toUpperCase() == _selectedCurrency.toUpperCase();
+        if (aSame != bSame) return aSame ? -1 : 1;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+
     final principal =
         double.tryParse(
           _certPrincipalController.text.trim().replaceAll(',', ''),
@@ -5462,11 +5694,13 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           _certRateController.text.trim().replaceAll(',', ''),
         ) ??
         0.0;
-    final periodsPerYear = _certFrequency == 'quarterly'
-        ? 4
-        : (_certFrequency == 'semi_annual'
-              ? 2
-              : (_certFrequency == 'annual' ? 1 : 12));
+    final periodsPerYear = _certFrequency == 'weekly'
+        ? 52
+        : (_certFrequency == 'quarterly'
+              ? 4
+              : (_certFrequency == 'semi_annual'
+                    ? 2
+                    : (_certFrequency == 'annual' ? 1 : 12)));
     final expectedPerPeriod = principal > 0 && rate > 0
         ? ((principal * (rate / 100.0) / periodsPerYear) * 100).roundToDouble() /
               100.0
@@ -5475,7 +5709,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
     final depositAcc = liquidAccounts
         .where((a) => a.id == _certDepositAccountId)
         .toList();
-    final sourceAcc = liquidAccounts
+    final sourceAcc = fundingSourceAccounts
         .where((a) => a.id == _certSourceAccountId)
         .toList();
     final isCrossFunding =
@@ -5491,298 +5725,791 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
 
     final fmt = NumberFormat('#,##0.##', 'en_US');
     final dateFmt = DateFormat('yyyy-MM-dd');
+    final cardColor = isDarkMode ? const Color(0xFF141418) : Colors.white;
+    final cardBorderColor = isDarkMode
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.black.withValues(alpha: 0.05);
+    final dividerColor = isDarkMode
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color(0xFFF1F3F5);
+    final mutedColor =
+        isDarkMode ? Colors.grey[400]! : const Color(0xFF8E8E93);
+    const freqValues = [
+      'weekly',
+      'monthly',
+      'quarterly',
+      'semi_annual',
+      'annual',
+    ];
+    final freqLabels = isAr
+        ? const ['أسبوعي', 'شهري', 'ربع سنوي', 'نصف سنوي', 'سنوي']
+        : const ['Weekly', 'Monthly', 'Quarterly', '6M', 'Yearly'];
+    final freqIdx = freqValues.indexOf(_certFrequency).clamp(0, 4);
+
+    Widget certRow({
+      required IconData icon,
+      Color? iconBg,
+      Color? iconColor,
+      required String label,
+      required String value,
+      VoidCallback? onTap,
+    }) {
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap == null
+              ? null
+              : () {
+                  HapticFeedback.selectionClick();
+                  onTap();
+                },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: iconBg ??
+                        (isDarkMode
+                            ? const Color(0xFF1E1E24)
+                            : const Color(0xFFF2F2F7)),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    icon,
+                    size: 17,
+                    color: iconColor ??
+                        (isDarkMode ? Colors.white : const Color(0xFF111111)),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: mutedColor,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (onTap != null) ...[
+                  const SizedBox(width: 6),
+                  Icon(appForwardIconOf(context), size: 15, color: mutedColor),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Principal Amount
-        Text(
-          isAr ? 'أصل الشهادة / الوديعة' : 'Principal amount',
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: isDarkMode
-                ? const Color(0xFFE4E4E7)
-                : const Color(0xFF27272A),
+        // 1. Principal & Annual Yield Card
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: cardColor,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: cardBorderColor),
           ),
-        ),
-        const SizedBox(height: 8),
-        _buildAdaptiveTextField(
-          controller: _certPrincipalController,
-          focusNode: _certPrincipalFocusNode,
-          placeholder: '100,000',
-          isIOS: isIOS,
-          isDarkMode: isDarkMode,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: const [MoneyInputFormatter()],
-          suffix: _buildSuffixPill(_selectedCurrency, isDarkMode),
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 16),
-
-        // Annual Yield Rate
-        Text(
-          isAr ? 'النسبة السنوية (%)' : 'Annual yield rate (%)',
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: isDarkMode
-                ? const Color(0xFFE4E4E7)
-                : const Color(0xFF27272A),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _buildAdaptiveTextField(
-          controller: _certRateController,
-          focusNode: _certRateFocusNode,
-          placeholder: '20',
-          isIOS: isIOS,
-          isDarkMode: isDarkMode,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          suffix: _buildSuffixPill('%', isDarkMode),
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 16),
-
-        // Start Date & Payout Frequency
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isAr ? 'تاريخ البداية' : 'Start date',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: isDarkMode
-                          ? const Color(0xFFE4E4E7)
-                          : const Color(0xFF27272A),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: _certStartDate,
-                        firstDate: DateTime(2015),
-                        lastDate: DateTime(2035),
-                      );
-                      if (picked != null) {
-                        setState(() => _certStartDate = picked);
-                      }
-                    },
-                    icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                    label: Text(dateFmt.format(_certStartDate)),
-                  ),
-                ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isAr ? 'أصل الشهادة / الوديعة' : 'Principal amount',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: mutedColor,
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isAr ? 'دورية الصرف' : 'Payout frequency',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: isDarkMode
-                          ? const Color(0xFFE4E4E7)
-                          : const Color(0xFF27272A),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    key: const ValueKey('cert_frequency_dropdown'),
-                    initialValue: _certFrequency,
-                    isExpanded: true,
-                    items: [
-                      DropdownMenuItem(
-                        value: 'monthly',
-                        child: Text(isAr ? 'شهري' : 'Monthly'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'quarterly',
-                        child: Text(isAr ? 'ربع سنوي' : 'Quarterly'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'semi_annual',
-                        child: Text(isAr ? 'نصف سنوي' : 'Semi-annual'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'annual',
-                        child: Text(isAr ? 'سنوي' : 'Annual'),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _certFrequency = v);
-                    },
-                  ),
-                ],
+              const SizedBox(height: 8),
+              _buildAdaptiveTextField(
+                controller: _certPrincipalController,
+                focusNode: _certPrincipalFocusNode,
+                placeholder: '100,000',
+                isIOS: isIOS,
+                isDarkMode: isDarkMode,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: const [MoneyInputFormatter()],
+                suffix: _buildSuffixPill(_selectedCurrency, isDarkMode),
+                onChanged: (_) => setState(() {}),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-
-        // Deposit Account
-        Text(
-          isAr ? 'الحساب الذي يستقبل العائد' : 'Deposit account for payouts',
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: isDarkMode
-                ? const Color(0xFFE4E4E7)
-                : const Color(0xFF27272A),
+              const SizedBox(height: 14),
+              Text(
+                isAr ? 'النسبة السنوية (%)' : 'Annual yield rate (%)',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: mutedColor,
+                ),
+              ),
+              const SizedBox(height: 8),
+              _buildAdaptiveTextField(
+                controller: _certRateController,
+                focusNode: _certRateFocusNode,
+                placeholder: '20',
+                isIOS: isIOS,
+                isDarkMode: isDarkMode,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                suffix: _buildSuffixPill('%', isDarkMode),
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
           ),
-        ),
-        const SizedBox(height: 8),
-        if (liquidAccounts.isEmpty)
-          _buildFieldHelpText(
-            isAr
-                ? 'أضف حساباً نقدياً أو بنكياً أولاً لاستلام العائد.'
-                : 'Add a cash, bank, or e-wallet account first.',
-            isDarkMode,
-          )
-        else
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: liquidAccounts
-                .map(
-                  (acc) => ChoiceChip(
-                    key: ValueKey('cert_deposit_acc_${acc.id}'),
-                    label: Text('${acc.name} (${acc.currency})'),
-                    selected: _certDepositAccountId == acc.id,
-                    onSelected: (selected) => setState(() {
-                      _certDepositAccountId = selected ? acc.id : null;
-                      _certValidationError = null;
-                    }),
-                  ),
-                )
-                .toList(),
-          ),
-        const SizedBox(height: 12),
-
-        // Auto-add income toggle
-        SwitchListTile(
-          key: const ValueKey('cert_auto_add_switch'),
-          contentPadding: EdgeInsets.zero,
-          title: Text(
-            isAr
-                ? 'إضافة العائد تلقائياً في موعده (Auto-add income)'
-                : 'Auto-add income on schedule',
-            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-          ),
-          subtitle: Text(
-            isAr
-                ? 'يُنشئ حركة دخل فعلية في حساب الاستلام عند حلول الموعد دون تكرار.'
-                : 'Creates an actual income transaction in the deposit account on each due date.',
-            style: const TextStyle(fontSize: 12),
-          ),
-          value: _certAutoAddIncome,
-          onChanged: (v) => setState(() => _certAutoAddIncome = v),
         ),
         const SizedBox(height: 14),
 
-        // Funding source
-        Text(
-          isAr ? 'مصدر أصل المبلغ' : 'Where did the principal come from?',
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: isDarkMode
-                ? const Color(0xFFE4E4E7)
-                : const Color(0xFF27272A),
+        // 2. Schedule & Auto-Add Card
+        Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: cardColor,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: cardBorderColor),
           ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            ChoiceChip(
-              key: const ValueKey('cert_funding_already_in_bank'),
-              label: Text(
-                isAr ? 'المبلغ موجود في البنك أصلاً' : 'Already in bank',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Builder(
+                builder: (anchorCtx) => certRow(
+                  icon: isIOS
+                      ? CupertinoIcons.calendar
+                      : Icons.calendar_today_outlined,
+                  label: isAr ? 'تاريخ البداية' : 'Start date',
+                  value: dateFmt.format(_certStartDate),
+                  onTap: () async {
+                    final picked = isIOS
+                        ? await HomeTab.showFloatingDatePicker(
+                            context: anchorCtx,
+                            initialDate: _certStartDate,
+                            isDarkMode: isDarkMode,
+                            isAr: isAr,
+                            themeColor:
+                                isDarkMode ? Colors.white : Colors.black,
+                            minimumDate: DateTime(2015),
+                            maximumDate: DateTime(2035),
+                          )
+                        : await showDatePicker(
+                            context: anchorCtx,
+                            initialDate: _certStartDate,
+                            firstDate: DateTime(2015),
+                            lastDate: DateTime(2035),
+                          );
+                    if (picked != null && mounted) {
+                      setState(() => _certStartDate = picked);
+                    }
+                  },
+                ),
               ),
-              selected: _certFundingSource == 'already_in_bank',
-              onSelected: (_) =>
-                  setState(() => _certFundingSource = 'already_in_bank'),
-            ),
-            ChoiceChip(
-              key: const ValueKey('cert_funding_from_account'),
-              label: Text(
-                isAr ? 'دفعت من حساب عندي' : 'Paid from my account',
+              Divider(height: 1, color: dividerColor),
+              Builder(
+                builder: (anchorCtx) => certRow(
+                  icon: isIOS
+                      ? CupertinoIcons.calendar_badge_plus
+                      : Icons.event_available_outlined,
+                  iconBg: const Color(0xFF6366F1).withValues(alpha: 0.12),
+                  iconColor: const Color(0xFF6366F1),
+                  label: isAr ? 'موعد أول دفعة' : 'First payout date',
+                  value: dateFmt.format(_computeCertFirstPayoutDate()),
+                  onTap: () async {
+                    final now = DateTime.now();
+                    final todayOnly = DateTime(now.year, now.month, now.day);
+                    final currentFirst = _computeCertFirstPayoutDate();
+                    final safeInit = currentFirst.isBefore(todayOnly)
+                        ? todayOnly
+                        : currentFirst;
+                    final picked = isIOS
+                        ? await HomeTab.showFloatingDatePicker(
+                            context: anchorCtx,
+                            initialDate: safeInit,
+                            isDarkMode: isDarkMode,
+                            isAr: isAr,
+                            themeColor:
+                                isDarkMode ? Colors.white : Colors.black,
+                            minimumDate: todayOnly,
+                            maximumDate: DateTime(2040),
+                          )
+                        : await showDatePicker(
+                            context: anchorCtx,
+                            initialDate: safeInit,
+                            firstDate: todayOnly,
+                            lastDate: DateTime(2040),
+                          );
+                    if (picked != null && mounted) {
+                      setState(() => _certFirstPayoutDate = picked);
+                    }
+                  },
+                ),
               ),
-              selected: _certFundingSource == 'from_account',
-              onSelected: (_) {
-                setState(() => _certFundingSource = 'from_account');
-                _refreshCertFxRate();
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (_certFundingSource == 'already_in_bank')
-          _buildFieldHelpText(
-            isAr
-                ? 'لن يتم خصم أي محفظة. تأكد أن أصل المبلغ غير محسوب داخل رصيد حساب مالي آخر حتى لا تتكرر قيمته في الثروة.'
-                : 'No wallet will be deducted. Make sure this principal is not already counted in another liquid account balance.',
-            isDarkMode,
-          )
-        else ...[
-          if (liquidAccounts.isNotEmpty) ...[
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: liquidAccounts
-                  .map(
-                    (acc) => ChoiceChip(
-                      key: ValueKey('cert_source_acc_${acc.id}'),
-                      label: Text('${acc.name} (${acc.currency})'),
-                      selected: _certSourceAccountId == acc.id,
-                      onSelected: (_) {
-                        setState(() => _certSourceAccountId = acc.id);
-                        _refreshCertFxRate();
+              Divider(height: 1, color: dividerColor),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        isAr ? 'تحديد تاريخ انتهاء' : 'Set an end date',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                        ),
+                      ),
+                    ),
+                    CupertinoSwitch(
+                      key: const ValueKey('cert_end_date_switch'),
+                      value: _certHasEndDate,
+                      onChanged: (v) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _certHasEndDate = v);
                       },
                     ),
-                  )
-                  .toList(),
-            ),
-          ],
-          if (isCrossFunding) ...[
-            const SizedBox(height: 10),
-            AppAdaptiveTextField(
-              key: const ValueKey('cert_fx_rate_field'),
-              controller: _certExchangeRateController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText: isAr
-                    ? 'سعر الصرف (1 $_selectedCurrency → ${sourceAcc.first.currency})'
-                    : 'Exchange rate (1 $_selectedCurrency → ${sourceAcc.first.currency})',
-                helperText: _certFxFailed
-                    ? (isAr
-                          ? 'تعذر جلب سعر الصرف تلقائياً — أدخله يدوياً'
-                          : 'Could not fetch rate automatically — enter manually')
-                    : null,
-                suffix: _certFxLoading
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : null,
+                  ],
+                ),
               ),
-              onChanged: (_) => setState(() {}),
+              if (_certHasEndDate) ...[
+                Divider(height: 1, color: dividerColor),
+                Builder(
+                  builder: (anchorCtx) => certRow(
+                    icon: isIOS
+                        ? CupertinoIcons.flag_fill
+                        : Icons.flag_outlined,
+                    iconBg: const Color(0xFFD97706).withValues(alpha: 0.12),
+                    iconColor: const Color(0xFFD97706),
+                    label: isAr
+                        ? 'تاريخ انتهاء الشهادة'
+                        : 'Maturity / end date',
+                    value: dateFmt.format(_certMaturityDate),
+                    onTap: () async {
+                      final picked = isIOS
+                          ? await HomeTab.showFloatingDatePicker(
+                              context: anchorCtx,
+                              initialDate: _certMaturityDate.isBefore(_certStartDate)
+                                  ? _certStartDate
+                                  : _certMaturityDate,
+                              isDarkMode: isDarkMode,
+                              isAr: isAr,
+                              themeColor:
+                                  isDarkMode ? Colors.white : Colors.black,
+                              minimumDate: _certStartDate,
+                              maximumDate: DateTime(2050),
+                            )
+                          : await showDatePicker(
+                              context: anchorCtx,
+                              initialDate: _certMaturityDate.isBefore(_certStartDate)
+                                  ? _certStartDate
+                                  : _certMaturityDate,
+                              firstDate: _certStartDate,
+                              lastDate: DateTime(2050),
+                            );
+                      if (picked != null && mounted) {
+                        setState(() => _certMaturityDate = picked);
+                      }
+                    },
+                  ),
+                ),
+              ],
+              Divider(height: 1, color: dividerColor),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isAr ? 'دورية الصرف' : 'Payout frequency',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: mutedColor,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (isIOS)
+                      GlassSegmentedControl(
+                        selectedIndex: freqIdx,
+                        onSegmentSelected: (idx) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _certFrequency = freqValues[idx]);
+                        },
+                        segments: freqLabels
+                            .map((l) => GlassSegment(label: l))
+                            .toList(),
+                        height: 36,
+                        useOwnLayer: true,
+                        backgroundColor: isDarkMode
+                            ? const Color(0xFF1E1E24)
+                            : Colors.black.withValues(alpha: 0.06),
+                        indicatorColor: isDarkMode
+                            ? const Color(0xFF2C2C34)
+                            : Colors.white,
+                        selectedTextStyle: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                          fontFamily: isAr ? 'Cairo' : null,
+                        ),
+                        unselectedTextStyle: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: isDarkMode
+                              ? Colors.white.withValues(alpha: 0.6)
+                              : Colors.black.withValues(alpha: 0.55),
+                          fontFamily: isAr ? 'Cairo' : null,
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        width: double.infinity,
+                        child: CupertinoSlidingSegmentedControl<String>(
+                          groupValue: _certFrequency,
+                          children: {
+                            for (int i = 0; i < freqValues.length; i++)
+                              freqValues[i]: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 6,
+                                ),
+                                child: Text(
+                                  freqLabels[i],
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                          },
+                          onValueChanged: (v) {
+                            if (v != null) {
+                              setState(() => _certFrequency = v);
+                            }
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: dividerColor),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isAr
+                                ? 'إضافة العائد تلقائياً في موعده'
+                                : 'Auto-add income on schedule',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: isDarkMode ? Colors.white : Colors.black,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            isAr
+                                ? 'يُنشئ حركة دخل فعلية في حساب الاستلام عند حلول الموعد.'
+                                : 'Adds yield to the deposit account on each due date.',
+                            style: TextStyle(fontSize: 11.5, color: mutedColor),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    CupertinoSwitch(
+                      key: const ValueKey('cert_auto_add_switch'),
+                      value: _certAutoAddIncome,
+                      onChanged: (v) {
+                        HapticFeedback.selectionClick();
+                        setState(() => _certAutoAddIncome = v);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 3. Deposit Account (Standalone Prominent Card)
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                isAr ? 'حساب استلام العائد' : 'Deposit account for payouts',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: isDarkMode
+                      ? const Color(0xFFE4E4E7)
+                      : const Color(0xFF27272A),
+                ),
+              ),
             ),
+            if (depositAcc.isEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF16A34A).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  isAr ? 'مطلوب' : 'Required',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: isDarkMode
+                        ? const Color(0xFF4ADE80)
+                        : const Color(0xFF16A34A),
+                  ),
+                ),
+              ),
           ],
-        ],
+        ),
+        const SizedBox(height: 8),
+        Material(
+          color: cardColor,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: liquidAccounts.isEmpty
+                ? null
+                : () async {
+                    HapticFeedback.selectionClick();
+                    final result =
+                        await CreditCardDetailsModal.showAccountPickerSheet(
+                          hostContext: context,
+                          wallets: liquidAccounts,
+                          selectedAccountId: int.tryParse(
+                            _certDepositAccountId ?? '',
+                          ),
+                          isAr: isAr,
+                          title: isAr
+                              ? 'حساب استلام العائد'
+                              : 'Deposit account',
+                        );
+                    if (result != null && result.picked && mounted) {
+                      setState(() {
+                        _certDepositAccountId = result.account?.id;
+                        _certValidationError = null;
+                      });
+                    }
+                  },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: depositAcc.isEmpty
+                      ? const Color(0xFF16A34A).withValues(alpha: 0.55)
+                      : cardBorderColor,
+                  width: depositAcc.isEmpty ? 1.4 : 1.0,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF16A34A).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      depositAcc.isNotEmpty
+                          ? depositAcc.first.icon
+                          : (isIOS
+                                ? CupertinoIcons.building_2_fill
+                                : Icons.account_balance_wallet_outlined),
+                      size: 20,
+                      color: isDarkMode
+                          ? const Color(0xFF4ADE80)
+                          : const Color(0xFF16A34A),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          depositAcc.isNotEmpty
+                              ? depositAcc.first.name
+                              : (liquidAccounts.isEmpty
+                                    ? (isAr
+                                          ? 'أضف حساباً مالياً أولاً'
+                                          : 'Add a liquid account first')
+                                    : (isAr
+                                          ? 'اختر حساب استلام العائد'
+                                          : 'Choose payout account')),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: depositAcc.isNotEmpty
+                                ? (isDarkMode ? Colors.white : Colors.black)
+                                : (isDarkMode
+                                      ? const Color(0xFF4ADE80)
+                                      : const Color(0xFF16A34A)),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          depositAcc.isNotEmpty
+                              ? '${fmt.format(depositAcc.first.balance)} ${depositAcc.first.currency}'
+                              : (isAr
+                                    ? 'الحساب الذي يُضاف إليه العائد الدوري'
+                                    : 'Where periodic payouts will be deposited'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: mutedColor),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    appForwardIconOf(context),
+                    size: 16,
+                    color: depositAcc.isEmpty
+                        ? (isDarkMode
+                              ? const Color(0xFF4ADE80)
+                              : const Color(0xFF16A34A))
+                        : mutedColor,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // 4. Funding Source Card
+        Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: cardColor,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: cardBorderColor),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isAr
+                          ? 'مصدر أصل المبلغ'
+                          : 'Where did the principal come from?',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: mutedColor,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (isIOS)
+                      GlassSegmentedControl(
+                        selectedIndex:
+                            _certFundingSource == 'already_in_bank' ? 0 : 1,
+                        onSegmentSelected: (idx) {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _certFundingSource =
+                                idx == 0 ? 'already_in_bank' : 'from_account';
+                          });
+                          if (idx == 1) _refreshCertFxRate();
+                        },
+                        segments: [
+                          GlassSegment(
+                            label: isAr ? 'موجود في البنك' : 'Already in bank',
+                          ),
+                          GlassSegment(
+                            label: isAr ? 'من حساب عندي' : 'From my account',
+                          ),
+                        ],
+                        height: 38,
+                        useOwnLayer: true,
+                        backgroundColor: isDarkMode
+                            ? const Color(0xFF1E1E24)
+                            : Colors.black.withValues(alpha: 0.06),
+                        indicatorColor: isDarkMode
+                            ? const Color(0xFF2C2C34)
+                            : Colors.white,
+                        selectedTextStyle: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                          fontFamily: isAr ? 'Cairo' : null,
+                        ),
+                        unselectedTextStyle: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: isDarkMode
+                              ? Colors.white.withValues(alpha: 0.6)
+                              : Colors.black.withValues(alpha: 0.55),
+                          fontFamily: isAr ? 'Cairo' : null,
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        width: double.infinity,
+                        child: CupertinoSlidingSegmentedControl<String>(
+                          groupValue: _certFundingSource,
+                          children: {
+                            'already_in_bank': Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Text(
+                                isAr ? 'موجود في البنك' : 'Already in bank',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            'from_account': Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Text(
+                                isAr ? 'من حساب عندي' : 'From my account',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          },
+                          onValueChanged: (v) {
+                            if (v == null) return;
+                            setState(() => _certFundingSource = v);
+                            if (v == 'from_account') _refreshCertFxRate();
+                          },
+                        ),
+                      ),
+                    if (_certFundingSource == 'already_in_bank') ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        isAr
+                            ? 'لن يتم خصم أي محفظة — تأكد أن المبلغ غير مكرر في حساب آخر.'
+                            : 'No wallet will be deducted — make sure it is not counted elsewhere.',
+                        style: TextStyle(fontSize: 11.5, color: mutedColor),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (_certFundingSource == 'from_account') ...[
+                Divider(height: 1, color: dividerColor),
+                certRow(
+                  icon: isIOS
+                      ? CupertinoIcons.arrow_right_arrow_left
+                      : Icons.swap_horiz_rounded,
+                  label: isAr ? 'الحساب المخصوم منه' : 'Source account',
+                  value: sourceAcc.isNotEmpty
+                      ? '${sourceAcc.first.name} · ${fmt.format(sourceAcc.first.balance)} ${sourceAcc.first.currency}'
+                      : (isAr ? 'اختر الحساب' : 'Select source account'),
+                  onTap: fundingSourceAccounts.isEmpty
+                      ? null
+                      : () async {
+                          final result =
+                              await CreditCardDetailsModal.showAccountPickerSheet(
+                                hostContext: context,
+                                wallets: fundingSourceAccounts,
+                                selectedAccountId: int.tryParse(
+                                  _certSourceAccountId ?? '',
+                                ),
+                                isAr: isAr,
+                                title: isAr
+                                    ? 'الحساب المخصوم منه'
+                                    : 'Source account',
+                              );
+                          if (result != null &&
+                              result.picked &&
+                              result.account != null &&
+                              mounted) {
+                            setState(
+                              () => _certSourceAccountId = result.account!.id,
+                            );
+                            _refreshCertFxRate();
+                          }
+                        },
+                ),
+                if (isCrossFunding) ...[
+                  Divider(height: 1, color: dividerColor),
+                  Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: AppAdaptiveTextField(
+                      key: const ValueKey('cert_fx_rate_field'),
+                      controller: _certExchangeRateController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: isAr
+                            ? 'سعر الصرف (1 $_selectedCurrency → ${sourceAcc.first.currency})'
+                            : 'Exchange rate (1 $_selectedCurrency → ${sourceAcc.first.currency})',
+                        helperText: _certFxFailed
+                            ? (isAr
+                                  ? 'تعذر جلب سعر الصرف تلقائياً — أدخله يدوياً'
+                                  : 'Could not fetch rate automatically — enter manually')
+                            : null,
+                        suffix: _certFxLoading
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : null,
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
 
         // Validation error banner
         if (_certValidationError != null) ...[
@@ -5811,48 +6538,70 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           const SizedBox(height: 16),
           Container(
             key: const ValueKey('cert_create_preview_card'),
+            width: double.infinity,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFF10B981).withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(14),
+              color: const Color(0xFF10B981).withValues(
+                alpha: isDarkMode ? 0.14 : 0.10,
+              ),
+              borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                color: const Color(0xFF10B981).withValues(
+                  alpha: isDarkMode ? 0.35 : 0.30,
+                ),
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isAr ? 'معاينة الشهادة قبل الحفظ' : 'Certificate preview',
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF10B981),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${isAr ? 'أصل الشهادة' : 'Principal'}: ${fmt.format(principal)} $_selectedCurrency',
-                ),
-                Text(
-                  '${isAr ? 'العائد المتوقع لكل دفعة' : 'Expected payout'}: ${fmt.format(expectedPerPeriod)} $_selectedCurrency',
-                ),
-                Text(
-                  '${isAr ? 'أول موعد متوقع' : 'First expected payout'}: ${dateFmt.format(_computeCertFirstPayoutDate())}',
-                ),
-                if (depositAcc.isNotEmpty)
+            child: DefaultTextStyle(
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.45,
+                fontWeight: FontWeight.w500,
+                color: isDarkMode
+                    ? const Color(0xFFE4E4E7)
+                    : const Color(0xFF1F2937),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    '${isAr ? 'حساب الاستلام' : 'Deposit account'}: ${depositAcc.first.name} (${depositAcc.first.currency})',
+                    isAr ? 'معاينة الشهادة قبل الحفظ' : 'Certificate preview',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: isDarkMode
+                          ? const Color(0xFF4ADE80)
+                          : const Color(0xFF16A34A),
+                    ),
                   ),
-                if (_certFundingSource == 'from_account' && sourceAcc.isNotEmpty)
+                  const SizedBox(height: 6),
                   Text(
-                    '${isAr ? 'سيتم تحويل' : 'Capital transfer'}: ${fmt.format(sourceDeduction)} ${sourceAcc.first.currency} (${isAr ? 'صافي أثر الثروة: 0' : 'Net worth impact: 0'})',
-                  )
-                else
-                  Text(
-                    '${isAr ? 'أثر الثروة' : 'Net worth impact'}: +${fmt.format(principal)} $_selectedCurrency',
+                    '${isAr ? 'أصل الشهادة' : 'Principal'}: ${fmt.format(principal)} $_selectedCurrency',
                   ),
-              ],
+                  Text(
+                    '${isAr ? 'العائد المتوقع لكل دفعة' : 'Expected payout'}: ${fmt.format(expectedPerPeriod)} $_selectedCurrency',
+                  ),
+                  Text(
+                    '${isAr ? 'أول موعد متوقع' : 'First expected payout'}: ${dateFmt.format(_computeCertFirstPayoutDate())}',
+                  ),
+                  if (_certHasEndDate)
+                    Text(
+                      '${isAr ? 'تاريخ الانتهاء' : 'Maturity date'}: ${dateFmt.format(_certMaturityDate)}',
+                    ),
+                  if (depositAcc.isNotEmpty)
+                    Text(
+                      '${isAr ? 'حساب الاستلام' : 'Deposit account'}: ${depositAcc.first.name} (${depositAcc.first.currency})',
+                    ),
+                  if (_certFundingSource == 'from_account' &&
+                      sourceAcc.isNotEmpty)
+                    Text(
+                      '${isAr ? 'سيتم تحويل' : 'Capital transfer'}: ${fmt.format(sourceDeduction)} ${sourceAcc.first.currency} (${isAr ? 'صافي أثر الثروة: 0' : 'Net worth impact: 0'})',
+                    )
+                  else
+                    Text(
+                      '${isAr ? 'أثر الثروة' : 'Net worth impact'}: +${fmt.format(principal)} $_selectedCurrency',
+                    ),
+                ],
+              ),
             ),
           ),
         ],
@@ -5925,7 +6674,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
         ),
         const SizedBox(height: 8),
         Material(
-          color: isDarkMode ? const Color(0xFF1F1F23) : Colors.white,
+          color: isDarkMode ? const Color(0xFF141418) : Colors.white,
           borderRadius: BorderRadius.circular(16),
           child: InkWell(
             key: const ValueKey('cc_default_payment_picker_btn'),

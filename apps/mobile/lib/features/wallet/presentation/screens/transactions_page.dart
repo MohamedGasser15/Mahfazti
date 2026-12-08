@@ -2526,6 +2526,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final isAssetSaleTx = linkedAssetId != null &&
         ((transaction.tags?.contains('asset_sale') ?? false) ||
             (transaction.tags?.contains('asset_liquidation') ?? false));
+    final isGoalTransaction = (transaction.tags ?? '')
+        .split(';')
+        .any((tag) => tag.trim().toLowerCase().startsWith('goal:'));
 
     Future<void> handlePrimaryTap() async {
       HapticFeedback.selectionClick();
@@ -2533,6 +2536,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
         await _openLinkedAssetDetails(linkedAssetId);
         return;
       }
+      if (isGoalTransaction) return;
       final edit = widget.onEditTransaction;
       if (edit == null) return;
       await edit(transaction);
@@ -2546,7 +2550,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
       child: Slidable(
         key: Key('trans_page_${transaction.id}'),
         groupTag: 'trans_page_list',
-        endActionPane: ActionPane(
+        endActionPane: isGoalTransaction ? null : ActionPane(
           motion: const StretchMotion(),
           extentRatio: 0.28,
           children: [
@@ -2609,7 +2613,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                         title: context.l10n.viewAssetDetailsLabel,
                         iconSystemName: 'building.columns',
                       ),
-                    IosContextMenuAction(
+                    if (!isGoalTransaction) IosContextMenuAction(
                       id: 'edit',
                       title: context.l10n.editTransaction,
                       iconSystemName: 'pencil',
@@ -2619,7 +2623,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       title: context.l10n.copyAmount,
                       iconSystemName: 'doc.on.doc',
                     ),
-                    IosContextMenuAction(
+                    if (!isGoalTransaction) IosContextMenuAction(
                       id: 'delete',
                       title: context.l10n.deleteTransaction,
                       iconSystemName: 'trash',
@@ -2763,7 +2767,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                         ? BorderRadius.zero
                         : BorderRadius.circular(18),
                     onTap: handlePrimaryTap,
-                    onLongPress: () {
+                    onLongPress: isGoalTransaction ? null : () {
                       _showDeleteDialog(transaction);
                     },
                     child: Padding(

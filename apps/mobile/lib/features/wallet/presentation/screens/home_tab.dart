@@ -32,15 +32,19 @@ import 'dart:convert';
 import 'package:my_wallet/features/settings/presentation/screens/categories_management_screen.dart';
 import 'package:my_wallet/features/settings/presentation/screens/settings_screen.dart';
 import 'package:my_wallet/features/wallet/data/models/budget_models.dart';
+import 'package:my_wallet/features/wallet/data/repositories/category_group_service.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/asset_valuation_reminder_handler.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/hero_account_menu.dart';
 import 'package:my_wallet/features/wallet/data/models/asset_models.dart';
 import 'package:my_wallet/features/wallet/data/models/category_model.dart';
 import 'package:my_wallet/features/wallet/data/models/credit_card_models.dart';
+import 'package:my_wallet/features/wallet/data/models/savings_goal_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
+import 'package:my_wallet/features/wallet/data/repositories/savings_goal_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/credit_card_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/credit_card_details_modal.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/certificate_details_modal.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/savings_goal_details_modal.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/investment_portfolio_details_modal.dart';
 import 'package:my_wallet/features/wallet/data/repositories/bank_repository.dart';
 import 'package:my_wallet/features/wallet/data/models/voice_expense_model.dart';
@@ -70,12 +74,27 @@ part '../widgets/home_tab_widgets.dart';
 class HomeTab extends StatefulWidget {
   final ValueChanged<int>? onNavigateToTab;
   final VoidCallback? onOpenMonthlyBudgetSetup;
+  static _HomeTabState? _activeState;
 
   const HomeTab({
     super.key,
     this.onNavigateToTab,
     this.onOpenMonthlyBudgetSetup,
   });
+
+  /// Opens the same account sheet used by the Home account card.
+  static void openFinancialAccountDetails(AccountItem account) {
+    final state = _activeState;
+    if (state != null && state.mounted) {
+      final current = state._customAccounts
+          .where((candidate) => candidate.id == account.id)
+          .firstOrNull;
+      final target = current ?? account;
+      final isDark = Theme.of(state.context).brightness == Brightness.dark;
+      final isAr = Localizations.localeOf(state.context).languageCode == 'ar';
+      state._showEditAccountModal(target, isDark, isAr);
+    }
+  }
 
   /// Presents the unified Add Transaction modal sheet for Asset Operating
   /// Exposes the floating iOS calendar picker used in Add Transaction.
@@ -897,6 +916,7 @@ abstract class _HomeTabState extends State<HomeTab>
   @override
   void initState() {
     super.initState();
+    HomeTab._activeState = this;
     _dismissedGetStartedCards.addAll(SharedPrefs.getDismissedGetStartedCards());
     _hasExploredInsights = SharedPrefs.getStartedInsightsExplored;
     SharedPrefs.currencyNotifier.addListener(_onCurrencyPreferenceChanged);
@@ -929,6 +949,9 @@ abstract class _HomeTabState extends State<HomeTab>
 
   @override
   void dispose() {
+    if (identical(HomeTab._activeState, this)) {
+      HomeTab._activeState = null;
+    }
     SharedPrefs.currencyNotifier.removeListener(_onCurrencyPreferenceChanged);
     _notificationTapSubscription?.cancel();
     _syncSubscription?.cancel();
@@ -1026,18 +1049,44 @@ abstract class _HomeTabState extends State<HomeTab>
         }
       }
 
-      // Sync with Accounts API
+      // Sync with Accounts & Savings Goals APIs
       try {
         final apiAccounts = await AccountRepository().getAccounts();
+        List<AccountItem> mergedAccounts;
+        try {
+          final apiGoals = await SavingsGoalRepository().getGoals();
+          mergedAccounts = mergeAccountsAndSavingsGoals(apiAccounts, apiGoals);
+        } catch (_) {
+          mergedAccounts = mergeAccountsAndCachedSavingsGoals(
+            apiAccounts,
+            _customAccounts,
+          );
+        }
         _customAccounts.clear();
-        _customAccounts.addAll(apiAccounts);
+        _customAccounts.addAll(mergedAccounts);
+        await _saveAccountOverrides();
         _refreshForeignExchangeRates();
-        if (apiAccounts.isNotEmpty &&
+        if (mergedAccounts.any(
+          (a) =>
+              a.id == _selectedAccountId &&
+              (a.isMetal || a.isCertificate || a.isSavingsGoal),
+        )) {
+          _selectedAccountId = 'all';
+        }
+        if (mergedAccounts.isNotEmpty &&
             _selectedAccountId != 'all' &&
-            !apiAccounts.any((a) => a.id == _selectedAccountId)) {
-          _selectedAccountId = apiAccounts
-              .firstWhere((a) => a.isMain, orElse: () => apiAccounts.first)
-              .id;
+            !mergedAccounts.any((a) => a.id == _selectedAccountId)) {
+          final heroAccounts = mergedAccounts
+              .where((a) => !a.isMetal && !a.isCertificate && !a.isSavingsGoal)
+              .toList();
+          _selectedAccountId = heroAccounts.isEmpty
+              ? 'all'
+              : heroAccounts
+                    .firstWhere(
+                      (a) => a.isMain,
+                      orElse: () => heroAccounts.first,
+                    )
+                    .id;
         }
       } catch (_) {}
       final hiddenStr = prefs.getString('wallet_hidden_insights');
@@ -1227,11 +1276,11 @@ abstract class _HomeTabState extends State<HomeTab>
   final Map<String, double> _foreignRatesToBase = {};
 
   CreditDebtSummary get _creditDebtSummary => computeCreditDebtSummary(
-        accounts: _customAccounts,
-        baseCurrency: _currencyCode ?? 'EGP',
-        overrides: _accountBalancesOverrides,
-        exchangeRatesToBase: _foreignRatesToBase,
-      );
+    accounts: _customAccounts,
+    baseCurrency: _currencyCode ?? 'EGP',
+    overrides: _accountBalancesOverrides,
+    exchangeRatesToBase: _foreignRatesToBase,
+  );
 
   CurrencyAmountSummary get _spendableBalanceSummary =>
       computeSpendableBalanceSummary(
@@ -1267,10 +1316,10 @@ abstract class _HomeTabState extends State<HomeTab>
   }
 
   CurrencyAmountSummary get _allAccountsDisplay => resolveAllAccountsDisplay(
-        backendBalance: _homeData?.balance,
-        localSpendableSummary: _spendableBalanceSummary,
-        hasCustomAccounts: _customAccounts.isNotEmpty,
-      );
+    backendBalance: _homeData?.balance,
+    localSpendableSummary: _spendableBalanceSummary,
+    hasCustomAccounts: _customAccounts.isNotEmpty,
+  );
 
   List<AccountItem> get _accounts {
     final income = _homeData?.balance.totalDeposits ?? 0.0;
@@ -1348,6 +1397,15 @@ abstract class _HomeTabState extends State<HomeTab>
     });
     return list;
   }
+
+  List<AccountItem> get _heroAccounts => _accounts
+      .where(
+        (account) =>
+            !account.isMetal &&
+            !account.isCertificate &&
+            !account.isSavingsGoal,
+      )
+      .toList();
 
   Widget _buildAccountLogo(
     AccountItem item,
@@ -1427,60 +1485,77 @@ abstract class _HomeTabState extends State<HomeTab>
     String? resolveWalletProvider(AccountItem acc) {
       final raw = acc.provider?.trim().toLowerCase();
       if (raw != null && raw.isNotEmpty && raw != 'other') {
-        if (raw.contains('voda') || raw.contains('فودافون') || raw == '010')
+        if (raw.contains('voda') || raw.contains('فودافون') || raw == '010') {
           return 'vodafone';
+        }
         if (raw.contains('orange') ||
             raw.contains('اورانج') ||
             raw.contains('أورانج') ||
-            raw == '012')
+            raw == '012') {
           return 'orange';
+        }
         if (raw.contains('etisalat') ||
             raw.contains('اتصالات') ||
             raw.contains('e&') ||
-            raw == '011')
+            raw == '011') {
           return 'etisalat';
-        if (raw.contains('we') || raw.contains('وي') || raw == '015')
+        }
+        if (raw.contains('we') || raw.contains('وي') || raw == '015') {
           return 'wepay';
+        }
         if (raw.contains('insta') ||
             raw.contains('انستا') ||
-            raw.contains('إنستا'))
+            raw.contains('إنستا')) {
           return 'instapay';
-        if (raw.contains('telda') || raw.contains('تيلدا')) return 'telda';
-        if (raw.contains('fawry') || raw.contains('فوري')) return 'fawry';
+        }
+        if (raw.contains('telda') || raw.contains('تيلدا')) {
+          return 'telda';
+        }
+        if (raw.contains('fawry') || raw.contains('فوري')) {
+          return 'fawry';
+        }
         for (final w in kEWalletProviders) {
-          if (w.id != 'other' && (raw == w.id || raw.contains(w.id)))
+          if (w.id != 'other' && (raw == w.id || raw.contains(w.id))) {
             return w.id;
+          }
         }
         return raw;
       }
       final lowerName = acc.name.trim().toLowerCase();
       if (lowerName.contains('voda') ||
           lowerName.contains('فودافون') ||
-          lowerName.contains('010'))
+          lowerName.contains('010')) {
         return 'vodafone';
+      }
       if (lowerName.contains('orange') ||
           lowerName.contains('اورانج') ||
           lowerName.contains('أورانج') ||
-          lowerName.contains('012'))
+          lowerName.contains('012')) {
         return 'orange';
+      }
       if (lowerName.contains('etisalat') ||
           lowerName.contains('اتصالات') ||
           lowerName.contains('e&') ||
-          lowerName.contains('011'))
+          lowerName.contains('011')) {
         return 'etisalat';
+      }
       if (lowerName.contains('we pay') ||
           lowerName.contains('wepay') ||
           lowerName.contains('وي باي') ||
-          lowerName.contains('015'))
+          lowerName.contains('015')) {
         return 'wepay';
+      }
       if (lowerName.contains('insta') ||
           lowerName.contains('انستا') ||
-          lowerName.contains('إنستا'))
+          lowerName.contains('إنستا')) {
         return 'instapay';
-      if (lowerName.contains('telda') || lowerName.contains('تيلدا'))
+      }
+      if (lowerName.contains('telda') || lowerName.contains('تيلدا')) {
         return 'telda';
-      if (lowerName.contains('fawry') || lowerName.contains('فوري'))
+      }
+      if (lowerName.contains('fawry') || lowerName.contains('فوري')) {
         return 'fawry';
+      }
       return null;
     }
 
@@ -1634,7 +1709,7 @@ abstract class _HomeTabState extends State<HomeTab>
   /// Redesigned Adjust Balance sheet (matching Asset "Record value" Design 01).
 
   AccountItem get _selectedAccount {
-    final accounts = _accounts;
+    final accounts = _heroAccounts;
     return accounts.firstWhere(
       (a) => a.id == _selectedAccountId,
       orElse: () => accounts.first,
@@ -1701,7 +1776,7 @@ abstract class _HomeTabState extends State<HomeTab>
   }
 
   void _switchToNextAccount({bool isRtl = false}) {
-    final accounts = _accounts;
+    final accounts = _heroAccounts;
     if (accounts.length <= 1) return;
     final currentIndex = accounts.indexWhere((a) => a.id == _selectedAccountId);
     if (currentIndex == -1) return;
@@ -1716,7 +1791,7 @@ abstract class _HomeTabState extends State<HomeTab>
   }
 
   void _switchToPreviousAccount({bool isRtl = false}) {
-    final accounts = _accounts;
+    final accounts = _heroAccounts;
     if (accounts.length <= 1) return;
     final currentIndex = accounts.indexWhere((a) => a.id == _selectedAccountId);
     if (currentIndex == -1) return;
@@ -1800,6 +1875,10 @@ abstract class _HomeTabState extends State<HomeTab>
           debugPrint('Error parsing cached home data: $e');
         }
       }
+    }
+
+    if (forceRefresh) {
+      await _loadAccountOverrides();
     }
 
     setState(() {
