@@ -44,6 +44,9 @@ class RecurringBillRepository {
   Future<SubscriptionItem> createSubscription(
     SubscriptionItem item, {
     String currency = 'EGP',
+    DateTime? nextDueDate,
+    int? accountId,
+    bool autoRecordTransaction = false,
   }) async {
     if (_useMock) {
       final list = await _loadLocal();
@@ -59,9 +62,13 @@ class RecurringBillRepository {
         'amount': item.amount,
         'billingCycle': item.billingCycle,
         'renewalDay': item.renewalDay,
+        if (nextDueDate != null)
+          'nextDueDate': nextDueDate.toUtc().toIso8601String(),
+        if (accountId != null) 'accountId': accountId,
         'iconCode': item.icon.codePoint,
         'currency': currency,
         'isActive': true,
+        'autoRecordTransaction': autoRecordTransaction,
       };
 
       final response = await _apiService.post(

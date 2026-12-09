@@ -5,13 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:my_wallet/core/widgets/app_adaptive_text_field.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
+import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
 import 'package:my_wallet/features/wallet/data/models/certificate_models.dart';
 import 'package:my_wallet/features/wallet/data/models/credit_card_models.dart';
@@ -21,6 +22,7 @@ import 'package:my_wallet/features/wallet/data/repositories/credit_card_reposito
 import 'package:my_wallet/features/wallet/data/repositories/recurring_bill_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/certificate_details_modal.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/subscription_service_picker_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class SubscriptionItem {
@@ -91,7 +93,83 @@ class SubscriptionItem {
 }
 
 class SubscriptionsTab extends StatefulWidget {
-  const SubscriptionsTab({super.key});
+  final bool isSheet;
+
+  const SubscriptionsTab({super.key, this.isSheet = false});
+
+  static Future<void> show(BuildContext context) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final parentDirection = Directionality.of(context);
+    if (Platform.isIOS) {
+      return GlassModalSheet.show<void>(
+        context: context,
+        useRootNavigator: true,
+        platformViewBackdrop: false,
+        halfSize: 0.72,
+        fullSize: 0.90,
+        initialState: GlassSheetState.full,
+        topBorderRadius: 38,
+        fullTopBorderRadius: 38,
+        bottomMargin: 0,
+        bottomBorderRadius: 0,
+        fullBottomBorderRadius: 0,
+        showDragIndicator: true,
+        dragIndicatorColor: isDark
+            ? Colors.white.withValues(alpha: 0.35)
+            : const Color(0x33000000),
+        barrierColor:
+            isDark ? const Color(0x80000000) : const Color(0x33000000),
+        interactionScale: 1.0,
+        stretch: 0,
+        enableInteractionGlow: false,
+        enableSaturationGlow: false,
+        fillThreshold: 1.0,
+        expandedColor: const Color(0xFFF7F8F8),
+        expandedDarkColor: const Color(0xFF16161A),
+        quality: GlassQuality.minimal,
+        settings: LiquidGlassSettings(
+          thickness: 0,
+          blur: 0,
+          glassColor:
+              isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8),
+          chromaticAberration: 0,
+          lightIntensity: 0,
+          ambientStrength: 0,
+          fresnelStrength: 0,
+          refractiveIndex: 1,
+          saturation: 1,
+          glowIntensity: 0,
+          shadowElevation: 0,
+          whitenStrength: 0,
+          bodyMode: GlassBodyMode.clear,
+        ),
+        builder: (sheetCtx) => Directionality(
+          textDirection: parentDirection,
+          child: Material(
+            type: MaterialType.transparency,
+            child: DefaultTextStyle(
+              style: Theme.of(sheetCtx)
+                  .textTheme
+                  .bodyMedium!
+                  .copyWith(decoration: TextDecoration.none),
+              child: const SubscriptionsTab(isSheet: true),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => Directionality(
+        textDirection: parentDirection,
+        child: const SubscriptionsTab(isSheet: true),
+      ),
+    );
+  }
 
   @override
   State<SubscriptionsTab> createState() => _SubscriptionsTabState();
@@ -106,7 +184,35 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
   List<AccountItem> _allAccounts = [];
   List<AccountItem> _maturedCertificates = [];
   bool _isLoading = true;
+  bool _showYearly = false;
   String _currencyCode = 'EGP';
+
+  SubscriptionServicePreset? _matchServicePreset(String title) {
+    final normalized = title.trim().toLowerCase();
+    for (final item in kSubscriptionServiceCatalog) {
+      if (item.name.toLowerCase() == normalized) return item;
+    }
+    return null;
+  }
+
+  DateTime _nextRenewalDateFor(int renewalDay) {
+    final now = DateTime.now();
+    final safeDayThisMonth = renewalDay.clamp(
+      1,
+      DateTime(now.year, now.month + 1, 0).day,
+    );
+    var candidate = DateTime(now.year, now.month, safeDayThisMonth);
+    if (candidate.isBefore(DateTime(now.year, now.month, now.day))) {
+      final nextMonth = now.month == 12 ? 1 : now.month + 1;
+      final nextYear = now.month == 12 ? now.year + 1 : now.year;
+      final safeDayNext = renewalDay.clamp(
+        1,
+        DateTime(nextYear, nextMonth + 1, 0).day,
+      );
+      candidate = DateTime(nextYear, nextMonth, safeDayNext);
+    }
+    return candidate;
+  }
 
   @override
   void initState() {
@@ -195,20 +301,66 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
     return diff;
   }
 
-  void _showAddSubscriptionModal(bool isDarkMode) {
-    if (Platform.isIOS) {
-      _showIosAddSubscriptionModal(isDarkMode);
-    } else {
-      _showAndroidAddSubscriptionModal(isDarkMode);
+  Future<void> _showAddSubscriptionModal(bool isDarkMode) async {
+    final selection = await SubscriptionServicePickerSheet.show(
+      context,
+      isDarkMode: isDarkMode,
+      initialCurrency: _currencyCode,
+      accounts: _allAccounts,
+    );
+    if (selection == null || !mounted) return;
+
+    final newItem = SubscriptionItem(
+      id: 'sub_${DateTime.now().millisecondsSinceEpoch}',
+      title: selection.title,
+      amount: selection.amount,
+      billingCycle: selection.billingCycle,
+      renewalDay: selection.nextRenewalDate.day.clamp(1, 31),
+      category: selection.categoryName,
+      icon: selection.icon ??
+          selection.preset?.fallbackIcon ??
+          Icons.credit_card_rounded,
+    );
+
+    try {
+      final created = await _billRepository.createSubscription(
+        newItem,
+        currency: selection.currency,
+        nextDueDate: selection.nextRenewalDate,
+        accountId: int.tryParse(selection.accountId ?? ''),
+        autoRecordTransaction: selection.whoAdds == 'auto',
+      );
+      if (!mounted) return;
+      setState(() {
+        _subscriptions.insert(0, created);
+      });
+      await _saveSubscriptions();
+      if (mounted) {
+        MessageService.showSuccess(
+          context: context,
+          message: context.l10n.subscriptionAddedSuccess,
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        MessageService.showError(
+          context: context,
+          message: error.toString().replaceFirst('Exception: ', ''),
+        );
+      }
     }
   }
 
-  void _showIosAddSubscriptionModal(bool isDarkMode) {
-    final titleController = TextEditingController();
+  void _showIosAddSubscriptionModal(
+    bool isDarkMode, {
+    String? initialTitle,
+    IconData? initialIcon,
+  }) {
+    final titleController = TextEditingController(text: initialTitle ?? '');
     final amountController = TextEditingController();
     final dayController = TextEditingController(text: '15');
     String cycle = 'monthly';
-    IconData selectedIcon = Icons.credit_card_rounded;
+    IconData selectedIcon = initialIcon ?? Icons.credit_card_rounded;
 
     final presets = [
       {'name': 'Netflix', 'amount': '250', 'icon': Icons.movie_filter_rounded},
@@ -728,12 +880,16 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
     );
   }
 
-  void _showAndroidAddSubscriptionModal(bool isDarkMode) {
-    final titleController = TextEditingController();
+  void _showAndroidAddSubscriptionModal(
+    bool isDarkMode, {
+    String? initialTitle,
+    IconData? initialIcon,
+  }) {
+    final titleController = TextEditingController(text: initialTitle ?? '');
     final amountController = TextEditingController();
     final dayController = TextEditingController(text: '15');
     String cycle = 'monthly';
-    IconData selectedIcon = Icons.credit_card_rounded;
+    IconData selectedIcon = initialIcon ?? Icons.credit_card_rounded;
 
     // Presets for quick 1-tap fill
     final presets = [
@@ -1455,15 +1611,608 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDarkMode
-        ? const Color(0xFF09090B)
-        : const Color(0xFFF8F8FA);
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final isIOS = Platform.isIOS;
+    final scrollProvider = ScrollControllerProvider.of(context);
+    final bgColor = widget.isSheet
+        ? (isDarkMode ? const Color(0xFF16161A) : const Color(0xFFF7F8F8))
+        : (isDarkMode ? const Color(0xFF09090B) : const Color(0xFFF8F8FA));
     final borderColor = isDarkMode
         ? const Color(0xFF27272A)
         : const Color(0xFFE4E4E7);
 
     final nextDue = _nearestDueSubscription;
     final nextDays = nextDue != null ? _getDaysUntil(nextDue.renewalDay) : 0;
+
+    final emptyStateBody = SingleChildScrollView(
+      controller: widget.isSheet ? scrollProvider?.controller : null,
+      physics: widget.isSheet
+          ? (scrollProvider?.physics ?? const BouncingScrollPhysics())
+          : const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        widget.isSheet ? (isIOS ? 20 : 16) : 20,
+        20,
+        48 + (widget.isSheet && isIOS ? MediaQuery.paddingOf(context).bottom : 0),
+      ),
+      child: ResponsiveWrapper(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.isSheet) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      isAr ? 'الاشتراكات' : 'Subscriptions',
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                    ),
+                  ),
+                  if (isIOS)
+                    const SizedBox(width: 52)
+                  else
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      style: IconButton.styleFrom(
+                        backgroundColor:
+                            (isDarkMode ? Colors.white : Colors.black)
+                                .withValues(alpha: 0.06),
+                        minimumSize: const Size(34, 34),
+                        padding: EdgeInsets.zero,
+                      ),
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: isDarkMode ? Colors.white70 : Colors.black87,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 18),
+            ],
+            Container(
+              key: const ValueKey('subscriptions_empty_state_card'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24,
+                vertical: 30,
+              ),
+              decoration: BoxDecoration(
+                color: isDarkMode ? const Color(0xFF1C1C1E) : Colors.white,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: borderColor, width: 1),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(
+                      alpha: isDarkMode ? 0.30 : 0.04,
+                    ),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      color: (isDarkMode ? Colors.white : Colors.black)
+                          .withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Icon(
+                      Icons.repeat_rounded,
+                      size: 26,
+                      color: isDarkMode
+                          ? Colors.white70
+                          : const Color(0xFF475569),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    isAr
+                        ? 'اعرف ما يُخصم كل شهر'
+                        : 'Know what leaves every month',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                      color: isDarkMode ? Colors.white : Colors.black,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    isAr
+                        ? 'أضف نتفليكس، الجيم، فاتورة الموبايل — أي اشتراك يتكرر شهريًا. سنحسب الإجمالي ونذكّرك قبل كل موعد.'
+                        : "Add Netflix, your gym, your phone bill — anything that charges you again and again. We'll total it up and tell you before each one lands.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.45,
+                      color: isDarkMode
+                          ? Colors.grey[400]
+                          : const Color(0xFF71717A),
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  FilledButton.icon(
+                    key: const ValueKey('subscriptions_empty_add_btn'),
+                    onPressed: () => _showAddSubscriptionModal(isDarkMode),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: isDarkMode
+                          ? Colors.white
+                          : const Color(0xFF09090B),
+                      foregroundColor: isDarkMode
+                          ? const Color(0xFF09090B)
+                          : Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 14,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 19),
+                    label: Text(
+                      isAr ? 'إضافة اشتراك' : 'Add a subscription',
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (widget.isSheet) {
+      if (_isLoading) {
+        return Container(
+          color: bgColor,
+          child: const Center(child: AppProgressIndicator()),
+        );
+      }
+      final isRtl = Directionality.of(context) == TextDirection.rtl || isAr;
+      final sheetCardBg = isDarkMode ? const Color(0xFF1C1C1E) : Colors.white;
+      final totalShown = _showYearly
+          ? _totalMonthlyCommitment * 12
+          : _totalMonthlyCommitment;
+      final dateFmt = DateFormat('MMM d', isAr ? 'ar' : 'en_US');
+
+      Widget buildPopulatedSheetBody() => SingleChildScrollView(
+        controller: scrollProvider?.controller,
+        physics: scrollProvider?.physics ?? const BouncingScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          isIOS ? 20 : 16,
+          20,
+          48 + (isIOS ? MediaQuery.paddingOf(context).bottom : 0),
+        ),
+        child: ResponsiveWrapper(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      isAr ? 'الاشتراكات' : 'Subscriptions',
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                    ),
+                  ),
+                  if (isIOS)
+                    const SizedBox(width: 52)
+                  else
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      style: IconButton.styleFrom(
+                        backgroundColor:
+                            (isDarkMode ? Colors.white : Colors.black)
+                                .withValues(alpha: 0.06),
+                        minimumSize: const Size(34, 34),
+                        padding: EdgeInsets.zero,
+                      ),
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: isDarkMode ? Colors.white70 : Colors.black87,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // Summary card with Mo / Yr toggle
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: sheetCardBg,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: borderColor, width: 1),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _showYearly
+                              ? (isAr ? 'سنويًا' : 'Per year')
+                              : (isAr ? 'شهريًا' : 'Per month'),
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: isDarkMode
+                                ? Colors.grey[400]
+                                : const Color(0xFF71717A),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: (isDarkMode ? Colors.white : Colors.black)
+                                .withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final opt in [
+                                (false, isAr ? 'شهري' : 'Mo'),
+                                (true, isAr ? 'سنوي' : 'Yr'),
+                              ])
+                                GestureDetector(
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() => _showYearly = opt.$1);
+                                  },
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 160),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: _showYearly == opt.$1
+                                          ? (isDarkMode
+                                                ? const Color(0xFF2C2C34)
+                                                : Colors.white)
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      opt.$2,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: _showYearly == opt.$1
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                        color: _showYearly == opt.$1
+                                            ? (isDarkMode
+                                                  ? Colors.white
+                                                  : Colors.black)
+                                            : (isDarkMode
+                                                  ? Colors.grey[400]
+                                                  : const Color(0xFF71717A)),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _formatAmount(totalShown),
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.6,
+                        color: isDarkMode ? Colors.white : Colors.black,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      isAr
+                          ? '${_subscriptions.length} نشط'
+                          : '${_subscriptions.length} active',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: isDarkMode
+                            ? Colors.grey[400]
+                            : const Color(0xFF71717A),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 22),
+
+              Text(
+                isAr ? 'اشتراكاتك' : 'Your subscriptions',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: isDarkMode ? Colors.white : Colors.black,
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              Container(
+                decoration: BoxDecoration(
+                  color: sheetCardBg,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: borderColor, width: 1),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    for (int i = 0; i < _subscriptions.length; i++) ...[
+                      if (i > 0)
+                        Divider(
+                          height: 1,
+                          indent: isRtl ? 0 : 68,
+                          endIndent: isRtl ? 68 : 0,
+                          color: borderColor.withValues(alpha: 0.7),
+                        ),
+                      Builder(
+                        builder: (context) {
+                          final sub = _subscriptions[i];
+                          final preset = _matchServicePreset(sub.title);
+                          final renewalDate = _nextRenewalDateFor(
+                            sub.renewalDay,
+                          );
+                          return InkWell(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              _showSubscriptionOptions(sub, isDarkMode);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
+                              child: Row(
+                                children: [
+                                  if (preset != null)
+                                    SubscriptionServiceLogo(
+                                      preset: preset,
+                                      isDark: isDarkMode,
+                                      size: 42,
+                                    )
+                                  else
+                                    Container(
+                                      width: 42,
+                                      height: 42,
+                                      decoration: BoxDecoration(
+                                        color:
+                                            (isDarkMode
+                                                    ? Colors.white
+                                                    : Colors.black)
+                                                .withValues(alpha: 0.07),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Icon(
+                                        sub.icon,
+                                        size: 20,
+                                        color: isDarkMode
+                                            ? Colors.white
+                                            : Colors.black,
+                                      ),
+                                    ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          sub.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w700,
+                                            color: isDarkMode
+                                                ? Colors.white
+                                                : Colors.black,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          sub.billingCycle == 'yearly'
+                                              ? context.l10n.yearly
+                                              : (sub.billingCycle == 'weekly'
+                                                    ? (isAr
+                                                          ? 'أسبوعي'
+                                                          : 'Weekly')
+                                                    : (sub.billingCycle ==
+                                                              'quarterly'
+                                                          ? (isAr
+                                                                ? 'ربع سنوي'
+                                                                : 'Quarterly')
+                                                          : context
+                                                                .l10n
+                                                                .monthly)),
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: isDarkMode
+                                                ? Colors.grey[400]
+                                                : const Color(0xFF71717A),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        _formatAmount(sub.amount),
+                                        textDirection: TextDirection.ltr,
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: isDarkMode
+                                              ? Colors.white
+                                              : Colors.black,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        dateFmt.format(renewalDate),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: isDarkMode
+                                              ? const Color(0xFF7DD3FC)
+                                              : const Color(0xFF287FA6),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 14),
+
+              InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => _showAddSubscriptionModal(isDarkMode),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 15,
+                  ),
+                  decoration: BoxDecoration(
+                    color: sheetCardBg,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: borderColor, width: 1),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.add_rounded,
+                        size: 20,
+                        color: isDarkMode
+                            ? Colors.white
+                            : const Color(0xFF09090B),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          isAr ? 'إضافة اشتراك' : 'Add a subscription',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: isDarkMode
+                                ? Colors.white
+                                : const Color(0xFF09090B),
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        appForwardIcon(isIOS: isIOS, isRtl: isRtl),
+                        size: 18,
+                        color: isDarkMode
+                            ? Colors.grey[500]
+                            : const Color(0xFFA1A1AA),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      final sheetContent = _subscriptions.isEmpty
+          ? emptyStateBody
+          : buildPopulatedSheetBody();
+
+      if (isIOS) {
+        return MediaQuery.removePadding(
+          context: context,
+          removeBottom: true,
+          child: Container(
+            color: bgColor,
+            child: Stack(
+              children: [
+                sheetContent,
+                PositionedDirectional(
+                  top: 12,
+                  end: 16,
+                  child: GlassButton(
+                    width: 44,
+                    height: 44,
+                    shape: const LiquidOval(),
+                    useOwnLayer: true,
+                    quality: GlassQuality.premium,
+                    settings: isDarkMode
+                        ? LiquidGlassSettings.ios27Dark
+                        : LiquidGlassSettings.ios27Light,
+                    onTap: () => Navigator.of(context).pop(),
+                    icon: Icon(
+                      CupertinoIcons.xmark,
+                      size: 20,
+                      color: isDarkMode
+                          ? Colors.white
+                          : const Color(0xFF09090B),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      return Container(
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.88,
+            child: sheetContent,
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -1511,6 +2260,8 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
       ),
       body: _isLoading
           ? const Center(child: AppProgressIndicator())
+          : _subscriptions.isEmpty
+          ? emptyStateBody
           : SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.only(
