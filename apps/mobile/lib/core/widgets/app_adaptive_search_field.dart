@@ -12,6 +12,10 @@ class AppAdaptiveSearchField extends StatelessWidget {
     this.onChanged,
     this.onSubmitted,
     this.androidPlaceholder,
+    this.backgroundColor,
+    this.textColor,
+    this.hintColor,
+    this.border,
   });
 
   final TextEditingController controller;
@@ -21,14 +25,21 @@ class AppAdaptiveSearchField extends StatelessWidget {
   final bool autofocus;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
+  final Color? backgroundColor;
+  final Color? textColor;
+  final Color? hintColor;
+  final BoxBorder? border;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isIOS = Theme.of(context).platform == TargetPlatform.iOS;
-    final foreground = isDark ? Colors.white : Colors.black;
-    final muted = isDark ? const Color(0xFFAEAEB2) : const Color(0xFF8E8E93);
-    final background = isDark ? const Color(0xFF1C1C1E) : Colors.white;
+    final foreground = textColor ?? (isDark ? Colors.white : Colors.black);
+    final muted =
+        hintColor ??
+        (isDark ? const Color(0xFFAEAEB2) : const Color(0xFF8E8E93));
+    final background =
+        backgroundColor ?? (isDark ? const Color(0xFF1C1C1E) : Colors.white);
     final fontFamily = Theme.of(context).textTheme.bodyMedium?.fontFamily;
     final textStyle = TextStyle(
       fontFamily: fontFamily,
@@ -66,12 +77,14 @@ class AppAdaptiveSearchField extends StatelessWidget {
         decoration: BoxDecoration(
           color: background,
           borderRadius: BorderRadius.circular(14),
-          border: isDark
-              ? Border.all(
-                  color: Colors.white.withValues(alpha: 0.10),
-                  width: 0.8,
-                )
-              : null,
+          border:
+              border ??
+              (isDark
+                  ? Border.all(
+                      color: Colors.white.withValues(alpha: 0.10),
+                      width: 0.8,
+                    )
+                  : null),
         ),
       );
     }

@@ -18,10 +18,18 @@ class SocialAuthService {
         '45964007233-3pn2i0h0mt71f51jj2i07r6a0lidoo00.apps.googleusercontent.com',
   );
 
+  static bool isCancelledResult(Map<String, String?> result) {
+    if (result['cancelled'] == 'true') return true;
+    final err = (result['error'] ?? '').toLowerCase();
+    return err.contains('cancelled') || err.contains('canceled');
+  }
+
   Future<Map<String, String?>> signInWithGoogle() async {
     try {
       final GoogleSignInAccount? account = await _googleSignIn.signIn();
-      if (account == null) return {'error': 'User cancelled Google sign in'};
+      if (account == null) {
+        return {'cancelled': 'true', 'error': 'User cancelled Google sign in'};
+      }
 
       final GoogleSignInAuthentication auth = await account.authentication;
 
@@ -31,6 +39,10 @@ class SocialAuthService {
 
       return {'idToken': auth.idToken};
     } catch (e) {
+      final lower = e.toString().toLowerCase();
+      if (lower.contains('cancel') || lower.contains('sign_in_canceled')) {
+        return {'cancelled': 'true', 'error': 'User cancelled Google sign in'};
+      }
       return {'error': e.toString()};
     }
   }
@@ -59,8 +71,22 @@ class SocialAuthService {
       // Facebook returns token in fragment: mahfazti://oauth-callback#access_token=...&...
       String? accessToken;
       final uri = Uri.parse(result);
+      final oauthError =
+          (uri.queryParameters['error'] ?? '').toLowerCase();
+      if (oauthError == 'access_denied' || oauthError == 'user_denied') {
+        return {
+          'cancelled': 'true',
+          'error': 'User cancelled Facebook sign in',
+        };
+      }
       if (uri.hasFragment && uri.fragment.isNotEmpty) {
         final fragmentParams = Uri.splitQueryString(uri.fragment);
+        if ((fragmentParams['error'] ?? '').toLowerCase() == 'access_denied') {
+          return {
+            'cancelled': 'true',
+            'error': 'User cancelled Facebook sign in',
+          };
+        }
         accessToken = fragmentParams['access_token'];
       } else if (uri.queryParameters.containsKey('access_token')) {
         accessToken = uri.queryParameters['access_token'];
@@ -92,11 +118,14 @@ class SocialAuthService {
 
       return {'accessToken': accessToken, 'email': email, 'displayName': name};
     } catch (e) {
-      final errorStr = e.toString();
-      if (errorStr.contains('CANCELED') || errorStr.contains('canceled')) {
-        return {'error': 'User cancelled Facebook sign in'};
+      final lower = e.toString().toLowerCase();
+      if (lower.contains('cancel') || lower.contains('user_denied')) {
+        return {
+          'cancelled': 'true',
+          'error': 'User cancelled Facebook sign in',
+        };
       }
-      return {'error': errorStr};
+      return {'error': e.toString()};
     }
   }
 

@@ -256,9 +256,10 @@ class RegisterScreenState extends State<RegisterScreen>
         tokenData = await _socialAuthService.signInWithFacebook();
       }
 
-      if (tokenData.containsKey('error')) {
+      if (tokenData.containsKey('error') ||
+          SocialAuthService.isCancelledResult(tokenData)) {
         if (!mounted) return;
-        if (tokenData['error'] != 'User cancelled Google sign in') {
+        if (!SocialAuthService.isCancelledResult(tokenData)) {
           MessageService.showError(
             context: context,
             message: tokenData['error'] ?? context.l10n.somethingWentWrong,

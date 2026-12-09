@@ -131,6 +131,7 @@ class ApiEndpoints {
 
   // Personal Recurring Bills & Subscriptions
   static const String recurringBills = 'api/recurring-bills';
+  static const String recurringIncomes = 'api/recurring-incomes';
 
   // AI Financial Advisor & Voice
   static const String aiChat = 'api/ai/chat';

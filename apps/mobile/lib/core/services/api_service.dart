@@ -8,13 +8,15 @@ import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/utils/navigation_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 
+enum _RefreshOutcome { refreshed, rejected, transientFailure }
+
 class ApiService {
   static final ApiService _instance = ApiService._internal();
   factory ApiService() => _instance;
 
   late Dio _dio;
   bool _hasTestingDio = false;
-  Future<bool>? _refreshFuture;
+  Future<_RefreshOutcome>? _refreshFuture;
   bool _isLoggingOut = false;
 
   @visibleForTesting
@@ -26,6 +28,18 @@ class ApiService {
   set dioForTesting(Dio value) {
     _dio = value;
     _hasTestingDio = true;
+    _attachAuthInterceptor(_dio);
+  }
+
+  @visibleForTesting
+  void resetTestingDio() {
+    _hasTestingDio = false;
+  }
+
+  @visibleForTesting
+  void resetAuthStateForTesting() {
+    _refreshFuture = null;
+    _isLoggingOut = false;
   }
 
   @visibleForTesting
@@ -41,83 +55,7 @@ class ApiService {
       ),
     );
 
-    // Auth and Language Interceptor
-    _dio.interceptors.add(
-      InterceptorsWrapper(
-        onRequest: (options, handler) {
-          options.headers['Accept-Language'] = SharedPrefs.appLanguage;
-
-          final requiresAuth = options.extra['requiresAuth'] == true;
-          if (requiresAuth) {
-            final token = SharedPrefs.authToken;
-            if (token != null &&
-                token.isNotEmpty &&
-                !options.headers.containsKey('Authorization')) {
-              options.headers['Authorization'] = 'Bearer $token';
-            }
-          }
-          return handler.next(options);
-        },
-        onError: (DioException error, handler) async {
-          if (error.response?.statusCode == 401) {
-            final requiresAuth =
-                error.requestOptions.extra['requiresAuth'] == true;
-            final skipAuthRefresh =
-                error.requestOptions.extra['skipAuthRefresh'] == true;
-            final isRetry = error.requestOptions.extra['isRetry'] == true;
-            final path = error.requestOptions.path;
-            final isAuthEndpoint =
-                path.contains(ApiEndpoints.login) ||
-                path.contains('Login') ||
-                path.contains(ApiEndpoints.verifyEmail) ||
-                path.contains('verify-email') ||
-                path.contains(ApiEndpoints.sendCode) ||
-                path.contains('send-code') ||
-                path.contains(ApiEndpoints.refresh) ||
-                path.contains('api/Auth/refresh') ||
-                path.contains(ApiEndpoints.forgotPassword) ||
-                path.contains('forgot-password') ||
-                path.contains(ApiEndpoints.verifyResetCode) ||
-                path.contains('verify-reset-code') ||
-                path.contains(ApiEndpoints.resetPassword) ||
-                path.contains('reset-password') ||
-                path.contains(ApiEndpoints.checkEmail);
-
-            if (requiresAuth &&
-                !skipAuthRefresh &&
-                !isAuthEndpoint &&
-                !isRetry) {
-              final refreshSuccess = await _refreshTokenSynchronized();
-
-              if (refreshSuccess) {
-                final newAccess = SharedPrefs.authToken;
-                if (newAccess != null && newAccess.isNotEmpty) {
-                  try {
-                    // Retry original request once with new token
-                    final options = error.requestOptions;
-                    options.headers['Authorization'] = 'Bearer $newAccess';
-                    options.extra['isRetry'] = true;
-
-                    final clonedResponse = await _dio.fetch(options);
-                    return handler.resolve(clonedResponse);
-                  } catch (retryError) {
-                    if (retryError is DioException) {
-                      return handler.next(retryError);
-                    }
-                    return handler.next(error);
-                  }
-                }
-              }
-
-              // Refresh failed or no new token: clear session once and redirect
-              await _handleAuthFailure();
-            }
-          }
-
-          return handler.next(error);
-        },
-      ),
-    );
+    _attachAuthInterceptor(_dio);
 
     // Logging (debug only)
     if (kDebugMode) {
@@ -132,6 +70,11 @@ class ApiService {
         ),
       );
     }
+  }
+
+  void _attachAuthInterceptor(Dio target) {
+    target.interceptors.removeWhere((i) => i is _AuthRefreshInterceptor);
+    target.interceptors.add(_AuthRefreshInterceptor(this, target));
   }
 
   Options _authOptions(
@@ -223,12 +166,23 @@ class ApiService {
     return {'success': false, 'message': data.toString()};
   }
 
-  Future<bool> _refreshTokenSynchronized() {
+  Future<_RefreshOutcome> _refreshTokenSynchronized({
+    String? failedAuthorizationHeader,
+  }) {
+    final currentToken = SharedPrefs.authToken;
+    if (currentToken != null &&
+        currentToken.isNotEmpty &&
+        failedAuthorizationHeader != null &&
+        failedAuthorizationHeader != 'Bearer $currentToken') {
+      // Another concurrent request already refreshed the token; retry directly.
+      return Future.value(_RefreshOutcome.refreshed);
+    }
+
     if (_refreshFuture != null) {
       return _refreshFuture!;
     }
 
-    final completer = Completer<bool>();
+    final completer = Completer<_RefreshOutcome>();
     _refreshFuture = completer.future;
 
     () async {
@@ -236,8 +190,14 @@ class ApiService {
         final token = SharedPrefs.authToken;
         final refreshToken = SharedPrefs.refreshToken;
 
-        if (token == null || refreshToken == null) {
-          completer.complete(false);
+        if (token == null ||
+            token.isEmpty ||
+            refreshToken == null ||
+            refreshToken.isEmpty) {
+          if (kDebugMode) {
+            debugPrint('ApiService: refresh skipped (missing local token pair)');
+          }
+          completer.complete(_RefreshOutcome.rejected);
           return;
         }
 
@@ -251,8 +211,8 @@ class ApiService {
 
         if (refreshRes.statusCode == 200 && refreshRes.data != null) {
           final data = refreshRes.data;
-          final payload = data['data'];
-          if (payload != null) {
+          final payload = data is Map ? data['data'] : null;
+          if (payload is Map) {
             final newAccess = payload['accessToken'] as String?;
             final newRefresh = payload['refreshToken'] as String?;
             if (newAccess != null && newAccess.isNotEmpty) {
@@ -260,14 +220,42 @@ class ApiService {
               if (newRefresh != null && newRefresh.isNotEmpty) {
                 await SharedPrefs.setRefreshToken(newRefresh);
               }
-              completer.complete(true);
+              if (kDebugMode) {
+                debugPrint('ApiService: token refresh succeeded');
+              }
+              completer.complete(_RefreshOutcome.refreshed);
               return;
             }
           }
+          completer.complete(_RefreshOutcome.rejected);
+          return;
         }
-        completer.complete(false);
-      } catch (_) {
-        completer.complete(false);
+
+        final status = refreshRes.statusCode ?? 0;
+        if (status == 400 || status == 401 || status == 403) {
+          completer.complete(_RefreshOutcome.rejected);
+        } else {
+          completer.complete(_RefreshOutcome.transientFailure);
+        }
+      } on DioException catch (e) {
+        final status = e.response?.statusCode;
+        final isExplicitAuthRejection =
+            status == 400 || status == 401 || status == 403;
+        if (kDebugMode) {
+          debugPrint(
+            'ApiService: refresh DioException (type=${e.type}, status=$status, rejected=$isExplicitAuthRejection)',
+          );
+        }
+        completer.complete(
+          isExplicitAuthRejection
+              ? _RefreshOutcome.rejected
+              : _RefreshOutcome.transientFailure,
+        );
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('ApiService: transient refresh exception ($e)');
+        }
+        completer.complete(_RefreshOutcome.transientFailure);
       } finally {
         Future.microtask(() {
           _refreshFuture = null;
@@ -294,5 +282,93 @@ class ApiService {
     } finally {
       _isLoggingOut = false;
     }
+  }
+}
+
+class _AuthRefreshInterceptor extends Interceptor {
+  final ApiService _api;
+  final Dio _dio;
+
+  _AuthRefreshInterceptor(this._api, this._dio);
+
+  @override
+  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    options.headers['Accept-Language'] = SharedPrefs.appLanguage;
+
+    final requiresAuth = options.extra['requiresAuth'] == true;
+    if (requiresAuth) {
+      final token = SharedPrefs.authToken;
+      if (token != null &&
+          token.isNotEmpty &&
+          !options.headers.containsKey('Authorization')) {
+        options.headers['Authorization'] = 'Bearer $token';
+      }
+    }
+    return handler.next(options);
+  }
+
+  @override
+  Future<void> onError(
+    DioException error,
+    ErrorInterceptorHandler handler,
+  ) async {
+    if (error.response?.statusCode == 401) {
+      final requiresAuth = error.requestOptions.extra['requiresAuth'] == true;
+      final skipAuthRefresh =
+          error.requestOptions.extra['skipAuthRefresh'] == true;
+      final isRetry = error.requestOptions.extra['isRetry'] == true;
+      final path = error.requestOptions.path;
+      final isAuthEndpoint =
+          path.contains(ApiEndpoints.login) ||
+          path.contains('Login') ||
+          path.contains(ApiEndpoints.verifyEmail) ||
+          path.contains('verify-email') ||
+          path.contains(ApiEndpoints.sendCode) ||
+          path.contains('send-code') ||
+          path.contains(ApiEndpoints.refresh) ||
+          path.contains('api/Auth/refresh') ||
+          path.contains(ApiEndpoints.forgotPassword) ||
+          path.contains('forgot-password') ||
+          path.contains(ApiEndpoints.verifyResetCode) ||
+          path.contains('verify-reset-code') ||
+          path.contains(ApiEndpoints.resetPassword) ||
+          path.contains('reset-password') ||
+          path.contains(ApiEndpoints.checkEmail);
+
+      if (requiresAuth && !skipAuthRefresh && !isAuthEndpoint && !isRetry) {
+        final failedAuthHeader =
+            error.requestOptions.headers['Authorization'] as String?;
+        final outcome = await _api._refreshTokenSynchronized(
+          failedAuthorizationHeader: failedAuthHeader,
+        );
+
+        if (outcome == _RefreshOutcome.refreshed) {
+          final newAccess = SharedPrefs.authToken;
+          if (newAccess != null && newAccess.isNotEmpty) {
+            try {
+              final options = error.requestOptions;
+              options.headers['Authorization'] = 'Bearer $newAccess';
+              options.extra['isRetry'] = true;
+
+              final clonedResponse = await _dio.fetch(options);
+              return handler.resolve(clonedResponse);
+            } catch (retryError) {
+              if (retryError is DioException) {
+                if (retryError.response?.statusCode == 401) {
+                  await _api._handleAuthFailure();
+                }
+                return handler.next(retryError);
+              }
+              return handler.next(error);
+            }
+          }
+        } else if (outcome == _RefreshOutcome.rejected) {
+          // Only clear session & redirect on explicit auth rejection, never on transient network errors.
+          await _api._handleAuthFailure();
+        }
+      }
+    }
+
+    return handler.next(error);
   }
 }
