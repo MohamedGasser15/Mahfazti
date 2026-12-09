@@ -213,36 +213,18 @@ namespace Mahfazti.Core.Services
 
             foreach (var t in transactions)
             {
-                if (!string.IsNullOrWhiteSpace(t.Tags) &&
-                    ExcludedTransactionTags.Any(tag =>
-                        t.Tags.Contains(tag, StringComparison.OrdinalIgnoreCase)))
+                if (SpendingAccountingRules.IsExcludedFromSpending(t))
                 {
                     continue;
                 }
 
-                decimal conversionRate;
-                if (string.IsNullOrWhiteSpace(t.Currency) ||
-                    string.Equals(t.Currency.Trim(), "EGP", StringComparison.OrdinalIgnoreCase))
-                {
-                    conversionRate = 1.0m;
-                }
-                else if (t.ExchangeRate > 0m)
-                {
-                    conversionRate = t.ExchangeRate;
-                }
-                else
+                if (!SpendingAccountingRules.TryResolveBaseRate(t, out var conversionRate))
                 {
                     // Skip unconverted foreign transactions if they are expenses, refunds, or fee-bearing transfers
                     var isRelevant =
-                        string.Equals(t.Type, "Withdrawal", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(t.Type, "Expense", StringComparison.OrdinalIgnoreCase) ||
-                        (string.Equals(t.Type, "Transfer", StringComparison.OrdinalIgnoreCase) && t.TransferFee > 0m) ||
-                        ((string.Equals(t.Type, "Deposit", StringComparison.OrdinalIgnoreCase) ||
-                          string.Equals(t.Type, "Income", StringComparison.OrdinalIgnoreCase)) &&
-                         ((!string.IsNullOrWhiteSpace(t.Tags) &&
-                           t.Tags.Contains("refund", StringComparison.OrdinalIgnoreCase)) ||
-                          (t.Category != null &&
-                           !string.Equals(t.Category.Type, "Income", StringComparison.OrdinalIgnoreCase))));
+                        SpendingAccountingRules.IsExpense(t) ||
+                        (SpendingAccountingRules.IsTransfer(t) && t.TransferFee > 0m) ||
+                        SpendingAccountingRules.IsRefundOnExpenseCategory(t);
                     if (isRelevant)
                     {
                         hasUnconvertedCurrencies = true;
@@ -252,26 +234,17 @@ namespace Mahfazti.Core.Services
 
                 // Transfers (including cc_repayment) exclude principal, but any TransferFee
                 // leaves the user's wealth and is tracked under OtherSpending.
-                if (string.Equals(t.Type, "Transfer", StringComparison.OrdinalIgnoreCase))
+                if (SpendingAccountingRules.IsTransfer(t))
                 {
                     if (t.TransferFee > 0m)
                     {
-                        transferFeesTotal += Math.Round(t.TransferFee * conversionRate, 2, MidpointRounding.AwayFromZero);
+                        transferFeesTotal += SpendingAccountingRules.RoundBase(t.TransferFee * conversionRate);
                     }
                     continue;
                 }
 
-                var isExpense =
-                    string.Equals(t.Type, "Withdrawal", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(t.Type, "Expense", StringComparison.OrdinalIgnoreCase);
-
-                var isRefundOnExpenseCategory =
-                    (string.Equals(t.Type, "Deposit", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(t.Type, "Income", StringComparison.OrdinalIgnoreCase)) &&
-                    ((!string.IsNullOrWhiteSpace(t.Tags) &&
-                      t.Tags.Contains("refund", StringComparison.OrdinalIgnoreCase)) ||
-                     (t.Category != null &&
-                      !string.Equals(t.Category.Type, "Income", StringComparison.OrdinalIgnoreCase)));
+                var isExpense = SpendingAccountingRules.IsExpense(t);
+                var isRefundOnExpenseCategory = SpendingAccountingRules.IsRefundOnExpenseCategory(t);
 
                 if (!isExpense && !isRefundOnExpenseCategory)
                 {
@@ -280,10 +253,8 @@ namespace Mahfazti.Core.Services
 
                 if (isExpense)
                 {
-                    var totalExpenseInBase = Math.Round(
-                        (t.Amount + Math.Max(0m, t.TransferFee)) * conversionRate,
-                        2,
-                        MidpointRounding.AwayFromZero);
+                    var totalExpenseInBase = SpendingAccountingRules.RoundBase(
+                        (t.Amount + Math.Max(0m, t.TransferFee)) * conversionRate);
                     if (t.CategoryId.HasValue)
                     {
                         grossByCategory[t.CategoryId.Value] =

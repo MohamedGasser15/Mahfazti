@@ -386,6 +386,17 @@ namespace Mahfazti.Core.Services
                 predicate = predicate.AndAlso(t => t.CategoryId == filter.CategoryId.Value);
             }
 
+            if (!string.IsNullOrWhiteSpace(filter.SearchQuery))
+            {
+                var q = filter.SearchQuery.Trim().ToLower();
+                predicate = predicate.AndAlso(t =>
+                    (t.Title != null && t.Title.ToLower().Contains(q)) ||
+                    (t.Description != null && t.Description.ToLower().Contains(q)) ||
+                    (t.Category != null &&
+                     (t.Category.NameEn.ToLower().Contains(q) ||
+                      t.Category.NameAr.ToLower().Contains(q))));
+            }
+
             if (filter.FromDate.HasValue)
             {
                 predicate = predicate.AndAlso(t => t.TransactionDate >= filter.FromDate.Value);
@@ -1294,36 +1305,128 @@ namespace Mahfazti.Core.Services
                 isTracking: false
             );
 
-            var expensesByCategory = transactions
-                .Where(t => IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense"))
-                .GroupBy(t => new { t.CategoryId, NameAr = t.Category?.NameAr ?? "أخرى", NameEn = t.Category?.NameEn ?? "Other" })
-                .Select(g => new
+            var unconvertedCurrencies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // Key: CategoryId (0 = uncategorized "Other", -1 = "Transfer Fees")
+            var expenseGrossByCat = new Dictionary<int, (string NameAr, string NameEn, decimal Gross, int Count)>();
+            var expenseRefundByCat = new Dictionary<int, (string NameAr, string NameEn, decimal Refund, int Count)>();
+            var incomeByCat = new Dictionary<int, (string NameAr, string NameEn, decimal Total, int Count)>();
+
+            decimal totalIncome = 0m;
+            int countedTransactionCount = 0;
+
+            foreach (var t in transactions)
+            {
+                if (SpendingAccountingRules.IsExcludedFromSpending(t))
                 {
-                    CategoryId = g.Key.CategoryId ?? 0,
-                    CategoryNameAr = g.Key.NameAr,
-                    CategoryNameEn = g.Key.NameEn,
-                    Total = g.Sum(t => t.Amount),
-                    Count = g.Count()
+                    continue;
+                }
+
+                var isTransfer = SpendingAccountingRules.IsTransfer(t);
+                var isExpense = SpendingAccountingRules.IsExpense(t);
+                var isRefund = SpendingAccountingRules.IsRefundOnExpenseCategory(t);
+                var isPureIncome = SpendingAccountingRules.IsDepositOrIncome(t) && !isRefund;
+
+                var isRelevantExpenseOrTransferFee = isExpense || isRefund || (isTransfer && t.TransferFee > 0m);
+                if (!isRelevantExpenseOrTransferFee && !isPureIncome)
+                {
+                    continue;
+                }
+
+                if (!SpendingAccountingRules.TryResolveBaseRate(t, out var conversionRate))
+                {
+                    unconvertedCurrencies.Add(t.Currency.Trim().ToUpperInvariant());
+                    continue;
+                }
+
+                countedTransactionCount++;
+
+                if (isTransfer)
+                {
+                    // Transfer fee is paid by the source account (t.AccountId).
+                    // Do not attribute it to the destination account when filtering by accountId.
+                    if (t.TransferFee > 0m && (!accountId.HasValue || t.AccountId == accountId.Value))
+                    {
+                        var feeInBase = SpendingAccountingRules.RoundBase(t.TransferFee * conversionRate);
+                        const int transferFeeCatId = -1;
+                        var prev = expenseGrossByCat.TryGetValue(transferFeeCatId, out var existingFee)
+                            ? existingFee
+                            : (NameAr: "رسوم تحويل", NameEn: "Transfer Fees", Gross: 0m, Count: 0);
+                        expenseGrossByCat[transferFeeCatId] = (prev.NameAr, prev.NameEn, prev.Gross + feeInBase, prev.Count + 1);
+                    }
+                    continue;
+                }
+
+                if (isExpense)
+                {
+                    var catId = t.CategoryId ?? 0;
+                    var nameAr = t.Category?.NameAr ?? "أخرى";
+                    var nameEn = t.Category?.NameEn ?? "Other";
+                    var amountInBase = SpendingAccountingRules.RoundBase((t.Amount + Math.Max(0m, t.TransferFee)) * conversionRate);
+                    var prev = expenseGrossByCat.TryGetValue(catId, out var existingExp)
+                        ? existingExp
+                        : (NameAr: nameAr, NameEn: nameEn, Gross: 0m, Count: 0);
+                    expenseGrossByCat[catId] = (prev.NameAr, prev.NameEn, prev.Gross + amountInBase, prev.Count + 1);
+                }
+                else if (isRefund)
+                {
+                    var catId = t.CategoryId ?? 0;
+                    var nameAr = t.Category?.NameAr ?? "أخرى";
+                    var nameEn = t.Category?.NameEn ?? "Other";
+                    var refundInBase = SpendingAccountingRules.RoundBase(t.Amount * conversionRate);
+                    var prev = expenseRefundByCat.TryGetValue(catId, out var existingRef)
+                        ? existingRef
+                        : (NameAr: nameAr, NameEn: nameEn, Refund: 0m, Count: 0);
+                    expenseRefundByCat[catId] = (prev.NameAr, prev.NameEn, prev.Refund + refundInBase, prev.Count + 1);
+                }
+                else if (isPureIncome)
+                {
+                    var catId = t.CategoryId ?? 0;
+                    var nameAr = t.Category?.NameAr ?? "أخرى";
+                    var nameEn = t.Category?.NameEn ?? "Other";
+                    var incomeInBase = SpendingAccountingRules.RoundBase(t.Amount * conversionRate);
+                    totalIncome += incomeInBase;
+                    var prev = incomeByCat.TryGetValue(catId, out var existingInc)
+                        ? existingInc
+                        : (NameAr: nameAr, NameEn: nameEn, Total: 0m, Count: 0);
+                    incomeByCat[catId] = (prev.NameAr, prev.NameEn, prev.Total + incomeInBase, prev.Count + 1);
+                }
+            }
+
+            var expensesByCategory = expenseGrossByCat
+                .Select(kvp =>
+                {
+                    var refund = expenseRefundByCat.TryGetValue(kvp.Key, out var r) ? r.Refund : 0m;
+                    var refundCount = expenseRefundByCat.TryGetValue(kvp.Key, out var rc) ? rc.Count : 0;
+                    var net = Math.Max(0m, kvp.Value.Gross - refund);
+                    return new
+                    {
+                        CategoryId = kvp.Key,
+                        CategoryNameAr = kvp.Value.NameAr,
+                        CategoryNameEn = kvp.Value.NameEn,
+                        Total = net,
+                        GrossTotal = kvp.Value.Gross,
+                        RefundTotal = refund,
+                        Count = kvp.Value.Count + refundCount
+                    };
                 })
-                .OrderByDescending(g => g.Total)
+                .Where(c => c.Total > 0m)
+                .OrderByDescending(c => c.Total)
                 .ToList();
 
-            var incomeByCategory = transactions
-                .Where(t => IsType(t.Type, "Deposit") || IsType(t.Type, "Income"))
-                .GroupBy(t => new { t.CategoryId, NameAr = t.Category?.NameAr ?? "أخرى", NameEn = t.Category?.NameEn ?? "Other" })
-                .Select(g => new
+            var incomeByCategory = incomeByCat
+                .Select(kvp => new
                 {
-                    CategoryId = g.Key.CategoryId ?? 0,
-                    CategoryNameAr = g.Key.NameAr,
-                    CategoryNameEn = g.Key.NameEn,
-                    Total = g.Sum(t => t.Amount),
-                    Count = g.Count()
+                    CategoryId = kvp.Key,
+                    CategoryNameAr = kvp.Value.NameAr,
+                    CategoryNameEn = kvp.Value.NameEn,
+                    Total = kvp.Value.Total,
+                    Count = kvp.Value.Count
                 })
-                .OrderByDescending(g => g.Total)
+                .OrderByDescending(c => c.Total)
                 .ToList();
 
-            var totalIncome = transactions.Where(t => (IsType(t.Type, "Deposit") || IsType(t.Type, "Income")) && (t.Tags == null || !t.Tags.Contains("balance_adjustment"))).Sum(t => t.Amount);
-            var totalExpenses = transactions.Where(t => (IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense")) && (t.Tags == null || !t.Tags.Contains("balance_adjustment"))).Sum(t => t.Amount + t.TransferFee);
+            var totalExpenses = expensesByCategory.Sum(c => c.Total);
 
             return new
             {
@@ -1332,7 +1435,10 @@ namespace Mahfazti.Core.Services
                 NetSavings = totalIncome - totalExpenses,
                 ExpensesByCategory = expensesByCategory,
                 IncomeByCategory = incomeByCategory,
-                TransactionCount = transactions.Count
+                TransactionCount = countedTransactionCount,
+                BaseCurrency = "EGP",
+                ConversionStatus = unconvertedCurrencies.Count > 0 ? "partial" : "complete",
+                UnconvertedCurrencies = unconvertedCurrencies.OrderBy(c => c).ToList()
             };
         }
 
@@ -1368,6 +1474,7 @@ namespace Mahfazti.Core.Services
                 CategoryId = entity.CategoryId,
                 CategoryNameAr = entity.Category?.NameAr,
                 CategoryNameEn = entity.Category?.NameEn,
+                CategoryType = entity.Category?.Type,
                 ReceiptImageUrl = entity.ReceiptImageUrl,
                 RecurringBillId = entity.RecurringBillId,
                 IsRecurring = entity.IsRecurring,
