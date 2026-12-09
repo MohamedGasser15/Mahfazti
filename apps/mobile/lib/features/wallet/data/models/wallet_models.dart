@@ -129,6 +129,7 @@ class WalletTransaction extends Equatable {
   final int? categoryId;
   final String? categoryNameAr;
   final String? categoryNameEn;
+  final String? categoryType;
   final bool isRecurring;
   final String? recurringInterval;
   final DateTime? recurringEndDate;
@@ -157,6 +158,7 @@ class WalletTransaction extends Equatable {
     this.categoryId,
     this.categoryNameAr,
     this.categoryNameEn,
+    this.categoryType,
     this.isRecurring = false,
     this.recurringInterval,
     this.recurringEndDate,
@@ -191,6 +193,7 @@ class WalletTransaction extends Equatable {
       categoryId: json['categoryId'],
       categoryNameAr: json['categoryNameAr'],
       categoryNameEn: json['categoryNameEn'],
+      categoryType: json['categoryType'],
       isRecurring: json['isRecurring'] ?? false,
       recurringInterval: json['recurringInterval'],
       recurringEndDate: json['recurringEndDate'] != null
@@ -227,6 +230,7 @@ class WalletTransaction extends Equatable {
     if (categoryId != null) 'categoryId': categoryId,
     if (categoryNameAr != null) 'categoryNameAr': categoryNameAr,
     if (categoryNameEn != null) 'categoryNameEn': categoryNameEn,
+    if (categoryType != null) 'categoryType': categoryType,
     'isRecurring': isRecurring,
     if (recurringInterval != null) 'recurringInterval': recurringInterval,
     if (recurringEndDate != null)
@@ -322,6 +326,7 @@ class WalletTransaction extends Equatable {
     categoryId,
     categoryNameAr,
     categoryNameEn,
+    categoryType,
     isRecurring,
     recurringInterval,
     recurringEndDate,
@@ -385,6 +390,9 @@ class WalletSummary extends Equatable {
   final List<CategorySummary> expensesByCategory;
   final List<CategorySummary> incomeByCategory;
   final int transactionCount;
+  final String baseCurrency;
+  final String conversionStatus;
+  final List<String> unconvertedCurrencies;
 
   const WalletSummary({
     required this.totalIncome,
@@ -393,9 +401,24 @@ class WalletSummary extends Equatable {
     required this.expensesByCategory,
     required this.incomeByCategory,
     required this.transactionCount,
+    this.baseCurrency = 'EGP',
+    this.conversionStatus = 'complete',
+    this.unconvertedCurrencies = const [],
   });
 
+  bool get hasUnconvertedCurrencies =>
+      conversionStatus.toLowerCase() == 'partial' ||
+      unconvertedCurrencies.isNotEmpty;
+
   factory WalletSummary.fromJson(Map<String, dynamic> json) {
+    final rawUnconverted =
+        json['unconvertedCurrencies'] ?? json['UnconvertedCurrencies'];
+    final unconverted = rawUnconverted is List
+        ? rawUnconverted
+              .map((e) => e.toString().trim().toUpperCase())
+              .where((e) => e.isNotEmpty)
+              .toList()
+        : const <String>[];
     return WalletSummary(
       totalIncome: (json['totalIncome'] as num).toDouble(),
       totalExpenses: (json['totalExpenses'] as num).toDouble(),
@@ -406,7 +429,10 @@ class WalletSummary extends Equatable {
       incomeByCategory: (json['incomeByCategory'] as List)
           .map((e) => CategorySummary.fromJson(e))
           .toList(),
-      transactionCount: json['transactionCount'],
+      transactionCount: json['transactionCount'] as int,
+      baseCurrency: (json['baseCurrency'] as String?) ?? 'EGP',
+      conversionStatus: (json['conversionStatus'] as String?) ?? 'complete',
+      unconvertedCurrencies: unconverted,
     );
   }
 
@@ -418,6 +444,9 @@ class WalletSummary extends Equatable {
     expensesByCategory,
     incomeByCategory,
     transactionCount,
+    baseCurrency,
+    conversionStatus,
+    unconvertedCurrencies,
   ];
 }
 
@@ -426,6 +455,8 @@ class CategorySummary extends Equatable {
   final String categoryNameAr;
   final String categoryNameEn;
   final double total;
+  final double? grossTotal;
+  final double? refundTotal;
   final int count;
 
   const CategorySummary({
@@ -433,6 +464,8 @@ class CategorySummary extends Equatable {
     required this.categoryNameAr,
     required this.categoryNameEn,
     required this.total,
+    this.grossTotal,
+    this.refundTotal,
     required this.count,
   });
 
@@ -442,6 +475,8 @@ class CategorySummary extends Equatable {
       categoryNameAr: json['categoryNameAr'],
       categoryNameEn: json['categoryNameEn'],
       total: (json['total'] as num).toDouble(),
+      grossTotal: (json['grossTotal'] as num?)?.toDouble(),
+      refundTotal: (json['refundTotal'] as num?)?.toDouble(),
       count: json['count'],
     );
   }
@@ -452,6 +487,8 @@ class CategorySummary extends Equatable {
     categoryNameAr,
     categoryNameEn,
     total,
+    grossTotal,
+    refundTotal,
     count,
   ];
 }

@@ -260,6 +260,8 @@ mixin _HomeTabDialogs on _HomeTabState {
 
   //#region All Transactions Page Navigation
   void _showAllTransactionsModal(List<WalletTransaction> transactions) {
+    if (_isOpeningAllTransactions) return;
+    _isOpeningAllTransactions = true;
     Navigator.push(
       context,
       Platform.isIOS
@@ -275,7 +277,8 @@ mixin _HomeTabDialogs on _HomeTabState {
                 onEditTransaction: _showEditTransactionDialog,
               ),
             ),
-    ).then((_) {
+    ).whenComplete(() {
+      _isOpeningAllTransactions = false;
       if (mounted) _loadHomeData();
     });
   }
@@ -1868,35 +1871,20 @@ mixin _HomeTabDialogs on _HomeTabState {
             }
 
             Future<void> editSmsPhrases() async {
-              final input = TextEditingController(text: draft.note ?? '');
-              final result = await showCupertinoDialog<String>(
-                context: sheetContext,
-                builder: (dialogContext) => CupertinoAlertDialog(
-                  title: Text(context.l10n.smsPhrases),
-                  content: Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: AppAdaptiveTextField(
-                      controller: input,
-                      autofocus: true,
-                      minLines: 2,
-                      maxLines: 4,
-                      placeholder: context.l10n.phraseToIdentifySms,
+              final result = await _showAdaptiveBottomSheet<String>(
+                isScrollControlled: true,
+                showDragHandle: true,
+                initialState: GlassSheetState.full,
+                detents: const {GlassSheetDetent.large},
+                fullSize: 0.72,
+                builder: (modalContext, isGlass, sheetController) =>
+                    _SmsPhrasesModalSheet(
+                      initialPhrase: draft.note ?? '',
+                      isDarkMode: isDarkMode,
+                      isAr: isAr,
+                      isGlass: isGlass,
                     ),
-                  ),
-                  actions: [
-                    CupertinoDialogAction(
-                      onPressed: () => Navigator.pop(dialogContext),
-                      child: Text(context.l10n.cancel),
-                    ),
-                    CupertinoDialogAction(
-                      isDefaultAction: true,
-                      onPressed: () => Navigator.pop(dialogContext, input.text),
-                      child: Text(context.l10n.save),
-                    ),
-                  ],
-                ),
               );
-              input.dispose();
               if (result == null || !sheetContext.mounted) return;
               final trimmed = result.trim();
               final updated = draft.copyWith(
@@ -1925,22 +1913,52 @@ mixin _HomeTabDialogs on _HomeTabState {
                 );
                 return;
               }
-              final confirmed = await showNeoActionSheet<bool>(
-                context: sheetContext,
-                title: Text(context.l10n.deleteAccount),
-                message: Text(context.l10n.accountWillBeDeleted(draft.name)),
-                actions: [
-                  NeoActionSheetAction(
-                    isDestructive: true,
-                    onPressed: () => Navigator.pop(sheetContext, true),
-                    child: Text(context.l10n.delete),
+              bool? confirmed;
+              if (Platform.isIOS) {
+                bool iosConfirmed = false;
+                await NeoAlertDialog.show(
+                  context: sheetContext,
+                  title: context.l10n.deleteAccount,
+                  message: context.l10n.accountWillBeDeleted(draft.name),
+                  isDark: isDarkMode,
+                  actions: [
+                    DialogAction(
+                      title: context.l10n.cancel,
+                      role: DialogActionRole.cancel,
+                      onPressed: () {},
+                    ),
+                    DialogAction(
+                      title: context.l10n.delete,
+                      role: DialogActionRole.destructive,
+                      onPressed: () => iosConfirmed = true,
+                    ),
+                  ],
+                );
+                confirmed = iosConfirmed;
+              } else {
+                confirmed = await showDialog<bool>(
+                  context: sheetContext,
+                  builder: (dlgCtx) => AlertDialog(
+                    title: Text(context.l10n.deleteAccount),
+                    content: Text(
+                      context.l10n.accountWillBeDeleted(draft.name),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dlgCtx, false),
+                        child: Text(context.l10n.cancel),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(dlgCtx, true),
+                        child: Text(
+                          context.l10n.delete,
+                          style: const TextStyle(color: Color(0xFFF43F5E)),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-                cancelButton: NeoActionSheetAction(
-                  onPressed: () => Navigator.pop(sheetContext, false),
-                  child: Text(context.l10n.cancel),
-                ),
-              );
+                );
+              }
               if (confirmed != true || !sheetContext.mounted) return;
               try {
                 await AccountRepository().deleteAccount(draft.id);
@@ -2434,6 +2452,175 @@ mixin _HomeTabDialogs on _HomeTabState {
     );
   }
   //#endregion
+}
+
+class _SmsPhrasesModalSheet extends StatefulWidget {
+  final String initialPhrase;
+  final bool isDarkMode;
+  final bool isAr;
+  final bool isGlass;
+
+  const _SmsPhrasesModalSheet({
+    required this.initialPhrase,
+    required this.isDarkMode,
+    required this.isAr,
+    required this.isGlass,
+  });
+
+  @override
+  State<_SmsPhrasesModalSheet> createState() => _SmsPhrasesModalSheetState();
+}
+
+class _SmsPhrasesModalSheetState extends State<_SmsPhrasesModalSheet> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialPhrase,
+  );
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.delayed(const Duration(milliseconds: 220), () {
+      if (mounted && _focusNode.canRequestFocus) {
+        _focusNode.requestFocus();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = widget.isDarkMode ? Colors.white : Colors.black;
+    final secondary = widget.isDarkMode
+        ? const Color(0xFFA1A1AA)
+        : const Color(0xFF71717A);
+
+    return Directionality(
+      textDirection: widget.isAr ? ui.TextDirection.rtl : ui.TextDirection.ltr,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: widget.isGlass ? 16 : 12,
+          bottom: MediaQuery.viewInsetsOf(context).bottom + 24,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  if (widget.isGlass)
+                    GlassButton(
+                      width: 44,
+                      height: 44,
+                      shape: const LiquidOval(),
+                      useOwnLayer: true,
+                      quality: GlassQuality.premium,
+                      settings: widget.isDarkMode
+                          ? LiquidGlassSettings.ios27Dark.copyWith(
+                              glassColor: const Color(0x18FFFFFF),
+                              frostOpacity: 0.65,
+                            )
+                          : LiquidGlassSettings.ios27Light.copyWith(
+                              glassColor: const Color(0x80F8F8F8),
+                              frostOpacity: 0.65,
+                            ),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        Navigator.pop(context);
+                      },
+                      icon: Icon(
+                        CupertinoIcons.xmark,
+                        size: 20,
+                        color: foreground,
+                      ),
+                    )
+                  else
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: Icon(Icons.close_rounded, color: foreground),
+                    ),
+                  Expanded(
+                    child: Text(
+                      context.l10n.smsPhrases,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: foreground,
+                      ),
+                    ),
+                  ),
+                  if (widget.isGlass)
+                    GlassButton.custom(
+                      width: 44,
+                      height: 44,
+                      shape: const LiquidOval(),
+                      useOwnLayer: true,
+                      quality: GlassQuality.premium,
+                      settings: widget.isDarkMode
+                          ? LiquidGlassSettings.ios27Dark.copyWith(
+                              glassColor: const Color(0xE6FFFFFF),
+                              frostOpacity: 0.85,
+                            )
+                          : LiquidGlassSettings.ios27Light.copyWith(
+                              glassColor: const Color(0xEB111111),
+                              frostOpacity: 0.90,
+                            ),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        Navigator.pop(context, _controller.text);
+                      },
+                      child: Icon(
+                        CupertinoIcons.checkmark,
+                        size: 20,
+                        color: widget.isDarkMode ? Colors.black : Colors.white,
+                      ),
+                    )
+                  else
+                    TextButton(
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        Navigator.pop(context, _controller.text);
+                      },
+                      child: Text(
+                        context.l10n.save,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: foreground,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              AppAdaptiveTextField(
+                controller: _controller,
+                focusNode: _focusNode,
+                autofocus: false,
+                minLines: 3,
+                maxLines: 5,
+                placeholder: context.l10n.phraseToIdentifySms,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                context.l10n.phraseToIdentifySms,
+                style: TextStyle(fontSize: 12, color: secondary),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _CardNumbersModalSheet extends StatefulWidget {
@@ -2948,17 +3135,24 @@ class _CardNumbersModalSheetState extends State<_CardNumbersModalSheet> {
   }
 }
 
-/// Normalizes Arabic-Indic and Persian numerals to Western digits, and strips any thousand commas.
+/// Normalizes Arabic-Indic and Persian numerals to Western digits, normalizes
+/// Arabic decimal separator (٫), and strips thousand commas (,/٬).
 String _cleanNumberString(String input) {
   const arabicDigits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
   const persianDigits = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
-  String result = input.replaceAll(',', '');
+  String result = input
+      .replaceAll(',', '')
+      .replaceAll('\u066C', '') // Arabic thousands separator ٬
+      .replaceAll('\u066B', '.'); // Arabic decimal separator ٫
   for (int i = 0; i < 10; i++) {
     result = result.replaceAll(arabicDigits[i], '$i');
     result = result.replaceAll(persianDigits[i], '$i');
   }
   return result;
 }
+
+@visibleForTesting
+String cleanAmountNumberString(String input) => _cleanNumberString(input);
 
 /// Formats integer digits with thousands separators (e.g. 1000000 -> 1,000,000).
 String _formatThousands(String digits) {
@@ -2973,12 +3167,14 @@ String _formatThousands(String digits) {
   return buffer.toString();
 }
 
+typedef _ThousandsSeparatorInputFormatter = ThousandsSeparatorInputFormatter;
+
 /// Formats inputs dynamically with thousand separators (e.g. 1,000,000) while supporting
 /// both English and Arabic numerals, decimals, and maintaining accurate cursor positioning.
-class _ThousandsSeparatorInputFormatter extends TextInputFormatter {
+class ThousandsSeparatorInputFormatter extends TextInputFormatter {
   final int maxDigits;
 
-  _ThousandsSeparatorInputFormatter({this.maxDigits = 12});
+  ThousandsSeparatorInputFormatter({this.maxDigits = 12});
 
   @override
   TextEditingValue formatEditUpdate(
@@ -2986,7 +3182,10 @@ class _ThousandsSeparatorInputFormatter extends TextInputFormatter {
     TextEditingValue newValue,
   ) {
     if (newValue.text.isEmpty) {
-      return newValue;
+      return const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
     }
 
     // Convert Arabic / Persian numerals to Western digits & strip commas
@@ -2998,7 +3197,7 @@ class _ThousandsSeparatorInputFormatter extends TextInputFormatter {
     }
 
     final parts = normalized.split('.');
-    String integerPart = parts[0];
+    final String integerPart = parts[0];
     final String? decimalPart = parts.length > 1 ? parts[1] : null;
 
     // Check maximum total digits limit
@@ -3013,35 +3212,44 @@ class _ThousandsSeparatorInputFormatter extends TextInputFormatter {
         ? '$formattedInt.$decimalPart'
         : formattedInt;
 
-    // Calculate cursor offset smartly based on digit count before old cursor
+    // Calculate cursor offset accurately based on digits & decimal before cursor
+    final selectionEnd = newValue.selection.isValid
+        ? newValue.selection.end.clamp(0, newValue.text.length)
+        : newValue.text.length;
     final rawTextBeforeCursor = _cleanNumberString(
-      newValue.text.substring(
-        0,
-        newValue.selection.end.clamp(0, newValue.text.length),
-      ),
+      newValue.text.substring(0, selectionEnd),
     );
     final digitsBeforeCursor = rawTextBeforeCursor.replaceAll('.', '').length;
     final hasDecimalBeforeCursor = rawTextBeforeCursor.contains('.');
 
-    int newCursorPos = 0;
-    int digitCount = 0;
-    for (int i = 0; i < formattedText.length; i++) {
-      if (formattedText[i] == '.') {
-        if (hasDecimalBeforeCursor && digitCount >= digitsBeforeCursor) {
+    int newCursorPos;
+    if (digitsBeforeCursor == 0 && !hasDecimalBeforeCursor) {
+      newCursorPos = 0;
+    } else if (hasDecimalBeforeCursor && digitsBeforeCursor == 0) {
+      final dotIdx = formattedText.indexOf('.');
+      newCursorPos = dotIdx >= 0 ? dotIdx + 1 : formattedText.length;
+    } else {
+      newCursorPos = formattedText.length;
+      int digitCount = 0;
+      final dotIdx = formattedText.indexOf('.');
+      for (int i = 0; i < formattedText.length; i++) {
+        final ch = formattedText[i];
+        if (ch == '.') {
+          if (hasDecimalBeforeCursor && digitCount >= digitsBeforeCursor) {
+            newCursorPos = i + 1;
+            break;
+          }
+          continue;
+        }
+        if (ch != ',') {
+          digitCount++;
+        }
+        if (digitCount == digitsBeforeCursor &&
+            (!hasDecimalBeforeCursor || (dotIdx >= 0 && i >= dotIdx))) {
           newCursorPos = i + 1;
           break;
         }
-      } else if (formattedText[i] != ',') {
-        digitCount++;
       }
-      if (digitCount == digitsBeforeCursor &&
-          (!hasDecimalBeforeCursor ||
-              formattedText[i] == '.' ||
-              i >= formattedText.indexOf('.'))) {
-        newCursorPos = i + 1;
-        break;
-      }
-      newCursorPos = i + 1;
     }
 
     newCursorPos = newCursorPos.clamp(0, formattedText.length);
@@ -3049,6 +3257,7 @@ class _ThousandsSeparatorInputFormatter extends TextInputFormatter {
     return TextEditingValue(
       text: formattedText,
       selection: TextSelection.collapsed(offset: newCursorPos),
+      composing: TextRange.empty,
     );
   }
 }
@@ -3291,6 +3500,9 @@ class _UnifiedAddTransactionSheetState
   late final FocusNode titleFocusNode;
   late final FocusNode descriptionFocusNode;
   late final FocusNode convertedAmountFocusNode;
+  late final FocusNode categorySearchFocusNode;
+  List<CategoryGroup> _sheetGroups = [];
+  Map<int, String> _sheetCategoryGroupMap = {};
   bool _titleManuallyEdited = false;
   bool _didSeedAssetTitle = false;
   String? _rateFromCurrency;
@@ -3394,6 +3606,8 @@ class _UnifiedAddTransactionSheetState
     titleFocusNode = FocusNode();
     descriptionFocusNode = FocusNode();
     convertedAmountFocusNode = FocusNode();
+    categorySearchFocusNode = FocusNode();
+    _loadSheetCategoryGroups();
 
     if (widget.prefillFromVoice == null) {
       Future<void>.delayed(const Duration(milliseconds: 350), () {
@@ -3409,9 +3623,13 @@ class _UnifiedAddTransactionSheetState
       activeType = editing.isDeposit
           ? TransactionType.income
           : TransactionType.expense;
-      amountController.text = editing.amount == editing.amount.roundToDouble()
+      final rawEditAmount = editing.amount == editing.amount.roundToDouble()
           ? editing.amount.toInt().toString()
           : editing.amount.toString();
+      final editParts = rawEditAmount.split('.');
+      amountController.text = editParts.length > 1
+          ? '${_formatThousands(editParts[0])}.${editParts[1]}'
+          : _formatThousands(editParts[0]);
       // The sheet's text field is the note/description, not the title.
       descriptionController.text = editing.description?.trim() ?? '';
       selectedCategoryId = editing.categoryId ?? selectedCategoryId;
@@ -3441,6 +3659,7 @@ class _UnifiedAddTransactionSheetState
     titleFocusNode.dispose();
     descriptionFocusNode.dispose();
     convertedAmountFocusNode.dispose();
+    categorySearchFocusNode.dispose();
     amountController.dispose();
     titleController.dispose();
     descriptionController.dispose();
@@ -3449,6 +3668,18 @@ class _UnifiedAddTransactionSheetState
     categorySearchController.dispose();
     pageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadSheetCategoryGroups() async {
+    try {
+      final groups = await CategoryGroupService.getGroups();
+      final map = await CategoryGroupService.getCategoryGroupMappings();
+      if (!mounted) return;
+      setState(() {
+        _sheetGroups = groups;
+        _sheetCategoryGroupMap = map;
+      });
+    } catch (_) {}
   }
 
   String _formatRateForInput(double rate) {
@@ -4197,6 +4428,7 @@ class _UnifiedAddTransactionSheetState
 
           if (groupId != null) {
             await CategoryGroupService.assignCategoryToGroup(newCat.id, groupId);
+            await _loadSheetCategoryGroups();
           }
 
           if (iconIndex >= 0 &&
@@ -4566,13 +4798,9 @@ class _UnifiedAddTransactionSheetState
                       },
                       children: [
                         // ─── PAGE 0: MAIN TRANSACTION FORM ───
-                        // ─── PAGE 0: MAIN TRANSACTION FORM ───
-                        GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onTap: () => FocusScope.of(context).unfocus(),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                               // Top Bar (Page 0) - Fixed
                               Padding(
                                 padding: EdgeInsets.only(
@@ -4677,81 +4905,6 @@ class _UnifiedAddTransactionSheetState
                                         ),
                                       ),
                                     ),
-
-                                    if (widget.editing != null &&
-                                        widget.homeState != null) ...[
-                                      IconButton(
-                                        key: const Key('edit_tx_delete_btn'),
-                                        onPressed: isSubmitting
-                                            ? null
-                                            : () async {
-                                                final confirmed = await showDialog<bool>(
-                                                  context: context,
-                                                  builder: (dlgCtx) => AlertDialog(
-                                                    title: Text(
-                                                      context
-                                                          .l10n
-                                                          .deleteTransaction,
-                                                    ),
-                                                    content: Text(
-                                                      context.l10n
-                                                          .confirmDeleteTransaction(
-                                                            widget
-                                                                .editing!
-                                                                .title,
-                                                          ),
-                                                    ),
-                                                    actions: [
-                                                      TextButton(
-                                                        onPressed: () =>
-                                                            Navigator.pop(
-                                                              dlgCtx,
-                                                              false,
-                                                            ),
-                                                        child: Text(
-                                                          context.l10n.cancel,
-                                                        ),
-                                                      ),
-                                                      TextButton(
-                                                        onPressed: () =>
-                                                            Navigator.pop(
-                                                              dlgCtx,
-                                                              true,
-                                                            ),
-                                                        child: Text(
-                                                          context.l10n.delete,
-                                                          style:
-                                                              const TextStyle(
-                                                                color: Color(
-                                                                  0xFFF43F5E,
-                                                                ),
-                                                              ),
-                                                        ),
-                                                      ),
-                                                    ],
-                                                  ),
-                                                );
-                                                if (confirmed == true &&
-                                                    mounted) {
-                                                  setState(
-                                                    () => isSubmitting = true,
-                                                  );
-                                                  await widget.homeState!
-                                                      ._deleteTransaction(
-                                                        widget.editing!,
-                                                      );
-                                                  if (context.mounted) {
-                                                    Navigator.pop(context);
-                                                  }
-                                                }
-                                              },
-                                        icon: const Icon(
-                                          Icons.delete_outline_rounded,
-                                          color: Color(0xFFF43F5E),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                    ],
 
                                     // Confirm Button (✓)
                                     if (isIOSSheet)
@@ -7232,6 +7385,156 @@ class _UnifiedAddTransactionSheetState
                                             );
                                           },
                                         ),
+                                        if (widget.editing != null &&
+                                            widget.homeState != null) ...[
+                                          const SizedBox(height: 18),
+                                          SizedBox(
+                                            width: double.infinity,
+                                            child: OutlinedButton.icon(
+                                              key: const Key(
+                                                'edit_tx_delete_btn',
+                                              ),
+                                              onPressed: isSubmitting
+                                                  ? null
+                                                  : () async {
+                                                      bool confirmed = false;
+                                                      if (Platform.isIOS) {
+                                                        await NeoAlertDialog.show(
+                                                          context: context,
+                                                          title: context
+                                                              .l10n
+                                                              .deleteTransaction,
+                                                          message: context.l10n
+                                                              .confirmDeleteTransaction(
+                                                                widget
+                                                                    .editing!
+                                                                    .title,
+                                                              ),
+                                                          isDark: isDarkMode,
+                                                          actions: [
+                                                            DialogAction(
+                                                              title: context
+                                                                  .l10n
+                                                                  .cancel,
+                                                              role:
+                                                                  DialogActionRole
+                                                                      .cancel,
+                                                              onPressed: () {},
+                                                            ),
+                                                            DialogAction(
+                                                              title: context
+                                                                  .l10n
+                                                                  .delete,
+                                                              role:
+                                                                  DialogActionRole
+                                                                      .destructive,
+                                                              onPressed: () =>
+                                                                  confirmed =
+                                                                      true,
+                                                            ),
+                                                          ],
+                                                        );
+                                                      } else {
+                                                        final res = await showDialog<bool>(
+                                                          context: context,
+                                                          builder: (dlgCtx) => AlertDialog(
+                                                            title: Text(
+                                                              context
+                                                                  .l10n
+                                                                  .deleteTransaction,
+                                                            ),
+                                                            content: Text(
+                                                              context.l10n
+                                                                  .confirmDeleteTransaction(
+                                                                    widget
+                                                                        .editing!
+                                                                        .title,
+                                                                  ),
+                                                            ),
+                                                            actions: [
+                                                              TextButton(
+                                                                onPressed: () =>
+                                                                    Navigator.pop(
+                                                                      dlgCtx,
+                                                                      false,
+                                                                    ),
+                                                                child: Text(
+                                                                  context
+                                                                      .l10n
+                                                                      .cancel,
+                                                                ),
+                                                              ),
+                                                              TextButton(
+                                                                onPressed: () =>
+                                                                    Navigator.pop(
+                                                                      dlgCtx,
+                                                                      true,
+                                                                    ),
+                                                                child: Text(
+                                                                  context
+                                                                      .l10n
+                                                                      .delete,
+                                                                  style: const TextStyle(
+                                                                    color: Color(
+                                                                      0xFFF43F5E,
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ),
+                                                        );
+                                                        confirmed = res == true;
+                                                      }
+                                                      if (confirmed &&
+                                                          mounted) {
+                                                        setState(
+                                                          () => isSubmitting =
+                                                              true,
+                                                        );
+                                                        await widget.homeState!
+                                                            ._deleteTransaction(
+                                                              widget.editing!,
+                                                            );
+                                                        if (context.mounted) {
+                                                          Navigator.pop(
+                                                            context,
+                                                          );
+                                                        }
+                                                      }
+                                                    },
+                                              style: OutlinedButton.styleFrom(
+                                                foregroundColor: const Color(
+                                                  0xFFF43F5E,
+                                                ),
+                                                side: BorderSide(
+                                                  color: const Color(
+                                                    0xFFF43F5E,
+                                                  ).withValues(alpha: 0.35),
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      vertical: 14,
+                                                    ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(16),
+                                                ),
+                                              ),
+                                              icon: const Icon(
+                                                CupertinoIcons.trash,
+                                                size: 18,
+                                              ),
+                                              label: Text(
+                                                context.l10n.deleteTransaction,
+                                                style: const TextStyle(
+                                                  fontSize: 14.5,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                         const SizedBox(height: 56),
                                       ],
                                     ),
@@ -7240,7 +7543,6 @@ class _UnifiedAddTransactionSheetState
                               ),
                             ],
                           ),
-                        ),
 
                         // ─── PAGE 1: SECONDARY SUB-PAGE (CATEGORY OR WALLET) ───
                         if (secondaryPageType == 'category')
@@ -7375,9 +7677,30 @@ class _UnifiedAddTransactionSheetState
                                             AppAdaptiveSearchField(
                                               controller:
                                                   categorySearchController,
+                                              focusNode:
+                                                  categorySearchFocusNode,
                                               placeholder: context
                                                   .l10n
                                                   .searchCategories2,
+                                              backgroundColor: isDarkMode
+                                                  ? const Color(0xFF1F1F26)
+                                                  : const Color(0xFFF4F4F5),
+                                              textColor: isDarkMode
+                                                  ? Colors.white
+                                                  : const Color(0xFF09090B),
+                                              hintColor: isDarkMode
+                                                  ? const Color(0xFFA1A1AA)
+                                                  : const Color(0xFF71717A),
+                                              border: Border.all(
+                                                color: isDarkMode
+                                                    ? Colors.white.withValues(
+                                                        alpha: 0.14,
+                                                      )
+                                                    : Colors.black.withValues(
+                                                        alpha: 0.08,
+                                                      ),
+                                                width: 1,
+                                              ),
                                               onChanged: (value) {
                                                 setState(
                                                   () => categorySearchQuery =
@@ -7388,117 +7711,254 @@ class _UnifiedAddTransactionSheetState
 
                                             // Grouped Categories Cards (Matching Categories Management screen)
                                             const SizedBox(height: 14),
-                                            if (displayedCategories.isEmpty)
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      vertical: 40,
-                                                    ),
-                                                alignment: Alignment.center,
-                                                child: Column(
-                                                  children: [
-                                                    Icon(
-                                                      Icons.category_outlined,
-                                                      size: 44,
-                                                      color: isDarkMode
-                                                          ? const Color(
-                                                              0xFF3F3F46,
-                                                            )
-                                                          : const Color(
-                                                              0xFFE4E4E7,
-                                                            ),
-                                                    ),
-                                                    const SizedBox(height: 12),
-                                                    Text(
-                                                      categorySearchQuery
-                                                              .trim()
-                                                              .isNotEmpty
-                                                          ? (context
-                                                                .l10n
-                                                                .noMatchingCategoriesFound)
-                                                          : (context
-                                                                .l10n
-                                                                .noCategoriesAvailable2),
-                                                      style: TextStyle(
-                                                        fontSize: 14,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color: isDarkMode
-                                                            ? const Color(
-                                                                0xFFA1A1AA,
-                                                              )
-                                                            : const Color(
-                                                                0xFF71717A,
-                                                              ),
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              )
-                                            else if (categorySearchQuery
-                                                .trim()
-                                                .isNotEmpty) ...[
-                                              buildCategoryGroup(
-                                                displayedCategories,
-                                              ),
-                                            ] else ...[
-                                              // Most Used Section
-                                              if (mostUsedCategories
-                                                  .isNotEmpty) ...[
-                                                Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        left: 4,
-                                                        right: 4,
-                                                        bottom: 8,
-                                                      ),
-                                                  child: Text(
-                                                    context.l10n.mostUsed,
-                                                    style: TextStyle(
-                                                      fontSize: 12.5,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      color: isDarkMode
-                                                          ? Colors.grey[400]
-                                                          : Colors.grey[600],
-                                                      letterSpacing: -0.2,
-                                                    ),
-                                                  ),
-                                                ),
-                                                buildCategoryGroup(
-                                                  mostUsedCategories,
-                                                ),
-                                                const SizedBox(height: 16),
-                                              ],
+                                            Builder(
+                                              builder: (context) {
+                                                final q = categorySearchQuery
+                                                    .trim()
+                                                    .toLowerCase();
+                                                final validGroupIds = _sheetGroups
+                                                    .map((g) => g.id)
+                                                    .toSet();
+                                                final ungroupedCats =
+                                                    filteredCategories.where((
+                                                      c,
+                                                    ) {
+                                                      final gid =
+                                                          _sheetCategoryGroupMap[c
+                                                              .id];
+                                                      final matchesQuery =
+                                                          q.isEmpty ||
+                                                          c.nameAr
+                                                              .toLowerCase()
+                                                              .contains(q) ||
+                                                          c.nameEn
+                                                              .toLowerCase()
+                                                              .contains(q);
+                                                      return (gid == null ||
+                                                              !validGroupIds
+                                                                  .contains(
+                                                                    gid,
+                                                                  )) &&
+                                                          matchesQuery;
+                                                    }).toList();
 
-                                              // Others Section (excluding most used categories)
-                                              if (otherCategories
-                                                  .isNotEmpty) ...[
-                                                Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        left: 4,
-                                                        right: 4,
-                                                        bottom: 8,
-                                                      ),
-                                                  child: Text(
-                                                    context.l10n.others,
-                                                    style: TextStyle(
-                                                      fontSize: 12.5,
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      color: isDarkMode
-                                                          ? Colors.grey[400]
-                                                          : Colors.grey[600],
-                                                      letterSpacing: -0.2,
+                                                final matchingGroups =
+                                                    <
+                                                      ({
+                                                        CategoryGroup group,
+                                                        List<Category> cats,
+                                                      })
+                                                    >[];
+                                                for (final g in _sheetGroups) {
+                                                  final groupNameMatches =
+                                                      q.isNotEmpty &&
+                                                      (g
+                                                              .localizedName(
+                                                                isAr,
+                                                              )
+                                                              .toLowerCase()
+                                                              .contains(q) ||
+                                                          g.name
+                                                              .toLowerCase()
+                                                              .contains(q));
+                                                  final catsInGroup =
+                                                      filteredCategories.where((
+                                                        c,
+                                                      ) {
+                                                        if (_sheetCategoryGroupMap[c
+                                                                .id] !=
+                                                            g.id) {
+                                                          return false;
+                                                        }
+                                                        if (q.isEmpty ||
+                                                            groupNameMatches) {
+                                                          return true;
+                                                        }
+                                                        return c.nameAr
+                                                                .toLowerCase()
+                                                                .contains(q) ||
+                                                            c.nameEn
+                                                                .toLowerCase()
+                                                                .contains(q);
+                                                      }).toList();
+                                                  if (catsInGroup.isNotEmpty) {
+                                                    matchingGroups.add((
+                                                      group: g,
+                                                      cats: catsInGroup,
+                                                    ));
+                                                  }
+                                                }
+
+                                                if (matchingGroups.isEmpty &&
+                                                    ungroupedCats.isEmpty) {
+                                                  return Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          vertical: 40,
+                                                        ),
+                                                    alignment: Alignment.center,
+                                                    child: Column(
+                                                      children: [
+                                                        Icon(
+                                                          Icons
+                                                              .category_outlined,
+                                                          size: 44,
+                                                          color: isDarkMode
+                                                              ? const Color(
+                                                                  0xFF3F3F46,
+                                                                )
+                                                              : const Color(
+                                                                  0xFFE4E4E7,
+                                                                ),
+                                                        ),
+                                                        const SizedBox(
+                                                          height: 12,
+                                                        ),
+                                                        Text(
+                                                          q.isNotEmpty
+                                                              ? context
+                                                                    .l10n
+                                                                    .noMatchingCategoriesFound
+                                                              : context
+                                                                    .l10n
+                                                                    .noCategoriesAvailable2,
+                                                          style: TextStyle(
+                                                            fontSize: 14,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color: isDarkMode
+                                                                ? const Color(
+                                                                    0xFFA1A1AA,
+                                                                  )
+                                                                : const Color(
+                                                                    0xFF71717A,
+                                                                  ),
+                                                          ),
+                                                        ),
+                                                      ],
                                                     ),
-                                                  ),
-                                                ),
-                                                buildCategoryGroup(
-                                                  otherCategories,
-                                                ),
-                                              ],
-                                            ],
+                                                  );
+                                                }
+
+                                                return Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .stretch,
+                                                  children: [
+                                                    for (final entry
+                                                        in matchingGroups) ...[
+                                                      Padding(
+                                                        padding:
+                                                            const EdgeInsets.only(
+                                                              left: 4,
+                                                              right: 4,
+                                                              bottom: 8,
+                                                            ),
+                                                        child: Row(
+                                                          children: [
+                                                            Container(
+                                                              width: 20,
+                                                              height: 20,
+                                                              decoration: BoxDecoration(
+                                                                color: entry
+                                                                    .group
+                                                                    .color
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          0.16,
+                                                                    ),
+                                                                borderRadius:
+                                                                    BorderRadius.circular(
+                                                                      6,
+                                                                    ),
+                                                              ),
+                                                              child: Icon(
+                                                                CategoriesManagementScreen
+                                                                        .availableCategoryIcons[entry
+                                                                    .group
+                                                                    .iconIndex
+                                                                    .clamp(
+                                                                      0,
+                                                                      CategoriesManagementScreen
+                                                                              .availableCategoryIcons
+                                                                              .length -
+                                                                          1,
+                                                                    )],
+                                                                size: 12,
+                                                                color: entry
+                                                                    .group
+                                                                    .color,
+                                                              ),
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 8,
+                                                            ),
+                                                            Expanded(
+                                                              child: Text(
+                                                                entry.group
+                                                                    .localizedName(
+                                                                      isAr,
+                                                                    ),
+                                                                style: TextStyle(
+                                                                  fontSize:
+                                                                      12.5,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w700,
+                                                                  color: isDarkMode
+                                                                      ? Colors
+                                                                            .grey[300]
+                                                                      : Colors
+                                                                            .grey[700],
+                                                                  letterSpacing:
+                                                                      -0.2,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                      buildCategoryGroup(
+                                                        entry.cats,
+                                                      ),
+                                                      const SizedBox(
+                                                        height: 16,
+                                                      ),
+                                                    ],
+                                                    if (ungroupedCats
+                                                        .isNotEmpty) ...[
+                                                      Padding(
+                                                        padding:
+                                                            const EdgeInsets.only(
+                                                              left: 4,
+                                                              right: 4,
+                                                              bottom: 8,
+                                                            ),
+                                                        child: Text(
+                                                          isAr
+                                                              ? 'غير مصنفة'
+                                                              : 'Uncategorized',
+                                                          style: TextStyle(
+                                                            fontSize: 12.5,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color: isDarkMode
+                                                                ? Colors
+                                                                      .grey[400]
+                                                                : Colors
+                                                                      .grey[600],
+                                                            letterSpacing: -0.2,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      buildCategoryGroup(
+                                                        ungroupedCats,
+                                                      ),
+                                                    ],
+                                                  ],
+                                                );
+                                              },
+                                            ),
                                             const SizedBox(height: 130),
                                           ],
                                         ),
@@ -8059,7 +8519,7 @@ class _UnifiedAddTransactionSheetState
                 final keyboardInset = MediaQuery.viewInsetsOf(
                   keyboardContext,
                 ).bottom;
-                if (!Platform.isIOS || keyboardInset <= 0) {
+                if (keyboardInset <= 0) {
                   return const SizedBox.shrink();
                 }
                 return Positioned.directional(
@@ -8069,38 +8529,49 @@ class _UnifiedAddTransactionSheetState
                   end: 16,
                   bottom: keyboardInset + 8,
                   child: ListenableBuilder(
-                    listenable: amountFocusNode,
-                    builder: (context, _) =>
-                        amountFocusNode.hasFocus && currentPage == 0
-                        ? Material(
-                            color: isDarkMode ? Colors.white : Colors.black,
-                            borderRadius: BorderRadius.circular(20),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(20),
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                amountFocusNode.unfocus();
-                                FocusScope.of(context).unfocus();
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 18,
-                                  vertical: 10,
-                                ),
-                                child: Text(
-                                  context.l10n.next,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: isDarkMode
-                                        ? Colors.black
-                                        : Colors.white,
-                                  ),
-                                ),
+                    listenable: Listenable.merge([
+                      amountFocusNode,
+                      titleFocusNode,
+                      descriptionFocusNode,
+                      convertedAmountFocusNode,
+                      categorySearchFocusNode,
+                    ]),
+                    builder: (context, _) {
+                      final hasAnyFieldFocus =
+                          amountFocusNode.hasFocus ||
+                          titleFocusNode.hasFocus ||
+                          descriptionFocusNode.hasFocus ||
+                          convertedAmountFocusNode.hasFocus ||
+                          categorySearchFocusNode.hasFocus;
+                      if (!hasAnyFieldFocus) {
+                        return const SizedBox.shrink();
+                      }
+                      return Material(
+                        color: isDarkMode ? Colors.white : Colors.black,
+                        borderRadius: BorderRadius.circular(20),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            FocusScope.of(context).unfocus();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 10,
+                            ),
+                            child: Text(
+                              context.l10n.next,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: isDarkMode ? Colors.black : Colors.white,
                               ),
                             ),
-                          )
-                        : const SizedBox.shrink(),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 );
               },

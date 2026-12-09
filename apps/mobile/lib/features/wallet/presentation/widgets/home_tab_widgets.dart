@@ -5332,8 +5332,16 @@ mixin _HomeTabWidgets on _HomeTabState {
                   children: [
                     // Top Row: Icon + Title next to it
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildAccountLogo(acc, isDarkMode, size: 26),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(7),
+                          child: SizedBox(
+                            width: 26,
+                            height: 26,
+                            child: _buildAccountLogo(acc, isDarkMode, size: 26),
+                          ),
+                        ),
                         const SizedBox(width: 7),
                         Flexible(
                           fit: FlexFit.loose,
@@ -5343,7 +5351,13 @@ mixin _HomeTabWidgets on _HomeTabState {
                             children: [
                               Text(
                                 acc.name,
-                                maxLines: 1,
+                                maxLines: isMetalAccount ||
+                                        (acc.isCertificateMatured &&
+                                            !acc.certificateMaturityAcknowledged) ||
+                                        (acc.type.toLowerCase() == 'savings' &&
+                                            acc.linkedCertificatesBalance > 0)
+                                    ? 1
+                                    : 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 12.5,
@@ -7025,27 +7039,51 @@ mixin _HomeTabWidgets on _HomeTabState {
     AccountItem account,
     AssetTransactionItem tx,
   ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(context.l10n.confirmDelete),
-        content: Text(context.l10n.areYouSureYouWantTo2),
+    bool? confirmed;
+    if (Platform.isIOS) {
+      bool iosConfirmed = false;
+      await NeoAlertDialog.show(
+        context: context,
+        title: context.l10n.confirmDelete,
+        message: context.l10n.areYouSureYouWantTo2,
+        isDark: Theme.of(context).brightness == Brightness.dark,
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(context.l10n.cancel),
+          DialogAction(
+            title: context.l10n.cancel,
+            role: DialogActionRole.cancel,
+            onPressed: () {},
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(context.l10n.delete),
+          DialogAction(
+            title: context.l10n.delete,
+            role: DialogActionRole.destructive,
+            onPressed: () => iosConfirmed = true,
           ),
         ],
-      ),
-    );
+      );
+      confirmed = iosConfirmed;
+    } else {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(context.l10n.confirmDelete),
+          content: Text(context.l10n.areYouSureYouWantTo2),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(context.l10n.cancel),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(context.l10n.delete),
+            ),
+          ],
+        ),
+      );
+    }
     if (confirmed != true || !mounted) return;
     try {
       await AccountRepository().deleteAssetTransaction(account.id, tx.id);
@@ -7169,6 +7207,8 @@ mixin _HomeTabWidgets on _HomeTabState {
   //#region Financial Insights Overview
   String _insightTitle(String id, bool isAr) => switch (id) {
     'top_spending' => context.l10n.spendingThisMonth,
+    'category_changes' => isAr ? 'تغيّر الفئات' : 'Category changes',
+    'payday' => isAr ? 'موعد الراتب' : 'Payday',
     'budget' => context.l10n.budgetLeft,
     'money_flow' => context.l10n.moneyFlow,
     'income_breakdown' => context.l10n.incomeBreakdown,
@@ -7178,6 +7218,8 @@ mixin _HomeTabWidgets on _HomeTabState {
 
   IconData _insightIcon(String id) => switch (id) {
     'top_spending' => Icons.show_chart_rounded,
+    'category_changes' => Icons.swap_vert_rounded,
+    'payday' => Icons.payments_outlined,
     'budget' => Icons.donut_small_rounded,
     'money_flow' => Icons.swap_horiz_rounded,
     'income_breakdown' => Icons.pie_chart_outline_rounded,
@@ -7319,7 +7361,9 @@ mixin _HomeTabWidgets on _HomeTabState {
     final balance = _homeData?.balance;
     final spent = balance?.totalWithdrawals ?? 0.0;
     final income = balance?.totalDeposits ?? 0.0;
-    final netFlow = income - spent;
+    final flowIncome = _moneyFlowSummary?.totalIncome ?? 0.0;
+    final flowSpent = _moneyFlowSummary?.totalExpenses ?? 0.0;
+    final netFlow = flowIncome - flowSpent;
     final budget = _budgetData?.monthlyBudget ?? 0.0;
     final budgetSpent = _budgetData?.currentSpending ?? 0.0;
     final budgetRemaining = math.max(0.0, budget - budgetSpent);
@@ -7391,6 +7435,18 @@ mixin _HomeTabWidgets on _HomeTabState {
         context,
         MaterialPageRoute(builder: (_) => const FinancialAnalyticsScreen()),
       );
+    }
+
+    void openWealth() {
+      HapticFeedback.selectionClick();
+      if (widget.onNavigateToTab != null) {
+        widget.onNavigateToTab!(1);
+      } else {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const AnalyticsScreen()),
+        );
+      }
     }
 
     Widget amountText(
@@ -7518,12 +7574,21 @@ mixin _HomeTabWidgets on _HomeTabState {
               : (context.l10n.tapToGetStarted);
           onTap = openAnalytics;
         case 'money_flow':
-          value = amountText(
-            netFlow.abs(),
-            prefix: netFlow >= 0 ? '+' : '-',
-            color: flowColor,
-            fontSize: isWide ? 27 : 20,
-          );
+          value = !_hasMoneyFlowLoaded && _moneyFlowSummary == null
+              ? Text(
+                  '...',
+                  style: TextStyle(
+                    color: mutedColor,
+                    fontSize: isWide ? 27 : 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                )
+              : amountText(
+                  netFlow.abs(),
+                  prefix: netFlow >= 0 ? '+' : '-',
+                  color: flowColor,
+                  fontSize: isWide ? 27 : 20,
+                );
           graphic = activityChart(
             recentFlow,
             hasRecentFlow,
@@ -7533,11 +7598,21 @@ mixin _HomeTabWidgets on _HomeTabState {
           caption = context.l10n.incomeMinusExpenses;
           onTap = () {
             HapticFeedback.selectionClick();
-            if (widget.onNavigateToTab != null) {
-              widget.onNavigateToTab!(1);
-            } else {
-              openAnalytics();
-            }
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => MoneyFlowScreen(
+                  currency:
+                      _moneyFlowSummary?.baseCurrency ?? _currencyCode ?? 'EGP',
+                  initialDate: _startDate,
+                  initialAccountId: _selectedAccountId == 'all'
+                      ? null
+                      : int.tryParse(_selectedAccountId),
+                  accountLabel: _selectedAccountLabel(isAr),
+                  onEditTransaction: (tx) => _showEditTransactionDialog(tx),
+                ),
+              ),
+            );
           };
         case 'income_breakdown':
           value = Text(
@@ -7567,7 +7642,7 @@ mixin _HomeTabWidgets on _HomeTabState {
             ),
           );
           caption = context.l10n.accountsCountLabel(accounts.length);
-          onTap = _showManageAccountsModal;
+          onTap = openWealth;
         default:
           return const SizedBox.shrink();
       }
@@ -7716,10 +7791,7 @@ mixin _HomeTabWidgets on _HomeTabState {
           ],
           if (!_hiddenInsights.contains('subscriptions')) ...[
             InkWell(
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const SubscriptionsTab()),
-              ),
+              onTap: () => SubscriptionsTab.show(context),
               onLongPress: () => _askRemoveInsight(
                 'subscriptions',
                 context.l10n.subscriptions,
@@ -7832,13 +7904,16 @@ mixin _HomeTabWidgets on _HomeTabState {
     final groupById = <String, ({String title, List<String> ids})>{
       'spending': (
         title: context.l10n.spending,
-        ids: ['top_spending', 'daily_average'],
+        ids: ['top_spending', 'daily_average', 'category_changes'],
       ),
       'money_flow': (
         title: context.l10n.moneyInOut,
-        ids: ['money_flow', 'income_breakdown'],
+        ids: ['money_flow', 'income_breakdown', 'payday'],
       ),
-      'plans': (title: context.l10n.plans, ids: ['subscriptions', 'budget']),
+      'plans': (
+        title: context.l10n.plans,
+        ids: ['subscriptions', 'budget', 'goals'],
+      ),
       'wealth': (title: context.l10n.wealth, ids: ['accounts', 'investments']),
     };
     final groups = _insightGroupOrder.map((id) => groupById[id]!).toList();
@@ -7869,32 +7944,69 @@ mixin _HomeTabWidgets on _HomeTabState {
                           letterSpacing: -0.6,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        context.l10n.chooseWhatAppearsOnYourHome2,
-                        style: TextStyle(
-                          color: isDarkMode
-                              ? Colors.white60
-                              : const Color(0xFF747474),
-                          fontSize: 14,
+                      if (hidden.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          context.l10n.chooseWhatAppearsOnYourHome2,
+                          style: TextStyle(
+                            color: isDarkMode
+                                ? Colors.white60
+                                : const Color(0xFF747474),
+                            fontSize: 14,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 22),
-                      if (hidden.isEmpty)
+                        const SizedBox(height: 22),
+                      ] else ...[
                         Padding(
-                          padding: const EdgeInsets.only(top: 48),
+                          padding: const EdgeInsets.only(
+                            top: 72,
+                            left: 20,
+                            right: 20,
+                          ),
                           child: Center(
-                            child: Text(
-                              context.l10n.allWidgetsAreOnYourHome,
-                              style: TextStyle(
-                                color: isDarkMode
-                                    ? Colors.white60
-                                    : Colors.black54,
-                                fontSize: 14,
-                              ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.check_circle_rounded,
+                                  color: Color(0xFF16A34A),
+                                  size: 44,
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  Localizations.localeOf(context).languageCode ==
+                                          'ar'
+                                      ? 'لقد أضفتها جميعًا'
+                                      : "You've added them all",
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: isDarkMode
+                                        ? Colors.white
+                                        : const Color(0xFF171717),
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  Localizations.localeOf(context).languageCode ==
+                                          'ar'
+                                      ? 'اضغط مطولًا على أي ويدجت في محفظتك لإزالتها.'
+                                      : 'Touch and hold a widget on your wallet to remove it.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: isDarkMode
+                                        ? Colors.white60
+                                        : const Color(0xFF747474),
+                                    fontSize: 13.5,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
+                      ],
                     ],
                   ),
                 ),
@@ -8341,9 +8453,9 @@ mixin _HomeTabWidgets on _HomeTabState {
 
   void _showArrangeInsightsSheet(bool isDarkMode) {
     final groupIds = <String, List<String>>{
-      'spending': ['top_spending', 'daily_average'],
-      'money_flow': ['money_flow', 'income_breakdown'],
-      'plans': ['subscriptions', 'budget'],
+      'spending': ['top_spending', 'daily_average', 'category_changes'],
+      'money_flow': ['money_flow', 'income_breakdown', 'payday'],
+      'plans': ['subscriptions', 'budget', 'goals'],
       'wealth': ['accounts', 'investments'],
     };
     final arranged = _insightGroupOrder
@@ -8389,54 +8501,164 @@ mixin _HomeTabWidgets on _HomeTabState {
       _ => isDarkMode ? Colors.white70 : const Color(0xFF424242),
     };
 
-    _presentInsightsSheet(
-      (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setSheetState) {
-          final content = Builder(
-            builder: (scrollContext) {
-              final scrollProvider = ScrollControllerProvider.of(scrollContext);
-              final scrollView = CustomScrollView(
-                controller: scrollProvider?.controller,
-                physics:
-                    scrollProvider?.physics ?? const BouncingScrollPhysics(),
-                slivers: [
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
-                    sliver: SliverToBoxAdapter(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final targetFraction = ((165.0 + arranged.length * 80.0) / screenHeight)
+        .clamp(0.42, 0.85);
+
+    _showAdaptiveBottomSheet<void>(
+      useOpaqueSurface: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      dismissible: true,
+      enableDrag: false,
+      initialState: GlassSheetState.half,
+      detents: const {GlassSheetDetent.medium},
+      halfSize: targetFraction,
+      fullSize: targetFraction,
+      topBorderRadius: 44,
+      fullTopBorderRadius: 40,
+      bottomBorderRadius: 0,
+      fullBottomBorderRadius: 0,
+      horizontalMargin: 0,
+      bottomMargin: 0,
+      builder: (sheetContext, isGlass, _) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            return Container(
+              height: isGlass
+                  ? null
+                  : MediaQuery.sizeOf(sheetContext).height * targetFraction,
+              decoration: isGlass
+                  ? const BoxDecoration(color: Colors.transparent)
+                  : BoxDecoration(
+                      color: isDarkMode
+                          ? const Color(0xFF18181B)
+                          : Colors.white,
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(28),
+                      ),
+                    ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (!isGlass)
+                    Center(
+                      child: Container(
+                        height: 4,
+                        width: 36,
+                        margin: const EdgeInsets.only(top: 10, bottom: 6),
+                        decoration: BoxDecoration(
+                          color: isDarkMode
+                              ? Colors.grey[800]
+                              : Colors.grey[300],
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                  if (isGlass) const SizedBox(height: 10),
+
+                  // Header
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 38),
+                        Expanded(
+                          child: Text(
                             context.l10n.arrangeSections,
+                            textAlign: TextAlign.center,
                             style: TextStyle(
+                              fontSize: 17.5,
+                              fontWeight: FontWeight.w800,
+                              color: isDarkMode ? Colors.white : Colors.black,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                        ),
+                        if (isGlass)
+                          GlassButton(
+                            width: 38,
+                            height: 38,
+                            shape: const LiquidOval(),
+                            useOwnLayer: true,
+                            quality: GlassQuality.premium,
+                            settings: isDarkMode
+                                ? LiquidGlassSettings.ios27Dark.copyWith(
+                                    glassColor: const Color(0x18FFFFFF),
+                                    frostOpacity: 0.65,
+                                  )
+                                : LiquidGlassSettings.ios27Light.copyWith(
+                                    glassColor: const Color(0x80F8F8F8),
+                                    frostOpacity: 0.65,
+                                  ),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              Navigator.pop(sheetContext);
+                            },
+                            icon: Icon(
+                              CupertinoIcons.xmark,
+                              size: 18,
                               color: isDarkMode
                                   ? Colors.white
-                                  : const Color(0xFF171717),
-                              fontSize: 25,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.5,
+                                  : const Color(0xFF18181B),
+                            ),
+                          )
+                        else
+                          Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                Navigator.pop(sheetContext);
+                              },
+                              borderRadius: BorderRadius.circular(19),
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: isDarkMode
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : const Color(0xFFF3F4F6),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: isDarkMode
+                                      ? Colors.white70
+                                      : Colors.black87,
+                                ),
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 5),
-                          Text(
-                            context.l10n.dragToChangeTheirOrderOn,
-                            style: TextStyle(
-                              color: isDarkMode
-                                  ? Colors.white60
-                                  : const Color(0xFF77777D),
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
+                      ],
+                    ),
+                  ),
+
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                    child: Center(
+                      child: Text(
+                        context.l10n.dragToChangeTheirOrderOn,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: isDarkMode
+                              ? Colors.white60
+                              : const Color(0xFF77777D),
+                          fontSize: 13,
+                        ),
                       ),
                     ),
                   ),
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    sliver: SliverReorderableList(
+
+                  Expanded(
+                    child: ReorderableListView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                      physics: const ClampingScrollPhysics(),
+                      buildDefaultDragHandles: false,
                       itemCount: arranged.length,
                       onReorderItem: (oldIndex, newIndex) {
-                        if (newIndex > oldIndex) newIndex -= 1;
+                        HapticFeedback.mediumImpact();
                         final id = arranged.removeAt(oldIndex);
                         arranged.insert(newIndex, id);
                         setState(() {
@@ -8451,113 +8673,112 @@ mixin _HomeTabWidgets on _HomeTabState {
                         setSheetState(() {});
                         _saveInsightGroupOrder();
                       },
+                      proxyDecorator: (child, index, animation) {
+                        return Material(
+                          color: Colors.transparent,
+                          elevation: 6,
+                          shadowColor: Colors.black.withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(18),
+                          child: child,
+                        );
+                      },
                       itemBuilder: (context, index) {
                         final id = arranged[index];
                         final accent = groupAccent(id);
-                        return Container(
-                          key: ValueKey(id),
-                          height: 80,
-                          decoration: BoxDecoration(
-                            color: isDarkMode
-                                ? const Color(0xFF141418)
-                                : Colors.white,
-                            border: index == arranged.length - 1
-                                ? null
-                                : Border(
-                                    bottom: BorderSide(
-                                      color: isDarkMode
-                                          ? const Color(0xFF27272A)
-                                          : const Color(0xFFE4E4E7),
-                                    ),
-                                  ),
-                          ),
-                          padding: const EdgeInsetsDirectional.symmetric(
-                            horizontal: 16,
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: accent.withValues(
-                                    alpha: isDarkMode ? 0.16 : 0.11,
-                                  ),
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Icon(
-                                  groupIcon(id),
-                                  size: 21,
-                                  color: accent,
-                                ),
+                        return Padding(
+                          key: ValueKey('arrange_sec_$id'),
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: ReorderableDragStartListener(
+                            index: index,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
                               ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      groupTitle(id),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: isDarkMode
-                                            ? Colors.white
-                                            : const Color(0xFF171717),
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      groupSubtitle(id),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: isDarkMode
-                                            ? Colors.white54
-                                            : const Color(0xFF77777D),
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              ReorderableDragStartListener(
-                                index: index,
-                                child: Icon(
-                                  Icons.drag_handle_rounded,
+                              decoration: BoxDecoration(
+                                color: isDarkMode
+                                    ? Colors.white.withValues(alpha: 0.06)
+                                    : const Color(0xFFF6F7F9),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
                                   color: isDarkMode
-                                      ? Colors.white54
-                                      : const Color(0xFF88888D),
-                                  size: 24,
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : Colors.black.withValues(alpha: 0.06),
                                 ),
                               ),
-                            ],
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(
+                                        alpha: isDarkMode ? 0.16 : 0.11,
+                                      ),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Icon(
+                                      groupIcon(id),
+                                      size: 20,
+                                      color: accent,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          groupTitle(id),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: isDarkMode
+                                                ? Colors.white
+                                                : const Color(0xFF171717),
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          groupSubtitle(id),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: isDarkMode
+                                                ? Colors.white54
+                                                : const Color(0xFF77777D),
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    Icons.drag_handle_rounded,
+                                    color: isDarkMode
+                                        ? Colors.white38
+                                        : Colors.black38,
+                                    size: 22,
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         );
                       },
                     ),
                   ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
                 ],
-              );
-
-              return Platform.isIOS
-                  ? scrollView
-                  : SizedBox(
-                      height: MediaQuery.sizeOf(scrollContext).height * 0.93,
-                      child: scrollView,
-                    );
-            },
-          );
-          return Platform.isIOS
-              ? content
-              : SafeArea(top: false, child: content);
-        },
-      ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -8588,24 +8809,20 @@ mixin _HomeTabWidgets on _HomeTabState {
     final hasBudget = monthlyBudget > 0;
 
     final effectiveSubscriptions = _subscriptions;
-    final upcoming = _upcomingSubscription;
     final now = DateTime.now();
-    int? daysUntil;
-    if (upcoming != null) {
-      final diff = (upcoming.renewalDay - now.day + 30) % 30;
-      daysUntil = diff;
-    }
 
     // Daily safe spend calculation
     final lastDayOfMonth = DateTime(now.year, now.month + 1, 0).day;
     final daysLeft = (lastDayOfMonth - now.day + 1).clamp(1, 31);
     final dailySafeSpend = remaining / daysLeft;
 
-    // Real Money Flow & Savings Rate
-    final netCashFlow = totalIncome - totalExpense;
+    // Real Money Flow & Savings Rate (scoped to selected account & period)
+    final flowIncome = _moneyFlowSummary?.totalIncome ?? 0.0;
+    final flowExpense = _moneyFlowSummary?.totalExpenses ?? 0.0;
+    final netCashFlow = flowIncome - flowExpense;
     final isPositiveFlow = netCashFlow >= 0;
-    final savingsRate = totalIncome > 0
-        ? ((netCashFlow.clamp(0.0, double.infinity) / totalIncome) * 100)
+    final savingsRate = flowIncome > 0
+        ? ((netCashFlow.clamp(0.0, double.infinity) / flowIncome) * 100)
               .toInt()
               .clamp(0, 100)
         : 0;
@@ -8766,13 +8983,15 @@ mixin _HomeTabWidgets on _HomeTabState {
       );
     }
 
-    Widget buildCardValue(String text, {Color? color}) {
+    Widget buildCardValue(String text, {Color? color, bool isNumeric = true}) {
       return FittedBox(
         fit: BoxFit.scaleDown,
         alignment: isAr ? Alignment.centerRight : Alignment.centerLeft,
         child: Text(
           hideService.isHidden ? '••••••' : text,
-          textDirection: ui.TextDirection.ltr,
+          textDirection: isNumeric
+              ? ui.TextDirection.ltr
+              : Directionality.of(context),
           style: TextStyle(
             fontSize: 18.5,
             fontWeight: FontWeight.w900,
@@ -8947,13 +9166,92 @@ mixin _HomeTabWidgets on _HomeTabState {
           : const Color(0xFF287FA6);
       final hasSubscriptions = effectiveSubscriptions.isNotEmpty;
 
-      return buildBaseCard(
-        onTap: () {
-          // Subscriptions no longer lives in the tab bar — open it as a page.
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const SubscriptionsTab()),
+      final monthlyTotal = effectiveSubscriptions.fold<double>(
+        0.0,
+        (s, e) => s + (e.billingCycle == 'yearly' ? e.amount / 12 : e.amount),
+      );
+      final subDateFmt = DateFormat('MMM d', isAr ? 'ar' : 'en_US');
+      DateTime nextRenewalFor(int renewalDay) {
+        final safeThisMonth = renewalDay.clamp(
+          1,
+          DateTime(now.year, now.month + 1, 0).day,
+        );
+        var candidate = DateTime(now.year, now.month, safeThisMonth);
+        if (candidate.isBefore(DateTime(now.year, now.month, now.day))) {
+          final nextMonth = now.month == 12 ? 1 : now.month + 1;
+          final nextYear = now.month == 12 ? now.year + 1 : now.year;
+          final safeNext = renewalDay.clamp(
+            1,
+            DateTime(nextYear, nextMonth + 1, 0).day,
           );
+          candidate = DateTime(nextYear, nextMonth, safeNext);
+        }
+        return candidate;
+      }
+
+      Widget buildSubRow(SubscriptionItem sub) {
+        final normalized = sub.title.trim().toLowerCase();
+        SubscriptionServicePreset? preset;
+        for (final item in kSubscriptionServiceCatalog) {
+          if (item.name.toLowerCase() == normalized) {
+            preset = item;
+            break;
+          }
+        }
+        final dateLabel = subDateFmt.format(nextRenewalFor(sub.renewalDay));
+        return Row(
+          children: [
+            if (preset != null)
+              SubscriptionServiceLogo(
+                preset: preset,
+                isDark: isDarkMode,
+                size: 22,
+              )
+            else
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: (isDarkMode ? Colors.white : Colors.black)
+                      .withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Icon(
+                  sub.icon,
+                  size: 12,
+                  color: isDarkMode ? Colors.white : Colors.black,
+                ),
+              ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                sub.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: isDarkMode ? Colors.white : const Color(0xFF18181B),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              hideService.isHidden ? '••••' : dateLabel,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: iconInk,
+              ),
+            ),
+          ],
+        );
+      }
+
+      return buildBaseCard(
+        onTap: () async {
+          await SubscriptionsTab.show(context);
+          if (mounted) _loadHomeData(forceRefresh: true);
         },
         onLongPress: () =>
             _askRemoveInsight('subscriptions', context.l10n.subscriptions),
@@ -8968,19 +9266,11 @@ mixin _HomeTabWidgets on _HomeTabState {
             ),
             const SizedBox(height: 6),
             buildCardValue(
-              upcoming != null
-                  ? _formatAmount(upcoming.amount)
-                  : (_upcomingCreditCardItems.isNotEmpty
-                        ? _formatAmount(_upcomingCreditCardItems.first.amount)
-                        : (hasSubscriptions
-                              ? _formatAmount(
-                                  effectiveSubscriptions.fold(
-                                    0.0,
-                                    (s, e) => s + e.amount,
-                                  ),
-                                )
-                              : (context.l10n.nothingDue))),
-              color: !hasSubscriptions && _upcomingCreditCardItems.isEmpty
+              !hasSubscriptions
+                  ? context.l10n.nothingDue
+                  : _formatAmount(monthlyTotal),
+              isNumeric: hasSubscriptions,
+              color: !hasSubscriptions
                   ? (isDarkMode
                         ? const Color(0xFF71717A)
                         : const Color(0xFF929298))
@@ -8993,116 +9283,10 @@ mixin _HomeTabWidgets on _HomeTabState {
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 22,
-                                height: 22,
-                                decoration: BoxDecoration(
-                                  color:
-                                      (isDarkMode ? Colors.white : Colors.black)
-                                          .withValues(alpha: 0.08),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Icon(
-                                  upcoming?.icon ?? Icons.autorenew_rounded,
-                                  size: 12,
-                                  color: isDarkMode
-                                      ? Colors.white
-                                      : Colors.black,
-                                ),
-                              ),
-                              const SizedBox(width: 7),
-                              Expanded(
-                                child: Text(
-                                  upcoming?.title ??
-                                      effectiveSubscriptions.first.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: isDarkMode
-                                        ? Colors.white
-                                        : const Color(0xFF18181B),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                hideService.isHidden
-                                    ? '••••'
-                                    : _formatAmount(
-                                        upcoming?.amount ??
-                                            effectiveSubscriptions.first.amount,
-                                      ),
-                                textDirection: ui.TextDirection.ltr,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: isDarkMode
-                                      ? Colors.white
-                                      : const Color(0xFF18181B),
-                                ),
-                              ),
-                            ],
-                          ),
+                          buildSubRow(effectiveSubscriptions.first),
                           if (effectiveSubscriptions.length > 1) ...[
                             const SizedBox(height: 7),
-                            Row(
-                              children: [
-                                Container(
-                                  width: 22,
-                                  height: 22,
-                                  decoration: BoxDecoration(
-                                    color:
-                                        (isDarkMode
-                                                ? Colors.white
-                                                : Colors.black)
-                                            .withValues(alpha: 0.08),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Icon(
-                                    effectiveSubscriptions[1].icon,
-                                    size: 12,
-                                    color: isDarkMode
-                                        ? Colors.white
-                                        : Colors.black,
-                                  ),
-                                ),
-                                const SizedBox(width: 7),
-                                Expanded(
-                                  child: Text(
-                                    effectiveSubscriptions[1].title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: isDarkMode
-                                          ? Colors.white
-                                          : const Color(0xFF18181B),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  hideService.isHidden
-                                      ? '••••'
-                                      : _formatAmount(
-                                          effectiveSubscriptions[1].amount,
-                                        ),
-                                  textDirection: ui.TextDirection.ltr,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: isDarkMode
-                                        ? Colors.white
-                                        : const Color(0xFF18181B),
-                                  ),
-                                ),
-                              ],
-                            ),
+                            buildSubRow(effectiveSubscriptions[1]),
                           ],
                         ],
                       )
@@ -9169,24 +9353,16 @@ mixin _HomeTabWidgets on _HomeTabState {
             const SizedBox(height: 6),
             Text(
               hasSubscriptions
-                  ? (upcoming != null
-                        ? (daysUntil == 0
-                              ? (context.l10n.dueToday2)
-                              : (daysUntil == 1
-                                    ? (context.l10n.dueTomorrow2)
-                                    : context.l10n.dueInDays(daysUntil ?? 0)))
-                        : context.l10n.activeSubscriptionsCount(
-                            effectiveSubscriptions.length,
-                          ))
+                  ? (isAr
+                        ? '${effectiveSubscriptions.length} نشط'
+                        : '${effectiveSubscriptions.length} active')
                   : (context.l10n.noSubscriptionsYet),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
-                color: (daysUntil ?? 10) <= 1 && hasSubscriptions
-                    ? negativeInk
-                    : (isDarkMode ? Colors.grey[400] : Colors.grey[600]),
+                color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
               ),
             ),
           ],
@@ -9372,20 +9548,33 @@ mixin _HomeTabWidgets on _HomeTabState {
     // 4. Money Flow Card
     Widget buildMoneyFlowCard() {
       final iconInk = isPositiveFlow ? positiveInk : negativeInk;
-      final maxFlow = math.max(totalIncome, totalExpense);
+      final maxFlow = math.max(flowIncome, flowExpense);
       final safeMaxFlow = maxFlow > 0 ? maxFlow : 1.0;
-      final inRatio = totalIncome > 0
-          ? (totalIncome / safeMaxFlow).clamp(0.05, 1.0)
+      final inRatio = flowIncome > 0
+          ? (flowIncome / safeMaxFlow).clamp(0.05, 1.0)
           : 0.0;
-      final outRatio = totalExpense > 0
-          ? (totalExpense / safeMaxFlow).clamp(0.05, 1.0)
+      final outRatio = flowExpense > 0
+          ? (flowExpense / safeMaxFlow).clamp(0.05, 1.0)
           : 0.0;
 
       return buildBaseCard(
         onTap: () {
-          if (widget.onNavigateToTab != null) {
-            widget.onNavigateToTab!(1); // Analytics Tab
-          }
+          HapticFeedback.selectionClick();
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => MoneyFlowScreen(
+                currency:
+                    _moneyFlowSummary?.baseCurrency ?? _currencyCode ?? 'EGP',
+                initialDate: _startDate,
+                initialAccountId: _selectedAccountId == 'all'
+                    ? null
+                    : int.tryParse(_selectedAccountId),
+                accountLabel: _selectedAccountLabel(isAr),
+                onEditTransaction: (tx) => _showEditTransactionDialog(tx),
+              ),
+            ),
+          );
         },
         onLongPress: () =>
             _askRemoveInsight('money_flow', context.l10n.moneyFlow2),
@@ -9400,11 +9589,17 @@ mixin _HomeTabWidgets on _HomeTabState {
             ),
             const SizedBox(height: 6),
             buildCardValue(
-              _formatAmount(
-                netCashFlow.abs(),
-                prefix: isPositiveFlow ? '+ ' : '- ',
-              ),
-              color: isPositiveFlow ? positiveInk : negativeInk,
+              (!_hasMoneyFlowLoaded && _moneyFlowSummary == null)
+                  ? '...'
+                  : _formatAmount(
+                      netCashFlow.abs(),
+                      prefix: isPositiveFlow ? '+ ' : '- ',
+                    ),
+              color: (!_hasMoneyFlowLoaded && _moneyFlowSummary == null)
+                  ? (isDarkMode
+                        ? const Color(0xFFA1A1AA)
+                        : const Color(0xFF777A84))
+                  : (isPositiveFlow ? positiveInk : negativeInk),
             ),
             const SizedBox(height: 6),
             Expanded(
@@ -9458,9 +9653,17 @@ mixin _HomeTabWidgets on _HomeTabState {
 
       return buildBaseCard(
         onTap: () {
-          if (widget.onNavigateToTab != null) {
-            widget.onNavigateToTab!(1); // Analytics Tab
-          }
+          HapticFeedback.selectionClick();
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => IncomeBreakdownScreen(
+                currency: _currencyCode ?? 'EGP',
+                initialAccountId: int.tryParse(_selectedAccountId),
+                onEditTransaction: (tx) => _showEditTransactionDialog(tx),
+              ),
+            ),
+          );
         },
         onLongPress: () =>
             _askRemoveInsight('income_breakdown', context.l10n.savingsRate2),
@@ -9526,7 +9729,15 @@ mixin _HomeTabWidgets on _HomeTabState {
           : const Color(0xFF4E5BA6);
       return buildBaseCard(
         onTap: () {
-          _showManageAccountsModal();
+          HapticFeedback.selectionClick();
+          if (widget.onNavigateToTab != null) {
+            widget.onNavigateToTab!(1);
+          } else {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AnalyticsScreen()),
+            );
+          }
         },
         onLongPress: () =>
             _askRemoveInsight('accounts', context.l10n.accounts2),
@@ -9681,30 +9892,78 @@ mixin _HomeTabWidgets on _HomeTabState {
     }
 
     Widget buildDailyAverageCard() {
-      final effectiveEnd = _endDate.isAfter(now) ? now : _endDate;
-      final days =
-          (DateTime(effectiveEnd.year, effectiveEnd.month, effectiveEnd.day)
-                      .difference(
-                        DateTime(
-                          _startDate.year,
-                          _startDate.month,
-                          _startDate.day,
-                        ),
-                      )
-                      .inDays +
-                  1)
-              .clamp(1, 10000);
-      final average = totalExpense / days;
-      final iconInk = isDarkMode ? Colors.white70 : const Color(0xFF424242);
+      final effectiveEnd = now;
+      final endDay = DateTime(
+        effectiveEnd.year,
+        effectiveEnd.month,
+        effectiveEnd.day,
+      );
+      final monthStart = DateTime(endDay.year, endDay.month, 1);
+      final dayCount = endDay.day;
+      final monthTotals = _hasDailyPaceLoaded
+          ? DailySpendingMath.dailyNetTotals(
+              _dailyPaceTransactions,
+              month: monthStart,
+              throughDay: dayCount,
+              accountId: _selectedAccountId == 'all'
+                  ? null
+                  : int.tryParse(_selectedAccountId),
+            )
+          : List<double>.filled(dayCount, 0);
+      final average = _hasDailyPaceLoaded
+          ? DailySpendingMath.sum(monthTotals) / dayCount
+          : 0.0;
+
+      final visibleDays = math.min(7, dayCount);
+      final sevenDayDates = List<DateTime>.generate(
+        visibleDays,
+        (i) => endDay.subtract(Duration(days: visibleDays - 1 - i)),
+      );
+      final sevenDayTotals = monthTotals.sublist(dayCount - visibleDays);
+      final usualBaseline = (_dailyPaceUsualDaily != null && _dailyPaceUsualDaily! > 0)
+          ? _dailyPaceUsualDaily!
+          : average;
+      final maxBar = math.max(
+        usualBaseline * 1.25,
+        sevenDayTotals.reduce(math.max),
+      );
+      final safeMaxBar = maxBar > 0 ? maxBar : 1.0;
+      const barAreaHeight = 36.0;
+      final avgLineBottom = usualBaseline > 0
+          ? (((usualBaseline / safeMaxBar).clamp(0.0, 1.0)) * barAreaHeight)
+                .clamp(12.0, barAreaHeight - 6.0)
+          : 0.0;
+
+      final vsUsualPct = (_hasDailyPaceLoaded && _dailyPaceUsualDaily != null && _dailyPaceUsualDaily! > 0)
+          ? (((average - _dailyPaceUsualDaily!) / _dailyPaceUsualDaily!) * 100)
+                .round()
+          : 0;
+      final accentInk = isDarkMode
+          ? const Color(0xFF2DD4BF)
+          : const Color(0xFF0D9488);
+      final mutedBarColor = isDarkMode
+          ? const Color(0xFF27272A)
+          : const Color(0xFFE2E8F0);
+      final isArLocale = Localizations.localeOf(context).languageCode == 'ar';
+
+      String dayLetter(DateTime d) {
+        if (isArLocale) {
+          const arLetters = ['ن', 'ث', 'ر', 'خ', 'ج', 'س', 'ح'];
+          return arLetters[(d.weekday - 1).clamp(0, 6)];
+        }
+        const enLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+        return enLetters[(d.weekday - 1).clamp(0, 6)];
+      }
+
       return buildBaseCard(
         onTap: () => Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => SpendingBreakdownScreen(
-              currency: _currencyCode ?? 'EGP',
-              onEditTransaction: (transaction) {
-                _showEditTransactionDialog(transaction);
-              },
+            builder: (_) => DailySpendingScreen(
+              currency: 'EGP',
+              initialAccountId: int.tryParse(_selectedAccountId),
+              initialAllAccounts: _selectedAccountId == 'all',
+              initialDate: monthStart,
             ),
           ),
         ),
@@ -9716,48 +9975,244 @@ mixin _HomeTabWidgets on _HomeTabState {
             buildCardHeader(
               icon: Icons.calendar_today_rounded,
               title: context.l10n.dailyAverage3,
-              iconColor: iconInk,
-              iconBgColor: iconTint(iconInk),
+              iconColor: accentInk,
+              iconBgColor: iconTint(accentInk),
             ),
             const SizedBox(height: 6),
-            buildCardValue(_formatAmount(average)),
-            const Spacer(),
-            Center(
-              child: Icon(
-                Icons.bar_chart_rounded,
-                size: 44,
-                color: iconInk.withValues(alpha: 0.45),
-              ),
+            buildCardValue(
+              _hasDailyPaceLoaded
+                  ? _formatAmount(average, currencyCode: 'EGP')
+                  : '—',
             ),
             const Spacer(),
-            Text(
-              context.l10n.averageOverDays(days),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+            SizedBox(
+              height: barAreaHeight,
+              child: Stack(
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (int i = 0; i < visibleDays; i++) ...[
+                        if (i > 0) const SizedBox(width: 4),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Container(
+                              height: _hasDailyPaceLoaded && sevenDayTotals[i] > 0
+                                  ? ((sevenDayTotals[i] / safeMaxBar)
+                                      .clamp(0.18, 1.0)) * barAreaHeight
+                                  : 4.5,
+                              decoration: BoxDecoration(
+                                color: i == visibleDays - 1
+                                    ? accentInk
+                                    : mutedBarColor,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (_hasDailyPaceLoaded && usualBaseline > 0)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: avgLineBottom,
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          size: const Size(double.infinity, 2),
+                          painter: _DailyCardDashedPainter(
+                            color: isDarkMode
+                                ? Colors.white.withValues(alpha: 0.45)
+                                : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
+            const SizedBox(height: 5),
+            Row(
+              children: [
+                for (int i = 0; i < visibleDays; i++) ...[
+                  if (i > 0) const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      dayLetter(sevenDayDates[i]),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: i == visibleDays - 1 ? FontWeight.w800 : FontWeight.w600,
+                        color: i == visibleDays - 1
+                            ? accentInk
+                            : (isDarkMode
+                                  ? Colors.grey[400]
+                                  : Colors.grey[600]),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const Spacer(),
+            if (vsUsualPct != 0)
+              Row(
+                children: [
+                  Icon(
+                    vsUsualPct > 0
+                        ? Icons.arrow_drop_up_rounded
+                        : Icons.arrow_drop_down_rounded,
+                    size: 16,
+                    color: isDarkMode
+                        ? (vsUsualPct > 0
+                              ? const Color(0xFFF87171)
+                              : const Color(0xFF34D399))
+                        : (vsUsualPct > 0
+                              ? const Color(0xFFDC2626)
+                              : const Color(0xFF059669)),
+                  ),
+                  Text(
+                    '${vsUsualPct.abs()}%',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: isDarkMode
+                          ? (vsUsualPct > 0
+                                ? const Color(0xFFF87171)
+                                : const Color(0xFF34D399))
+                          : (vsUsualPct > 0
+                                ? const Color(0xFFDC2626)
+                                : const Color(0xFF059669)),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      isArLocale ? 'عن المعتاد' : 'vs usual',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              Text(
+                _hasDailyPaceLoaded
+                    ? (isArLocale ? 'في اليوم، آخر 7 أيام' : 'per day, last 7 days')
+                    : (isArLocale ? 'جارٍ تحميل المصروفات' : 'Loading spending'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
           ],
         ),
       );
     }
 
     Widget buildInvestmentsCard() {
-      final investments = accountsList
-          .where((account) => account.type == 'investment')
-          .toList();
+      final investments = _accounts
+          .where(
+            (account) =>
+                !account.isAll &&
+                !account.isArchived &&
+                (account.isAsset ||
+                    account.isPortfolio ||
+                    account.isMetal ||
+                    account.isCertificate),
+          )
+          .toList()
+        ..sort((a, b) => b.balance.compareTo(a.balance));
       final balance = investments.fold<double>(
         0,
         (sum, account) => sum + account.balance,
       );
+      double costWithBasis = 0.0;
+      double valueWithBasis = 0.0;
+      for (final item in investments) {
+        final cost = item.purchasePrice;
+        if (cost != null && cost > 0) {
+          costWithBasis += cost;
+          valueWithBasis += item.balance;
+        }
+      }
+      final hasGainBasis = costWithBasis > 0;
+      final totalGain = valueWithBasis - costWithBasis;
+      final totalGainPct =
+          hasGainBasis ? (totalGain / costWithBasis) * 100 : 0.0;
+      final maxItemBalance = investments.isNotEmpty
+          ? (investments.first.balance > 0 ? investments.first.balance : 1.0)
+          : 1.0;
+
       final iconInk = isDarkMode
           ? const Color(0xFFA5B4FC)
           : const Color(0xFF4E5BA6);
       return buildBaseCard(
-        onTap: _showManageAccountsModal,
+        onTap: () {
+          InvestmentsOverviewSheet.show(
+            context,
+            ownedItems: investments,
+            currencyCode: _currencyCode ?? 'EGP',
+            onAddOwned: () async {
+              await Navigator.push<AccountItem>(
+                context,
+                Platform.isIOS
+                    ? CupertinoPageRoute(
+                        builder: (_) => AddAccountScreen(
+                          currencyCode: _currencyCode ?? 'EGP',
+                          thingsYouOwnFirst: true,
+                        ),
+                      )
+                    : MaterialPageRoute(
+                        builder: (_) => AddAccountScreen(
+                          currencyCode: _currencyCode ?? 'EGP',
+                          thingsYouOwnFirst: true,
+                        ),
+                      ),
+              );
+              if (mounted) _loadHomeData(forceRefresh: true);
+            },
+            onTapItem: (item) {
+              if (item.isPortfolio) {
+                InvestmentPortfolioDetailsModal.show(
+                  context,
+                  portfolioAccountId: int.tryParse(item.id) ?? 0,
+                  allAccounts: _customAccounts,
+                  onChanged: () => _loadHomeData(forceRefresh: true),
+                );
+                return;
+              }
+              if (item.isMetal) {
+                _showMetalAccountDetailsModal(item);
+                return;
+              }
+              if (item.isCertificate) {
+                CertificateDetailsModal.show(
+                  context,
+                  certificateAccount: item,
+                  availableAccounts: _customAccounts,
+                  onUpdated: () => _loadHomeData(forceRefresh: true),
+                );
+                return;
+              }
+              if (item.isAsset) {
+                _showAssetAccountDetailsModal(item);
+                return;
+              }
+              _showManageAccountsModal();
+            },
+          );
+        },
         onLongPress: () =>
             _askRemoveInsight('investments', context.l10n.investments),
         child: Column(
@@ -9774,25 +10229,628 @@ mixin _HomeTabWidgets on _HomeTabState {
               investments.isEmpty
                   ? (context.l10n.addOne)
                   : _formatAmount(balance),
+              isNumeric: investments.isNotEmpty,
               color: investments.isEmpty
                   ? (isDarkMode ? Colors.grey[300] : Colors.grey[700])
                   : null,
             ),
-            const Spacer(),
-            Center(
-              child: Icon(
-                investments.isEmpty
-                    ? Icons.add_chart_rounded
-                    : Icons.show_chart_rounded,
-                size: 44,
-                color: iconInk.withValues(alpha: 0.45),
+            const SizedBox(height: 6),
+            Expanded(
+              child: Center(
+                child: investments.isEmpty
+                    ? Icon(
+                        Icons.add_chart_rounded,
+                        size: 44,
+                        color: iconInk.withValues(alpha: 0.45),
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (
+                            int i = 0;
+                            i < investments.length && i < 2;
+                            i++
+                          ) ...[
+                            if (i > 0) const SizedBox(height: 8),
+                            Builder(
+                              builder: (context) {
+                                final item = investments[i];
+                                final ratio =
+                                    (item.balance / maxItemBalance).clamp(
+                                      0.12,
+                                      1.0,
+                                    );
+                                return Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 44,
+                                      child: Text(
+                                        item.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: isDarkMode
+                                              ? Colors.white
+                                              : const Color(0xFF18181B),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Align(
+                                        alignment:
+                                            AlignmentDirectional.centerStart,
+                                        child: FractionallySizedBox(
+                                          widthFactor: ratio,
+                                          child: Container(
+                                            height: 11,
+                                            decoration: BoxDecoration(
+                                              color: iconInk,
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      hideService.isHidden
+                                          ? '••••'
+                                          : MoneyFormatter.format(item.balance),
+                                      textDirection: ui.TextDirection.ltr,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: iconInk,
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      ),
               ),
             ),
-            const Spacer(),
+            const SizedBox(height: 6),
             Text(
               investments.isEmpty
                   ? (context.l10n.trackYourInvestmentsHere)
-                  : context.l10n.investmentsCountLabel(investments.length),
+                  : (hasGainBasis && !hideService.isHidden
+                        ? '${totalGain >= 0 ? '+' : ''}${MoneyFormatter.format(totalGain)} · ${totalGainPct.toStringAsFixed(1)}%'
+                        : context.l10n.investmentsCountLabel(
+                            investments.length,
+                          )),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textDirection: hasGainBasis && investments.isNotEmpty
+                  ? ui.TextDirection.ltr
+                  : null,
+              style: TextStyle(
+                color: hasGainBasis && investments.isNotEmpty
+                    ? (totalGain >= 0 ? positiveInk : negativeInk)
+                    : (isDarkMode ? Colors.grey[400] : Colors.grey[600]),
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget buildCategoryChangesCard() {
+      final iconInk = isDarkMode
+          ? const Color(0xFFFDA4AF)
+          : const Color(0xFFE11D48);
+      final hasPrev =
+          _prevMoneyFlowSummary != null &&
+          (_prevMoneyFlowSummary!.expensesByCategory.isNotEmpty ||
+              _prevMoneyFlowSummary!.totalExpenses > 0);
+
+      CategorySummary? topCat;
+      double prevVal = 0.0;
+      double currVal = 0.0;
+      double topDiff = 0.0;
+      if (hasPrev) {
+        final prevMap = <int, CategorySummary>{
+          for (final c in _prevMoneyFlowSummary!.expensesByCategory)
+            c.categoryId: c,
+        };
+        final currMap = <int, CategorySummary>{
+          for (final c in (_moneyFlowSummary?.expensesByCategory ??
+              const <CategorySummary>[]))
+            c.categoryId: c,
+        };
+        final allIds = {...prevMap.keys, ...currMap.keys};
+        for (final id in allIds) {
+          final p = prevMap[id]?.total ?? 0.0;
+          final c = currMap[id]?.total ?? 0.0;
+          final diff = (c - p).abs();
+          if (diff >= topDiff) {
+            topDiff = diff;
+            prevVal = p;
+            currVal = c;
+            topCat = currMap[id] ?? prevMap[id];
+          }
+        }
+      }
+
+      final isUp = currVal > prevVal;
+      final maxBar = math.max(prevVal, currVal);
+      final safeMax = maxBar > 0 ? maxBar : 1.0;
+      final hasChangeData = hasPrev && topCat != null;
+      final topMeta = hasChangeData
+          ? CategoryIconHelper.getMeta(topCat.categoryId, topCat.categoryNameEn)
+          : null;
+
+      return buildBaseCard(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => WhatChangedScreen(
+                currency:
+                    _moneyFlowSummary?.baseCurrency ?? _currencyCode ?? 'EGP',
+                initialDate: _startDate,
+                initialAccountId: _selectedAccountId == 'all'
+                    ? null
+                    : int.tryParse(_selectedAccountId),
+                accountLabel: _selectedAccountLabel(isAr),
+                onEditTransaction: (tx) => _showEditTransactionDialog(tx),
+              ),
+            ),
+          );
+        },
+        onLongPress: () => _askRemoveInsight(
+          'category_changes',
+          isAr ? 'تغيّر الفئات' : 'Category changes',
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            buildCardHeader(
+              icon: hasChangeData ? topMeta!.icon : Icons.swap_vert_rounded,
+              title: hasChangeData
+                  ? (isAr ? topCat.categoryNameAr : topCat.categoryNameEn)
+                  : (isAr ? 'تغيّر الفئات' : 'Category changes'),
+              iconColor: hasChangeData ? topMeta!.color : iconInk,
+              iconBgColor: iconTint(hasChangeData ? topMeta!.color : iconInk),
+            ),
+            const SizedBox(height: 6),
+            buildCardValue(
+              hasChangeData
+                  ? _formatAmount(topDiff)
+                  : (isAr ? 'غير متاح بعد' : 'Not yet'),
+              isNumeric: hasChangeData,
+              color: hasChangeData
+                  ? null
+                  : (isDarkMode
+                        ? const Color(0xFF71717A)
+                        : const Color(0xFF929298)),
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: Center(
+                child: hasChangeData
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              SizedBox(
+                                width: 32,
+                                child: Text(
+                                  isAr ? 'كان' : 'WAS',
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.4,
+                                    color: isDarkMode
+                                        ? Colors.grey[400]
+                                        : const Color(0xFF6B7280),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final maxW = constraints.maxWidth;
+                                    final barW = prevVal > 0
+                                        ? math.max(16.0, maxW * (prevVal / safeMax))
+                                        : 14.0;
+                                    return Stack(
+                                      children: [
+                                        Container(
+                                          width: maxW,
+                                          height: 10,
+                                          decoration: BoxDecoration(
+                                            color: isDarkMode
+                                                ? const Color(0xFF222228)
+                                                : const Color(0xFFEEF0F3),
+                                            borderRadius: BorderRadius.circular(5),
+                                          ),
+                                        ),
+                                        Container(
+                                          width: barW,
+                                          height: 10,
+                                          decoration: BoxDecoration(
+                                            color: isDarkMode
+                                                ? const Color(0xFF64748B)
+                                                : const Color(0xFF9BA8B8),
+                                            borderRadius: BorderRadius.circular(5),
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              SizedBox(
+                                width: 32,
+                                child: Text(
+                                  isAr ? 'الآن' : 'NOW',
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.4,
+                                    color: isDarkMode
+                                        ? Colors.grey[400]
+                                        : const Color(0xFF6B7280),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final maxW = constraints.maxWidth;
+                                    final barW = currVal > 0
+                                        ? math.max(16.0, maxW * (currVal / safeMax))
+                                        : 16.0;
+                                    return Stack(
+                                      children: [
+                                        Container(
+                                          width: maxW,
+                                          height: 10,
+                                          decoration: BoxDecoration(
+                                            color: isDarkMode
+                                                ? const Color(0xFF222228)
+                                                : const Color(0xFFEEF0F3),
+                                            borderRadius: BorderRadius.circular(5),
+                                          ),
+                                        ),
+                                        Container(
+                                          width: barW,
+                                          height: 10,
+                                          decoration: BoxDecoration(
+                                            color: isUp ? negativeInk : positiveInk,
+                                            borderRadius: BorderRadius.circular(5),
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: List.generate(
+                          2,
+                          (i) => Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 24,
+                                  height: 9,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        (isDarkMode
+                                                ? Colors.white
+                                                : Colors.black)
+                                            .withValues(
+                                              alpha: isDarkMode ? 0.12 : 0.08,
+                                            ),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Container(
+                                    height: 9,
+                                    decoration: BoxDecoration(
+                                      color:
+                                          (isDarkMode
+                                                  ? Colors.white
+                                                  : Colors.black)
+                                              .withValues(
+                                                alpha: isDarkMode ? 0.08 : 0.06,
+                                              ),
+                                      borderRadius: BorderRadius.circular(5),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              hasChangeData
+                  ? (isUp
+                        ? (isAr ? 'أكثر من الشهر الماضي' : 'more than last month')
+                        : (isAr ? 'أقل من الشهر الماضي' : 'less than last month'))
+                  : (isAr
+                        ? 'يحتاج فترة سابقة للمقارنة'
+                        : 'Needs last period to compare with'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: hasChangeData
+                    ? (isUp ? negativeInk : positiveInk)
+                    : (isDarkMode ? Colors.grey[400] : Colors.grey[600]),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget buildPaydayCard() {
+      final iconInk = isDarkMode
+          ? const Color(0xFF34D399)
+          : const Color(0xFF059669);
+      final sources =
+          _recurringIncomeOverview?.sources ?? const <RecurringIncomeSource>[];
+      final activeSources = sources.where((s) => s.isActive).toList();
+      final displaySources = List<RecurringIncomeSource>.from(
+        activeSources.isNotEmpty ? activeSources : sources,
+      )..sort((a, b) => a.nextExpectedDate.compareTo(b.nextExpectedDate));
+      final hasSources = displaySources.isNotEmpty;
+      final expectedMonthly = _recurringIncomeOverview?.expectedEachMonth ?? 0.0;
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final int? daysUntil = hasSources
+          ? DateTime(
+              displaySources.first.nextExpectedDate.year,
+              displaySources.first.nextExpectedDate.month,
+              displaySources.first.nextExpectedDate.day,
+            ).difference(today).inDays
+          : null;
+      final rowBadgeBg = isDarkMode
+          ? const Color(0xFFF59E0B).withValues(alpha: 0.16)
+          : const Color(0xFFFEF3C7);
+      final rowBadgeInk = isDarkMode
+          ? const Color(0xFFFBBF24)
+          : const Color(0xFFD97706);
+
+      String buildPaydayFooter() {
+        if (!hasSources) {
+          return isAr
+              ? 'أضف راتبك وأي دخل منتظم آخر...'
+              : 'Add your salary and anything else that arri...';
+        }
+        if (daysUntil == null) {
+          return isAr
+              ? '${displaySources.length} مصادر متكررة'
+              : '${displaySources.length} recurring sources';
+        }
+        if (daysUntil == 0) {
+          return isAr ? 'موعد الراتب اليوم' : 'Payday today';
+        }
+        if (daysUntil == 1) {
+          return isAr ? 'موعد الراتب غدًا' : 'Payday tomorrow';
+        }
+        if (daysUntil < 0) {
+          return isAr
+              ? 'متأخر ${daysUntil.abs()} يوم'
+              : 'Overdue by ${daysUntil.abs()} days';
+        }
+        return isAr
+            ? 'موعد الراتب خلال $daysUntil يوم'
+            : 'Payday in $daysUntil days';
+      }
+
+      return buildBaseCard(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          final currency =
+              _moneyFlowSummary?.baseCurrency ?? _currencyCode ?? 'EGP';
+          final selectedAccId = _selectedAccountId == 'all'
+              ? null
+              : int.tryParse(_selectedAccountId);
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => RecurringIncomeScreen(
+                currency: currency,
+                cycleDate: _startDate,
+                accountId: selectedAccId,
+                accountLabel: _selectedAccountLabel(isAr),
+                accounts: _customAccounts,
+                initialOverview: _recurringIncomeOverview,
+                onAddBankCertificate: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => AddAccountScreen(
+                        currencyCode: currency,
+                        initialTypeId: 'certificate',
+                        initialAccounts: _customAccounts,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          );
+        },
+        onLongPress: () => _askRemoveInsight(
+          'payday',
+          isAr ? 'موعد الراتب' : 'Payday',
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            buildCardHeader(
+              icon: Icons.payments_outlined,
+              title: isAr ? 'موعد الراتب' : 'Payday',
+              iconColor: iconInk,
+              iconBgColor: iconTint(iconInk),
+            ),
+            const SizedBox(height: 6),
+            buildCardValue(
+              hasSources
+                  ? _formatAmount(expectedMonthly)
+                  : (isAr ? 'أضف دخلك' : 'Add income'),
+              isNumeric: hasSources,
+              color: hasSources
+                  ? null
+                  : (isDarkMode
+                        ? const Color(0xFF71717A)
+                        : const Color(0xFF929298)),
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: Center(
+                child: hasSources
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (int i = 0; i < math.min(2, displaySources.length); i++) ...[
+                            if (i > 0) const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 20,
+                                  height: 20,
+                                  decoration: BoxDecoration(
+                                    color: rowBadgeBg,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    Icons.payments_outlined,
+                                    size: 12,
+                                    color: rowBadgeInk,
+                                  ),
+                                ),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: Text(
+                                    displaySources[i].name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: isDarkMode
+                                          ? const Color(0xFFD4D4D8)
+                                          : const Color(0xFF52525B),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  DateFormat(
+                                    'MMM d',
+                                    isAr ? 'ar' : 'en_US',
+                                  ).format(displaySources[i].nextExpectedDate),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: iconInk,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: List.generate(
+                          3,
+                          (i) => Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 13,
+                                  height: 13,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        (isDarkMode
+                                                ? Colors.white
+                                                : Colors.black)
+                                            .withValues(
+                                              alpha: isDarkMode ? 0.12 : 0.08,
+                                            ),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  width: 48,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        (isDarkMode
+                                                ? Colors.white
+                                                : Colors.black)
+                                            .withValues(
+                                              alpha: isDarkMode ? 0.08 : 0.06,
+                                            ),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                ),
+                                const Spacer(),
+                                Container(
+                                  width: 28,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        (isDarkMode
+                                                ? Colors.white
+                                                : Colors.black)
+                                            .withValues(
+                                              alpha: isDarkMode ? 0.08 : 0.06,
+                                            ),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              buildPaydayFooter(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -9806,12 +10864,296 @@ mixin _HomeTabWidgets on _HomeTabState {
       );
     }
 
+    Widget buildGoalsCard() {
+      final iconInk = isDarkMode
+          ? const Color(0xFFFCD34D)
+          : const Color(0xFFA16207);
+      final goalsList = _accounts
+          .where((a) => !a.isAll && a.isSavingsGoal && !a.isArchived)
+          .toList();
+      double goalSaved(AccountItem g) =>
+          g.balance + g.linkedCertificatesBalance + g.linkedGoldBalance;
+      goalsList.sort((a, b) => goalSaved(b).compareTo(goalSaved(a)));
+      final hasGoals = goalsList.isNotEmpty;
+      final totalGoalsSaved = goalsList.fold<double>(
+        0.0,
+        (sum, g) => sum + goalSaved(g),
+      );
+      final goalCurrencies = goalsList
+          .map((g) => g.currency.trim().toUpperCase())
+          .where((c) => c.isNotEmpty)
+          .toSet();
+      final displayGoalCurrency = goalCurrencies.length == 1
+          ? goalCurrencies.first
+          : (_currencyCode ?? 'EGP');
+      final totalGoalsTarget = goalsList.fold<double>(
+        0.0,
+        (sum, g) => sum + (g.targetSavingsGoal ?? 0.0),
+      );
+      final totalGoalPct = totalGoalsTarget > 0
+          ? ((totalGoalsSaved / totalGoalsTarget) * 100).clamp(0, 999).round()
+          : 0;
+
+      return buildBaseCard(
+        onTap: () {
+          GoalsOverviewSheet.show(
+            context,
+            availableAccounts: _customAccounts,
+            onCreateGoal: () async {
+              final created = await Navigator.push<AccountItem>(
+                context,
+                Platform.isIOS
+                    ? CupertinoPageRoute(
+                        builder: (_) => AddAccountScreen(
+                          currencyCode: _currencyCode ?? 'EGP',
+                          initialTypeId: 'savings',
+                        ),
+                      )
+                    : MaterialPageRoute(
+                        builder: (_) => AddAccountScreen(
+                          currencyCode: _currencyCode ?? 'EGP',
+                          initialTypeId: 'savings',
+                        ),
+                      ),
+              );
+              if (created != null && mounted) {
+                await _loadHomeData(forceRefresh: true);
+              }
+            },
+            onUpdated: () => _loadHomeData(forceRefresh: true),
+          );
+        },
+        onLongPress: () =>
+            _askRemoveInsight('goals', isAr ? 'الأهداف' : 'Goals'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            buildCardHeader(
+              icon: Icons.flag_outlined,
+              title: isAr ? 'الأهداف' : 'Goals',
+              iconColor: iconInk,
+              iconBgColor: iconTint(iconInk),
+            ),
+            const SizedBox(height: 6),
+            buildCardValue(
+              !hasGoals
+                  ? (isAr ? 'ابدأ هدفًا' : 'Start one')
+                  : _formatAmount(
+                      totalGoalsSaved,
+                      currencyCode: displayGoalCurrency,
+                    ),
+              isNumeric: hasGoals,
+              color: !hasGoals
+                  ? (isDarkMode
+                        ? const Color(0xFF71717A)
+                        : const Color(0xFF929298))
+                  : null,
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: Center(
+                child: hasGoals
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (int i = 0; i < goalsList.length && i < 2; i++) ...[
+                            if (i > 0) const SizedBox(height: 8),
+                            Builder(
+                              builder: (context) {
+                                final goal = goalsList[i];
+                                final saved = goalSaved(goal);
+                                final target = goal.targetSavingsGoal ?? 0.0;
+                                final ratio = target > 0
+                                    ? (saved / target).clamp(0.0, 1.0)
+                                    : 0.0;
+                                final pct = target > 0
+                                    ? ((saved / target) * 100)
+                                          .clamp(0, 999)
+                                          .round()
+                                    : 0;
+                                return Row(
+                                  children: [
+                                    Container(
+                                      width: 20,
+                                      height: 20,
+                                      decoration: BoxDecoration(
+                                        color: iconInk.withValues(
+                                          alpha: isDarkMode ? 0.16 : 0.12,
+                                        ),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Icon(
+                                        Icons.flag_rounded,
+                                        size: 11,
+                                        color: iconInk,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        goal.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: isDarkMode
+                                              ? Colors.white
+                                              : const Color(0xFF18181B),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      width: 30,
+                                      height: 5,
+                                      decoration: BoxDecoration(
+                                        color:
+                                            (isDarkMode
+                                                    ? Colors.white
+                                                    : Colors.black)
+                                                .withValues(
+                                                  alpha: isDarkMode
+                                                      ? 0.12
+                                                      : 0.09,
+                                                ),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: Align(
+                                        alignment:
+                                            AlignmentDirectional.centerStart,
+                                        child: FractionallySizedBox(
+                                          widthFactor: ratio,
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              color: ratio >= 1.0
+                                                  ? const Color(0xFF16A34A)
+                                                  : iconInk,
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      hideService.isHidden ? '••%' : '$pct%',
+                                      textDirection: ui.TextDirection.ltr,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: isDarkMode
+                                            ? Colors.white
+                                            : const Color(0xFF18181B),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ],
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: List.generate(
+                          3,
+                          (_) => Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 13,
+                                  height: 13,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        (isDarkMode
+                                                ? Colors.white
+                                                : Colors.black)
+                                            .withValues(
+                                              alpha: isDarkMode ? 0.12 : 0.08,
+                                            ),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  width: 48,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        (isDarkMode
+                                                ? Colors.white
+                                                : Colors.black)
+                                            .withValues(
+                                              alpha: isDarkMode ? 0.08 : 0.06,
+                                            ),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                ),
+                                const Spacer(),
+                                Container(
+                                  width: 28,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        (isDarkMode
+                                                ? Colors.white
+                                                : Colors.black)
+                                            .withValues(
+                                              alpha: isDarkMode ? 0.08 : 0.06,
+                                            ),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              hasGoals
+                  ? ((goalCurrencies.length <= 1 &&
+                            totalGoalsTarget > 0 &&
+                            !hideService.isHidden)
+                        ? (isAr
+                              ? '$totalGoalPct% من ${_formatAmount(totalGoalsTarget, currencyCode: displayGoalCurrency)}'
+                              : '$totalGoalPct% of ${_formatAmount(totalGoalsTarget, currencyCode: displayGoalCurrency)}')
+                        : (isAr
+                              ? '${goalsList.length} ${goalsList.length == 1 ? 'هدف نشط' : 'أهداف نشطة'}'
+                              : '${goalsList.length} active ${goalsList.length == 1 ? 'goal' : 'goals'}'))
+                  : (isAr
+                        ? 'تابع ما تدخره لشيء مهم'
+                        : "Track what you're putting aside for something"),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     final cardBuilders = <String, Widget Function()>{
       'top_spending': buildTopSpendingCard,
+      'category_changes': buildCategoryChangesCard,
       'subscriptions': buildSubscriptionsCard,
       'budget': buildBudgetCard,
+      'goals': buildGoalsCard,
       'money_flow': buildMoneyFlowCard,
       'income_breakdown': buildIncomeBreakdownCard,
+      'payday': buildPaydayCard,
       'accounts': buildAccountsCard,
       'daily_average': buildDailyAverageCard,
       'investments': buildInvestmentsCard,
@@ -10011,16 +11353,16 @@ mixin _HomeTabWidgets on _HomeTabState {
     final groupBuilders = <String, Widget Function()>{
       'spending': () => buildInsightGroup(
         title: context.l10n.spending2,
-        ids: const ['top_spending', 'daily_average'],
+        ids: const ['top_spending', 'daily_average', 'category_changes'],
         showAnalytics: true,
       ),
       'money_flow': () => buildInsightGroup(
         title: context.l10n.moneyInOut2,
-        ids: const ['money_flow', 'income_breakdown'],
+        ids: const ['money_flow', 'income_breakdown', 'payday'],
       ),
       'plans': () => buildInsightGroup(
         title: context.l10n.plans2,
-        ids: const ['subscriptions', 'budget'],
+        ids: const ['subscriptions', 'budget', 'goals'],
       ),
       'wealth': () => buildInsightGroup(
         title: context.l10n.analytics,
@@ -10047,35 +11389,21 @@ mixin _HomeTabWidgets on _HomeTabState {
           Row(
             children: [
               buildActionCard(
-                icon: Icons.payments_outlined,
-                title: context.l10n.addYourRecurringIncome,
-                onTap: () => _showUnifiedAddModal(
-                  initialType: TransactionType.income,
-                  initialRecurring: true,
-                ),
-              ),
-              const SizedBox(width: 12),
-              buildActionCard(
                 icon: Icons.add_rounded,
                 title: context.l10n.addWidget,
                 onTap: () => _showAddInsightSheet(isDarkMode),
               ),
-            ],
-          ),
-          if (hasVisibleInsights) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
+              const SizedBox(width: 12),
+              if (hasVisibleInsights)
                 buildActionCard(
                   icon: Icons.swap_vert_rounded,
                   title: context.l10n.arrangeSections,
                   onTap: () => _showArrangeInsightsSheet(isDarkMode),
-                ),
-                const SizedBox(width: 12),
+                )
+              else
                 const Expanded(child: SizedBox.shrink()),
-              ],
-            ),
-          ],
+            ],
+          ),
         ],
       ),
     );
@@ -10848,3 +12176,31 @@ class _DashedInsightBorderPainter extends CustomPainter {
       color != oldDelegate.color;
 }
 */
+
+class _DailyCardDashedPainter extends CustomPainter {
+  final Color color;
+
+  _DailyCardDashedPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.4;
+    const dashWidth = 4.0;
+    const dashSpace = 4.0;
+    double x = 0;
+    while (x < size.width) {
+      canvas.drawLine(
+        Offset(x, size.height / 2),
+        Offset(math.min(x + dashWidth, size.width), size.height / 2),
+        paint,
+      );
+      x += dashWidth + dashSpace;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DailyCardDashedPainter oldDelegate) =>
+      oldDelegate.color != color;
+}

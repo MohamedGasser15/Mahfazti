@@ -32,19 +32,21 @@ import 'dart:convert';
 import 'package:my_wallet/features/settings/presentation/screens/categories_management_screen.dart';
 import 'package:my_wallet/features/settings/presentation/screens/settings_screen.dart';
 import 'package:my_wallet/features/wallet/data/models/budget_models.dart';
+import 'package:my_wallet/features/wallet/data/models/category_group_model.dart';
 import 'package:my_wallet/features/wallet/data/repositories/category_group_service.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/asset_valuation_reminder_handler.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/hero_account_menu.dart';
 import 'package:my_wallet/features/wallet/data/models/asset_models.dart';
 import 'package:my_wallet/features/wallet/data/models/category_model.dart';
-import 'package:my_wallet/features/wallet/data/models/credit_card_models.dart';
 import 'package:my_wallet/features/wallet/data/models/savings_goal_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/savings_goal_repository.dart';
-import 'package:my_wallet/features/wallet/data/repositories/credit_card_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/credit_card_details_modal.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/certificate_details_modal.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/savings_goal_details_modal.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/goals_overview_sheet.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/investments_overview_sheet.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/subscription_service_picker_sheet.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/investment_portfolio_details_modal.dart';
 import 'package:my_wallet/features/wallet/data/repositories/bank_repository.dart';
 import 'package:my_wallet/features/wallet/data/models/voice_expense_model.dart';
@@ -55,7 +57,16 @@ import 'package:my_wallet/features/wallet/presentation/screens/add_account_scree
 import 'package:my_wallet/features/wallet/presentation/screens/bank_picker_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/financial_analytics_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics_screen.dart';
+import 'package:my_wallet/features/wallet/presentation/screens/daily_spending_screen.dart';
+import 'package:my_wallet/features/wallet/presentation/screens/daily_spending_math.dart';
+import 'package:my_wallet/features/wallet/presentation/screens/income_breakdown_screen.dart';
+import 'package:my_wallet/features/wallet/presentation/screens/money_flow_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/spending_breakdown_screen.dart';
+import 'package:my_wallet/features/wallet/presentation/screens/what_changed_screen.dart';
+import 'package:my_wallet/features/wallet/data/models/recurring_income_models.dart';
+import 'package:my_wallet/features/wallet/data/repositories/recurring_income_repository.dart';
+import 'package:my_wallet/features/wallet/presentation/screens/add_recurring_income_screen.dart';
+import 'package:my_wallet/features/wallet/presentation/screens/recurring_income_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/transactions_page.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/subscriptions_tab.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
@@ -852,10 +863,10 @@ abstract class _HomeTabState extends State<HomeTab>
   final WalletRepository _walletRepository = WalletRepository();
   StreamSubscription<void>? _syncSubscription;
   bool _isLoading = true;
+  bool _isOpeningAllTransactions = false;
   WalletHomeData? _homeData;
   BudgetDto? _budgetData = BudgetDto.defaultSeed();
   SubscriptionItem? _upcomingSubscription;
-  List<CreditCardUpcomingItemModel> _upcomingCreditCardItems = [];
   List<SubscriptionItem> _subscriptions = [];
   String? _errorMessage;
 
@@ -896,12 +907,15 @@ abstract class _HomeTabState extends State<HomeTab>
   final Map<String, int> _accountIconsOverrides = {};
   final List<String> _insightOrder = [
     'top_spending',
-    'subscriptions',
-    'budget',
+    'daily_average',
+    'category_changes',
     'money_flow',
     'income_breakdown',
+    'payday',
+    'subscriptions',
+    'budget',
+    'goals',
     'accounts',
-    'daily_average',
     'investments',
   ];
   final List<String> _insightGroupOrder = [
@@ -1124,41 +1138,14 @@ abstract class _HomeTabState extends State<HomeTab>
           ..clear()
           ..addAll(savedGroupOrder);
       }
-      if ((prefs.getInt('wallet_insights_layout_version') ?? 1) < 2) {
-        await prefs.setInt('wallet_insights_layout_version', 2);
-      }
-      if ((prefs.getInt('wallet_insights_layout_version') ?? 2) < 3) {
-        _hiddenInsights.removeAll({
-          'top_spending',
-          'subscriptions',
-          'budget',
-          'money_flow',
-          'income_breakdown',
-          'accounts',
-        });
+      if (hiddenStr == null) {
         await prefs.setString(
           'wallet_hidden_insights',
           jsonEncode(_hiddenInsights.toList()),
         );
-        await prefs.setInt('wallet_insights_layout_version', 3);
-      }
-      if ((prefs.getInt('wallet_insights_layout_version') ?? 3) < 4) {
-        _hiddenInsights.addAll({'daily_average', 'investments'});
-        await prefs.setString(
-          'wallet_hidden_insights',
-          jsonEncode(_hiddenInsights.toList()),
-        );
-        await prefs.setInt('wallet_insights_layout_version', 4);
-      }
-      if ((prefs.getInt('wallet_insights_layout_version') ?? 4) < 5) {
-        _hiddenInsights
-          ..remove('daily_average')
-          ..addAll({'accounts', 'investments'});
-        await prefs.setString(
-          'wallet_hidden_insights',
-          jsonEncode(_hiddenInsights.toList()),
-        );
-        await prefs.setInt('wallet_insights_layout_version', 5);
+        await prefs.setInt('wallet_insights_layout_version', 6);
+      } else if ((prefs.getInt('wallet_insights_layout_version') ?? 5) < 6) {
+        await prefs.setInt('wallet_insights_layout_version', 6);
       }
 
       if (mounted) {
@@ -1271,7 +1258,17 @@ abstract class _HomeTabState extends State<HomeTab>
   }
 
   /// Insight cards removed from the Home overview.
-  final Set<String> _hiddenInsights = <String>{'accounts', 'investments'};
+  /// New installs start with 3 core cards: top_spending, money_flow, budget.
+  final Set<String> _hiddenInsights = <String>{
+    'daily_average',
+    'category_changes',
+    'income_breakdown',
+    'payday',
+    'subscriptions',
+    'goals',
+    'accounts',
+    'investments',
+  };
 
   final Map<String, double> _foreignRatesToBase = {};
 
@@ -1366,6 +1363,14 @@ abstract class _HomeTabState extends State<HomeTab>
         isMain: account.isMain || (!hasMainAccount && entry.key == 0),
       );
     }).toList();
+
+    if (!_hasCustomAccountOrder && userAccounts.length > 1) {
+      userAccounts.sort((a, b) {
+        if (a.isMain && !b.isMain) return -1;
+        if (!a.isMain && b.isMain) return 1;
+        return 0;
+      });
+    }
 
     return [
       AccountItem(
@@ -1621,6 +1626,18 @@ abstract class _HomeTabState extends State<HomeTab>
       );
     }
 
+    final hasCustomIcon =
+        item.icon != Icons.account_balance_rounded &&
+        item.icon != Icons.account_balance_wallet_rounded &&
+        item.icon != Icons.phone_android_rounded &&
+        item.icon != Icons.credit_card_rounded &&
+        item.icon != Icons.payments_rounded &&
+        item.icon != Icons.savings_outlined &&
+        item.icon != Icons.savings_rounded;
+    if (hasCustomIcon && !item.isAll && !item.isMetal) {
+      return buildFallback(item.icon);
+    }
+
     // 1. E-Wallet Check
     final isEWallet =
         normType == 'ewallet' ||
@@ -1719,6 +1736,80 @@ abstract class _HomeTabState extends State<HomeTab>
   double _heroDragDistance = 0.0;
   bool _heroSlideFromLeft = false;
   int _heroSpendRequestId = 0;
+  WalletSummary? _moneyFlowSummary;
+  WalletSummary? _prevMoneyFlowSummary;
+  RecurringIncomeOverview? _recurringIncomeOverview;
+  bool _hasMoneyFlowLoaded = false;
+  int _moneyFlowRequestId = 0;
+  List<WalletTransaction> _dailyPaceTransactions = [];
+  double? _dailyPaceUsualDaily;
+  bool _hasDailyPaceLoaded = false;
+  int _dailyPaceRequestId = 0;
+
+  String _selectedAccountLabel(bool isAr) {
+    if (_selectedAccountId == 'all') {
+      return isAr ? 'كل الحسابات' : 'All accounts';
+    }
+    return _selectedAccount.name;
+  }
+
+  Future<void> _refreshMoneyFlowSummary() async {
+    final reqId = ++_moneyFlowRequestId;
+    if (mounted) {
+      setState(() {
+        _moneyFlowSummary = null;
+        _prevMoneyFlowSummary = null;
+        _hasMoneyFlowLoaded = false;
+      });
+    }
+    final selectedId = _selectedAccountId == 'all'
+        ? null
+        : int.tryParse(_selectedAccountId);
+    final prevStart = DateTime(_startDate.year, _startDate.month - 1, 1);
+    final prevEnd = DateTime(
+      _startDate.year,
+      _startDate.month,
+      1,
+    ).subtract(const Duration(milliseconds: 1));
+    try {
+      final currFuture = _walletRepository.getSummary(
+        fromDate: _startDate,
+        toDate: _endDate,
+        accountId: selectedId,
+      );
+      final prevFuture = _walletRepository.getSummary(
+        fromDate: prevStart,
+        toDate: prevEnd,
+        accountId: selectedId,
+      );
+      final recurringFuture = RecurringIncomeRepository()
+          .getOverview(
+            accountId: selectedId,
+            month: _startDate.month,
+            year: _startDate.year,
+          )
+          .catchError((_) => const RecurringIncomeOverview(
+                expectedEachMonth: 0,
+                receivedThisCycle: 0,
+                spentThisCycle: 0,
+              ));
+      final currSummary = await currFuture;
+      final prevSummary = await prevFuture;
+      final recurringOverview = await recurringFuture;
+      if (!mounted || reqId != _moneyFlowRequestId) return;
+      setState(() {
+        _moneyFlowSummary = currSummary;
+        _prevMoneyFlowSummary = prevSummary;
+        _recurringIncomeOverview = recurringOverview;
+        _hasMoneyFlowLoaded = true;
+      });
+    } catch (_) {
+      if (!mounted || reqId != _moneyFlowRequestId) return;
+      setState(() {
+        _hasMoneyFlowLoaded = true;
+      });
+    }
+  }
 
   bool get _heroPeriodIncludesToday {
     final now = DateTime.now();
@@ -1729,6 +1820,8 @@ abstract class _HomeTabState extends State<HomeTab>
   }
 
   Future<void> _refreshHeroSpend() async {
+    _refreshDailyPaceData();
+    _refreshMoneyFlowSummary();
     final requestId = ++_heroSpendRequestId;
     final selectedId = _selectedAccountId == 'all'
         ? null
@@ -1773,6 +1866,132 @@ abstract class _HomeTabState extends State<HomeTab>
     } catch (_) {
       // Keep the last successful today's total while offline.
     }
+  }
+
+  Future<List<WalletTransaction>> _fetchPaceWindowTransactions({
+    required DateTime fromDate,
+    required DateTime toDate,
+    required int? accountId,
+  }) async {
+    final collected = <WalletTransaction>[];
+    int page = 1;
+    int totalPages = 1;
+    do {
+      final res = await _walletRepository.getTransactions(
+        page: page,
+        pageSize: 50,
+        accountId: accountId,
+        fromDate: fromDate,
+        toDate: toDate,
+      );
+      collected.addAll(res.transactions);
+      totalPages = res.totalPages;
+      page++;
+    } while (page <= totalPages);
+    return collected;
+  }
+
+  Future<void> _refreshDailyPaceData() async {
+    final reqId = ++_dailyPaceRequestId;
+    setState(() {
+      _hasDailyPaceLoaded = false;
+      _dailyPaceTransactions = [];
+      _dailyPaceUsualDaily = null;
+    });
+    final selectedId = _selectedAccountId == 'all'
+        ? null
+        : int.tryParse(_selectedAccountId);
+
+    final effectiveEnd = DateTime.now();
+    final endDay = DateTime(
+      effectiveEnd.year,
+      effectiveEnd.month,
+      effectiveEnd.day,
+    );
+    final monthStart = DateTime(endDay.year, endDay.month, 1);
+    final sevenDaysEnd = DateTime(
+      endDay.year,
+      endDay.month,
+      endDay.day,
+      23,
+      59,
+      59,
+      999,
+    );
+
+    final currentDay = endDay.day;
+    final prev1Month = DateTime(endDay.year, endDay.month - 1, 1);
+    final prev1Days = DateTime(prev1Month.year, prev1Month.month + 1, 0).day;
+    final prev1Cap = math.min(currentDay, prev1Days);
+    final prev1End = DateTime(
+      prev1Month.year,
+      prev1Month.month,
+      prev1Cap,
+      23,
+      59,
+      59,
+      999,
+    );
+
+    final prev2Month = DateTime(endDay.year, endDay.month - 2, 1);
+    final prev2Days = DateTime(prev2Month.year, prev2Month.month + 1, 0).day;
+    final prev2Cap = math.min(currentDay, prev2Days);
+    final prev2End = DateTime(
+      prev2Month.year,
+      prev2Month.month,
+      prev2Cap,
+      23,
+      59,
+      59,
+      999,
+    );
+
+    try {
+      final results = await Future.wait([
+        _fetchPaceWindowTransactions(
+          fromDate: monthStart,
+          toDate: sevenDaysEnd,
+          accountId: selectedId,
+        ),
+        _fetchPaceWindowTransactions(
+          fromDate: prev1Month,
+          toDate: prev1End,
+          accountId: selectedId,
+        ),
+        _fetchPaceWindowTransactions(
+          fromDate: prev2Month,
+          toDate: prev2End,
+          accountId: selectedId,
+        ),
+      ]);
+      if (!mounted || reqId != _dailyPaceRequestId) return;
+
+      final p1 = DailySpendingMath.sum(DailySpendingMath.dailyNetTotals(
+        results[1],
+        month: prev1Month,
+        throughDay: prev1Cap,
+        accountId: selectedId,
+      ));
+      final p2 = DailySpendingMath.sum(DailySpendingMath.dailyNetTotals(
+        results[2],
+        month: prev2Month,
+        throughDay: prev2Cap,
+        accountId: selectedId,
+      ));
+      final priorTotals = <double>[if (p1 > 0) p1, if (p2 > 0) p2];
+      final usualByNow = priorTotals.isNotEmpty
+          ? priorTotals.fold(0.0, (s, v) => s + v) / priorTotals.length
+          : 0.0;
+      final usualDaily = (currentDay > 0 && usualByNow > 0)
+          ? usualByNow / currentDay
+          : null;
+
+      setState(() {
+        _dailyPaceTransactions = results[0];
+        _dailyPaceUsualDaily = usualDaily;
+        _hasDailyPaceLoaded = true;
+      });
+    } catch (_) {}
   }
 
   void _switchToNextAccount({bool isRtl = false}) {
@@ -1903,12 +2122,10 @@ abstract class _HomeTabState extends State<HomeTab>
         final daysB = (b.renewalDay - now.day + 30) % 30;
         return daysA.compareTo(daysB);
       });
-      final ccUpcoming = await CreditCardRepository().getUpcomingItems();
       if (!mounted) return;
       setState(() {
         _subscriptions = list;
         _upcomingSubscription = list.isEmpty ? null : list.first;
-        _upcomingCreditCardItems = ccUpcoming;
       });
     } catch (_) {}
   }
@@ -2088,6 +2305,7 @@ abstract class _HomeTabState extends State<HomeTab>
     VoiceExpenseResult? prefillFromVoice,
     TransactionType? initialType,
     String? initialAccountId,
+    // ignore: unused_element_parameter
     bool initialRecurring = false,
   });
   Future<double?> _showAdjustBalanceModal(

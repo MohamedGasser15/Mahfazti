@@ -4661,6 +4661,9 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
                 isIOS: isIOS,
                 isDarkMode: isDarkMode,
                 keyboardType: type.extraFieldKeyboardType,
+                inputFormatters: type.id == 'savings'
+                    ? const [MoneyInputFormatter()]
+                    : null,
                 onChanged: (_) => setState(() {}),
               ),
             ],

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/widgets/app_icon_picker_modal.dart';
 import '../../data/models/wallet_models.dart';
 
 enum TransactionType { all, income, expense, transfer }
@@ -477,10 +478,20 @@ class AccountItem {
         (json['IconCode'] as num?)?.toInt() ??
         Icons.account_balance_rounded.codePoint;
     IconData resolvedIcon = Icons.account_balance_rounded;
+    bool foundIcon = false;
     for (final icon in kAvailableAccountIcons) {
       if (icon.codePoint == codePoint) {
         resolvedIcon = icon;
+        foundIcon = true;
         break;
+      }
+    }
+    if (!foundIcon) {
+      for (final appIcon in kAppIconItems) {
+        if (appIcon.icon.codePoint == codePoint) {
+          resolvedIcon = appIcon.icon;
+          break;
+        }
       }
     }
 
