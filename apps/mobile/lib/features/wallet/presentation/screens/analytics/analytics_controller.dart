@@ -393,6 +393,26 @@ class AnalyticsController extends ChangeNotifier {
         : (_wealthTab == WealthTab.assets ? _totalAssets : netWorth);
   }
 
+  /// Current wealth value for the active tab only when wealth has actually
+  /// loaded and the user has non-zero wealth/accounts on that tab.
+  double? get knownCurrentChartValue {
+    if (!hasWealthData) return null;
+    switch (_wealthTab) {
+      case WealthTab.assets:
+        if (_assetsList.isEmpty || _totalAssets == 0) return null;
+        return _totalAssets;
+      case WealthTab.debt:
+        if (_debtList.isEmpty || _totalDebt == 0) return null;
+        return _totalDebt;
+      case WealthTab.netWorth:
+        if ((_assetsList.isEmpty && _debtList.isEmpty) ||
+            (_totalAssets == 0 && _totalDebt == 0)) {
+          return null;
+        }
+        return netWorth;
+    }
+  }
+
   List<double> get trendPoints {
     final pts = wealthHistoryPoints;
     if (pts.isEmpty) return const [];
@@ -1125,7 +1145,9 @@ class AnalyticsController extends ChangeNotifier {
               balance: debtAmount,
               originalBalance: isForeign ? rawEffectiveBal.abs() : null,
               originalCurrency: isForeign ? currency : null,
-              icon: Icons.credit_card_rounded,
+              icon: acc.icon != Icons.account_balance_rounded
+                  ? acc.icon
+                  : Icons.credit_card_rounded,
               color: const Color(0xFFF87171),
               subtitle: originalTag != null
                   ? 'بطاقة ائتمان / التزام · $originalTag'
@@ -1143,7 +1165,9 @@ class AnalyticsController extends ChangeNotifier {
               type == 'ewallet') {
             spendable += bal;
           }
-          IconData icon = Icons.account_balance_wallet_rounded;
+          IconData icon = acc.icon != Icons.account_balance_rounded
+              ? acc.icon
+              : Icons.account_balance_wallet_rounded;
           Color color = const Color(0xFF38BDF8);
           String subtitle = 'حساب مالي';
 

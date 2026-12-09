@@ -14,6 +14,7 @@ class WealthSplineChart extends StatefulWidget {
   final double height;
   final double? minY;
   final double? maxY;
+  final double? currentValue;
   /// Limits dense ranges to representative recorded points for display only.
   /// The original series is still used for the Y bounds and scrub indices.
   final int? maxDisplayPoints;
@@ -35,6 +36,7 @@ class WealthSplineChart extends StatefulWidget {
     this.height = 200.0,
     this.minY,
     this.maxY,
+    this.currentValue,
     this.maxDisplayPoints,
     this.isLoading = false,
     this.errorMessage,
@@ -134,7 +136,89 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
       );
     }
 
-    if (rawPoints.length < 2) {
+    if (rawPoints.length == 1 ||
+        (rawPoints.isEmpty &&
+            widget.currentValue != null &&
+            widget.currentValue != 0)) {
+      final currentVal = rawPoints.length == 1
+          ? rawPoints.first
+          : widget.currentValue!;
+      final pad = currentVal == 0 ? 1.0 : currentVal.abs() * 0.25;
+      return SizedBox(
+        height: widget.height,
+        child: Stack(
+          children: [
+            LineChart(
+              LineChartData(
+                minX: 0,
+                maxX: 1,
+                minY: widget.minY ?? (currentVal - pad),
+                maxY: widget.maxY ?? (currentVal + pad),
+                gridData: const FlGridData(show: false),
+                titlesData: const FlTitlesData(show: false),
+                borderData: FlBorderData(show: false),
+                lineTouchData: const LineTouchData(enabled: false),
+                lineBarsData: [
+                  LineChartBarData(
+                    spots: [
+                      FlSpot(0, currentVal),
+                      FlSpot(1, currentVal),
+                    ],
+                    isCurved: false,
+                    color: widget.lineColor.withValues(alpha: 0.78),
+                    barWidth: 2.4,
+                    isStrokeCapRound: true,
+                    dotData: FlDotData(
+                      show: true,
+                      checkToShowDot: (spot, _) => spot.x == 1,
+                      getDotPainter: (_, _, _, _) => FlDotCirclePainter(
+                        radius: 4,
+                        color: widget.lineColor,
+                        strokeWidth: 2,
+                        strokeColor: widget.isDark
+                            ? const Color(0xFF141418)
+                            : Colors.white,
+                      ),
+                    ),
+                    belowBarData: BarAreaData(
+                      show: true,
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          widget.glowColor.withValues(alpha: 0.14),
+                          widget.glowColor.withValues(alpha: 0.0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 8,
+              child: Center(
+                child: Text(
+                  isAr
+                      ? 'القيمة الحالية فقط — لا يوجد تغير تاريخي متاح'
+                      : 'Current value only — no historical trend yet',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: mutedColor,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (rawPoints.isEmpty) {
       return SizedBox(
         height: widget.height,
         child: Center(

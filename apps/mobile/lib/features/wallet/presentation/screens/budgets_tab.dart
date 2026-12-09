@@ -2135,47 +2135,43 @@ class _BudgetsTabState extends State<BudgetsTab>
   void _confirmDeleteGroup(CategoryGroup group, bool isDarkMode) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     if (Platform.isIOS) {
-      showCupertinoDialog(
+      NeoAlertDialog.show(
         context: context,
-        builder: (ctx) => CupertinoAlertDialog(
-          title: Text(context.l10n.deleteGroup),
-          content: Text(
-            isAr
-                ? 'هل أنت متأكد من حذف "${group.name}"؟ لن يتم حذف الفئات بل ستصبح غير مصنفة.'
-                : 'Are you sure you want to delete "${group.name}"? Categories will not be deleted.',
+        title: context.l10n.deleteGroup,
+        message: isAr
+            ? 'هل أنت متأكد من حذف "${group.name}"؟ لن يتم حذف الفئات بل ستصبح غير مصنفة.'
+            : 'Are you sure you want to delete "${group.name}"? Categories will not be deleted.',
+        isDark: isDarkMode,
+        actions: [
+          DialogAction(
+            title: context.l10n.cancel,
+            role: DialogActionRole.cancel,
+            onPressed: () {},
           ),
-          actions: [
-            CupertinoDialogAction(
-              isDestructiveAction: true,
-              onPressed: () async {
-                Navigator.pop(ctx);
-                try {
-                  await CategoryGroupService.deleteGroup(group.id);
-                } catch (error) {
-                  if (mounted) {
-                    MessageService.showError(
-                      context: context,
-                      message: error.toString(),
-                    );
-                  }
-                  return;
-                }
+          DialogAction(
+            title: context.l10n.delete,
+            role: DialogActionRole.destructive,
+            onPressed: () async {
+              try {
+                await CategoryGroupService.deleteGroup(group.id);
+              } catch (error) {
                 if (mounted) {
-                  MessageService.showSuccess(
+                  MessageService.showError(
                     context: context,
-                    message: context.l10n.groupDeleted,
+                    message: error.toString(),
                   );
                 }
-              },
-              child: Text(context.l10n.delete),
-            ),
-            CupertinoDialogAction(
-              isDefaultAction: true,
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(context.l10n.cancel),
-            ),
-          ],
-        ),
+                return;
+              }
+              if (mounted) {
+                MessageService.showSuccess(
+                  context: context,
+                  message: context.l10n.groupDeleted,
+                );
+              }
+            },
+          ),
+        ],
       );
     } else {
       showDialog(

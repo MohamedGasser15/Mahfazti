@@ -110,6 +110,9 @@ class WalletRepository {
       if (accountId != null) {
         queryParams['accountId'] = accountId;
       }
+      if (searchQuery != null && searchQuery.trim().isNotEmpty) {
+        queryParams['searchQuery'] = searchQuery.trim();
+      }
 
       final response = await _apiService.get(
         ApiEndpoints.walletTransactions,
@@ -655,8 +658,8 @@ class WalletRepository {
       final response = await _apiService.get(
         ApiEndpoints.walletSummary,
         queryParams: {
-          'fromDate': fromDate.toIso8601String(),
-          'toDate': toDate.toIso8601String(),
+          'fromDate': fromDate.toUtc().toIso8601String(),
+          'toDate': toDate.toUtc().toIso8601String(),
           if (accountId != null) 'accountId': accountId,
         },
         requiresAuth: true,

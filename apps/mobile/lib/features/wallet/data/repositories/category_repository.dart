@@ -8,6 +8,7 @@ import 'package:my_wallet/features/wallet/data/models/category_model.dart';
 
 class CategoryRepository {
   final ApiService _apiService = ApiService();
+  static List<Category>? cachedCategories;
 
   bool get _useMock =>
       (AppConstants.useMockBackend || AppConstants.isTestingEnvironment) &&
@@ -24,7 +25,9 @@ class CategoryRepository {
         requiresAuth: true,
       );
       final List data = response.data;
-      return data.map((json) => Category.fromJson(json)).toList();
+      final cats = data.map((json) => Category.fromJson(json)).toList();
+      cachedCategories = List<Category>.unmodifiable(cats);
+      return cats;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     }
@@ -40,6 +43,7 @@ class CategoryRepository {
         'nameAr': nameAr,
         'nameEn': nameEn,
       }, requiresAuth: true);
+      cachedCategories = null;
       return Category.fromJson(response.data);
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -57,6 +61,7 @@ class CategoryRepository {
         {'id': id, 'nameAr': nameAr, 'nameEn': nameEn},
         requiresAuth: true,
       );
+      cachedCategories = null;
       return Category.fromJson(response.data);
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -73,6 +78,7 @@ class CategoryRepository {
         '${ApiEndpoints.categoryById}$id',
         requiresAuth: true,
       );
+      cachedCategories = null;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     }

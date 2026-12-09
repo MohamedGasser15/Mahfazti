@@ -731,6 +731,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
       children: [
         WealthSplineChart(
           points: points,
+          currentValue: _controller.knownCurrentChartValue,
           isDark: _isDark,
           lineColor: _accent,
           glowColor: _accent,
