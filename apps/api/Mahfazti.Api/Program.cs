@@ -194,6 +194,7 @@ builder.Services.AddScoped<AccountClosureService>();
 builder.Services.AddHostedService<ExchangeRateSyncBackgroundService>();
 builder.Services.AddHostedService<MetalValuationSnapshotBackgroundService>();
 builder.Services.AddHostedService<Mahfazti.Infrastructure.BackgroundJobs.CertificatePayoutBackgroundService>();
+builder.Services.AddHostedService<Mahfazti.Infrastructure.BackgroundJobs.RecurringIncomeBackgroundService>();
 builder.Services.AddHostedService<AssetValuationReminderBackgroundService>();
 
 // =======================

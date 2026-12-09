@@ -16,6 +16,8 @@ namespace Mahfazti.Infrastructure.Data
         public DbSet<UserCategoryGroup> UserCategoryGroups { get; set; }
         public DbSet<UserPreference> UserPreferences { get; set; }
         public DbSet<UserRecurringBill> UserRecurringBills { get; set; }
+        public DbSet<RecurringIncomeSource> RecurringIncomeSources { get; set; }
+        public DbSet<RecurringIncomePayout> RecurringIncomePayouts { get; set; }
         public DbSet<AiConversation> AiConversations { get; set; }
         public DbSet<AiMessage> AiMessages { get; set; }
         public DbSet<RefreshToken> RefreshTokens { get; set; }
@@ -76,6 +78,8 @@ namespace Mahfazti.Infrastructure.Data
             builder.Entity<WalletTransaction>().HasQueryFilter(t => !t.IsDeleted);
             builder.Entity<Account>().HasQueryFilter(a => !a.IsDeleted);
             builder.Entity<UserRecurringBill>().HasQueryFilter(b => !b.IsDeleted);
+            builder.Entity<RecurringIncomeSource>().HasQueryFilter(s => !s.IsDeleted);
+            builder.Entity<RecurringIncomePayout>().HasQueryFilter(p => !p.IsDeleted);
             builder.Entity<AccountMetalTransaction>().HasQueryFilter(m => !m.IsDeleted);
             builder.Entity<AccountMetalValuationSnapshot>().HasQueryFilter(s => !s.Account!.IsDeleted);
             builder.Entity<AccountAssetTransaction>().HasQueryFilter(m => !m.IsDeleted);
@@ -322,6 +326,36 @@ namespace Mahfazti.Infrastructure.Data
             builder.Entity<GoldGoalLink>()
                 .HasIndex(l => new { l.UserId, l.GoldAccountId, l.SavingsGoalId })
                 .IsUnique();
+
+            // RecurringIncomeSource & RecurringIncomePayout
+            builder.Entity<RecurringIncomeSource>()
+                .HasOne(s => s.DepositAccount)
+                .WithMany()
+                .HasForeignKey(s => s.DepositAccountId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<RecurringIncomeSource>()
+                .HasOne(s => s.Category)
+                .WithMany()
+                .HasForeignKey(s => s.CategoryId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            builder.Entity<RecurringIncomePayout>()
+                .HasOne(p => p.RecurringIncomeSource)
+                .WithMany(s => s.Payouts)
+                .HasForeignKey(p => p.RecurringIncomeSourceId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.Entity<RecurringIncomePayout>()
+                .HasOne(p => p.WalletTransaction)
+                .WithMany()
+                .HasForeignKey(p => p.WalletTransactionId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            builder.Entity<RecurringIncomePayout>()
+                .HasIndex(p => new { p.RecurringIncomeSourceId, p.ScheduledDate })
+                .IsUnique()
+                .HasFilter("[IsDeleted] = 0");
 
             // Portfolio Positions & Transactions
             builder.Entity<PortfolioPosition>()

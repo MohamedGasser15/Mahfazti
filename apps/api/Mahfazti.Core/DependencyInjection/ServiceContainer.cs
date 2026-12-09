@@ -33,6 +33,7 @@ namespace Mahfazti.Core.DependencyInjection
             services.AddScoped<ICategoryService, CategoryService>();
             services.AddScoped<ICategoryGroupService, CategoryGroupService>();
             services.AddScoped<IRecurringBillService, RecurringBillService>();
+            services.AddScoped<IRecurringIncomeService, RecurringIncomeService>();
             services.AddScoped<IVoiceExpenseService, VoiceExpenseService>();
             services.AddHttpClient<IAiFinancialService, AiFinancialService>();
             services.AddScoped<IProfileService, ProfileService>();

@@ -1976,6 +1976,143 @@ namespace Mahfazti.Infrastructure.Migrations
                     b.ToTable("PromoCodes");
                 });
 
+            modelBuilder.Entity("Mahfazti.Core.Entities.RecurringIncomePayout", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("CreditedAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("ExchangeRate")
+                        .HasColumnType("decimal(18,6)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("RecordedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RecordingType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("RecurringIncomeSourceId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("ScheduledDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("SourceAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("WalletTransactionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WalletTransactionId");
+
+                    b.HasIndex("RecurringIncomeSourceId", "ScheduledDate")
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.ToTable("RecurringIncomePayouts");
+                });
+
+            modelBuilder.Entity("Mahfazti.Core.Entities.RecurringIncomeSource", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AnchorDay")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("CategoryId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<int?>("CustomInterval")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CustomUnit")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("DepositAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("ExpectedAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Frequency")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("IconCode")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<DateTime>("NextExpectedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("RecordingMode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("DepositAccountId");
+
+                    b.ToTable("RecurringIncomeSources");
+                });
+
             modelBuilder.Entity("Mahfazti.Core.Entities.RefreshToken", b =>
                 {
                     b.Property<int>("Id")
@@ -2904,6 +3041,43 @@ namespace Mahfazti.Infrastructure.Migrations
                     b.Navigation("WalletTransaction");
                 });
 
+            modelBuilder.Entity("Mahfazti.Core.Entities.RecurringIncomePayout", b =>
+                {
+                    b.HasOne("Mahfazti.Core.Entities.RecurringIncomeSource", "RecurringIncomeSource")
+                        .WithMany("Payouts")
+                        .HasForeignKey("RecurringIncomeSourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Mahfazti.Core.Entities.WalletTransaction", "WalletTransaction")
+                        .WithMany()
+                        .HasForeignKey("WalletTransactionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("RecurringIncomeSource");
+
+                    b.Navigation("WalletTransaction");
+                });
+
+            modelBuilder.Entity("Mahfazti.Core.Entities.RecurringIncomeSource", b =>
+                {
+                    b.HasOne("Mahfazti.Core.Entities.Category", "Category")
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Mahfazti.Core.Entities.Account", "DepositAccount")
+                        .WithMany()
+                        .HasForeignKey("DepositAccountId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Category");
+
+                    b.Navigation("DepositAccount");
+                });
+
             modelBuilder.Entity("Mahfazti.Core.Entities.RefreshToken", b =>
                 {
                     b.HasOne("Mahfazti.Core.Entities.ApplicationUser", "User")
@@ -3108,6 +3282,11 @@ namespace Mahfazti.Infrastructure.Migrations
             modelBuilder.Entity("Mahfazti.Core.Entities.PortfolioPosition", b =>
                 {
                     b.Navigation("Transactions");
+                });
+
+            modelBuilder.Entity("Mahfazti.Core.Entities.RecurringIncomeSource", b =>
+                {
+                    b.Navigation("Payouts");
                 });
 
             modelBuilder.Entity("Mahfazti.Core.Entities.UserCategoryGroup", b =>
