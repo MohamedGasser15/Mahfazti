@@ -35,6 +35,8 @@ class AuthRepository {
         }
         if (refreshToken != null && refreshToken.isNotEmpty) {
           await SharedPrefs.setRefreshToken(refreshToken);
+        } else {
+          await SharedPrefs.removeRefreshToken();
         }
         if (user != null) {
           await SharedPrefs.setUserData(jsonEncode(user));
@@ -298,6 +300,8 @@ class AuthRepository {
         }
         if (refreshToken != null && refreshToken.isNotEmpty) {
           await SharedPrefs.setRefreshToken(refreshToken);
+        } else {
+          await SharedPrefs.removeRefreshToken();
         }
         final email = (user != null ? user['email'] : null) ?? payload['email'];
         if (email != null) {
