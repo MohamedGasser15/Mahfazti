@@ -2,10 +2,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_wallet/core/services/api_service.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -42,7 +44,11 @@ void main() {
   late WalletRepository repo;
 
   setUp(() async {
+    const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (_) async => null);
     SharedPreferences.setMockInitialValues({});
+    await SharedPrefs.init();
     adapter = _CapturingHttpClientAdapter();
     final dio = Dio(BaseOptions(baseUrl: 'https://test.local'));
     dio.httpClientAdapter = adapter;
