@@ -679,4 +679,89 @@ public class ExpenseToBudgetFlowTests
         var june4 = await budget.GetBudgetAsync("u1", 6, 2026);
         Assert.Equal(0m, june4.CurrentSpending);
     }
+
+    [Fact]
+    public async Task BudgetAndSummary_AgreeOnDepositWithoutRefundTag_EditDeleteMoveMonth_AndExcessRefund()
+    {
+        using var db = CreateDbContext();
+        await SeedBaseDataAsync(db);
+        var (wallet, budget, _) = CreateServices(db);
+        var mayStart = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+        var mayEnd = new DateTime(2026, 5, 31, 23, 59, 59, DateTimeKind.Utc);
+        var juneStart = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        var juneEnd = new DateTime(2026, 6, 30, 23, 59, 59, DateTimeKind.Utc);
+
+        static decimal ReadTotalExpenses(object summary) =>
+            (decimal)summary.GetType().GetProperty("TotalExpenses")!.GetValue(summary)!;
+
+        // 1. Expense 300 + 20 fee in Food (cat 1, Type="Expense") in May
+        await wallet.AddTransactionAsync("u1", new AddTransactionDto
+        {
+            AccountId = 1,
+            CategoryId = 1,
+            Amount = 300m,
+            TransferFee = 20m,
+            Type = "Withdrawal",
+            TransactionDate = new DateTime(2026, 5, 10, 12, 0, 0, DateTimeKind.Utc)
+        });
+
+        // 2. Deposit 50 on Food WITHOUT "refund" tag -> both Budget and Summary treat it as refund
+        var refundTx = await wallet.AddTransactionAsync("u1", new AddTransactionDto
+        {
+            AccountId = 1,
+            CategoryId = 1,
+            Amount = 50m,
+            Type = "Deposit",
+            Tags = null,
+            TransactionDate = new DateTime(2026, 5, 12, 12, 0, 0, DateTimeKind.Utc)
+        });
+
+        var mayBudget1 = await budget.GetBudgetAsync("u1", 5, 2026);
+        var maySummary1 = await wallet.GetSummaryAsync("u1", mayStart, mayEnd);
+        Assert.Equal(270m, mayBudget1.CurrentSpending);
+        Assert.Equal(270m, ReadTotalExpenses(maySummary1));
+
+        // 3. Edit refund to 400 (> 320 expense) -> clamped at 0 in both Budget and Summary
+        await wallet.UpdateTransactionAsync(refundTx.Id, "u1", new UpdateTransactionDto
+        {
+            AccountId = 1,
+            CategoryId = 1,
+            Amount = 400m,
+            Type = "Deposit",
+            Tags = null,
+            TransactionDate = new DateTime(2026, 5, 12, 12, 0, 0, DateTimeKind.Utc)
+        });
+
+        var mayBudget2 = await budget.GetBudgetAsync("u1", 5, 2026);
+        var maySummary2 = await wallet.GetSummaryAsync("u1", mayStart, mayEnd);
+        Assert.Equal(0m, mayBudget2.CurrentSpending);
+        Assert.Equal(0m, ReadTotalExpenses(maySummary2));
+
+        // 4. Move refund to June -> May restores to 320, June clamps at 0 in both
+        await wallet.UpdateTransactionAsync(refundTx.Id, "u1", new UpdateTransactionDto
+        {
+            AccountId = 1,
+            CategoryId = 1,
+            Amount = 400m,
+            Type = "Deposit",
+            Tags = null,
+            TransactionDate = new DateTime(2026, 6, 3, 12, 0, 0, DateTimeKind.Utc)
+        });
+
+        var mayBudget3 = await budget.GetBudgetAsync("u1", 5, 2026);
+        var maySummary3 = await wallet.GetSummaryAsync("u1", mayStart, mayEnd);
+        var juneBudget3 = await budget.GetBudgetAsync("u1", 6, 2026);
+        var juneSummary3 = await wallet.GetSummaryAsync("u1", juneStart, juneEnd);
+        Assert.Equal(320m, mayBudget3.CurrentSpending);
+        Assert.Equal(320m, ReadTotalExpenses(maySummary3));
+        Assert.Equal(0m, juneBudget3.CurrentSpending);
+        Assert.Equal(0m, ReadTotalExpenses(juneSummary3));
+
+        // 5. Delete refund -> May remains 320, June remains 0
+        Assert.True(await wallet.DeleteTransactionAsync(refundTx.Id, "u1"));
+        var mayBudget4 = await budget.GetBudgetAsync("u1", 5, 2026);
+        var maySummary4 = await wallet.GetSummaryAsync("u1", mayStart, mayEnd);
+        Assert.Equal(320m, mayBudget4.CurrentSpending);
+        Assert.Equal(320m, ReadTotalExpenses(maySummary4));
+    }
 }

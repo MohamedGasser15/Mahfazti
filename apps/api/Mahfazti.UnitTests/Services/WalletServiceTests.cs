@@ -299,8 +299,8 @@ public class WalletServiceTests
         var userId = "user1";
         var transactions = new List<WalletTransaction>
         {
-            new() { UserId = userId, Type = "Deposit", Amount = 1000, IsDeleted = false, TransactionDate = DateTime.UtcNow, CategoryId = 1, Category = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary" } },
-            new() { UserId = userId, Type = "Deposit", Amount = 200, IsDeleted = false, TransactionDate = DateTime.UtcNow, CategoryId = 1, Category = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary" } },
+            new() { UserId = userId, Type = "Deposit", Amount = 1000, IsDeleted = false, TransactionDate = DateTime.UtcNow, CategoryId = 1, Category = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary", Type = "Income" } },
+            new() { UserId = userId, Type = "Deposit", Amount = 200, IsDeleted = false, TransactionDate = DateTime.UtcNow, CategoryId = 1, Category = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary", Type = "Income" } },
             new() { UserId = userId, Type = "Withdrawal", Amount = 300, IsDeleted = false, TransactionDate = DateTime.UtcNow, CategoryId = 2, Category = new Category { Id = 2, NameAr = "طعام", NameEn = "Food" } },
             new() { UserId = userId, Type = "Withdrawal", Amount = 150, IsDeleted = false, TransactionDate = DateTime.UtcNow, CategoryId = 3, Category = new Category { Id = 3, NameAr = "مواصلات", NameEn = "Transport" } },
         };
@@ -319,5 +319,156 @@ public class WalletServiceTests
         Assert.Equal(450m, dict["TotalExpenses"]);
         Assert.Equal(750m, dict["NetSavings"]);
         Assert.Equal(4, dict["TransactionCount"]);
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_ReconcilesFeesRefundsExcludedTagsAndPartialCurrencies()
+    {
+        var userId = "user1";
+        var now = DateTime.UtcNow;
+        var transactions = new List<WalletTransaction>
+        {
+            // EGP expense 300 + 20 fee in Food (cat 2) = 320
+            new() { UserId = userId, Type = "Withdrawal", Amount = 300m, TransferFee = 20m, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 2, Category = new Category { Id = 2, NameAr = "طعام", NameEn = "Food" } },
+            // Refund 50 EGP in Food -> Food net = 270
+            new() { UserId = userId, Type = "Deposit", Amount = 50m, Tags = "refund", Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 2, Category = new Category { Id = 2, NameAr = "طعام", NameEn = "Food" } },
+            // USD expense 10 * 50 = 500 EGP in Shopping (cat 3)
+            new() { UserId = userId, Type = "Withdrawal", Amount = 10m, Currency = "USD", ExchangeRate = 50m, IsDeleted = false, TransactionDate = now, CategoryId = 3, Category = new Category { Id = 3, NameAr = "تسوق", NameEn = "Shopping" } },
+            // EUR expense 25 with missing rate (0) -> excluded, marked partial
+            new() { UserId = userId, Type = "Withdrawal", Amount = 25m, Currency = "EUR", ExchangeRate = 0m, IsDeleted = false, TransactionDate = now, CategoryId = 3, Category = new Category { Id = 3, NameAr = "تسوق", NameEn = "Shopping" } },
+            // Transfer principal 1000 excluded, TransferFee 15 EGP counted once under Transfer Fees (-1)
+            new() { UserId = userId, Type = "Transfer", Amount = 1000m, TransferFee = 15m, Currency = "EGP", IsDeleted = false, TransactionDate = now },
+            // balance_adjustment excluded from both total and categories
+            new() { UserId = userId, Type = "Withdrawal", Amount = 999m, Tags = "balance_adjustment", Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 2, Category = new Category { Id = 2, NameAr = "طعام", NameEn = "Food" } },
+        };
+
+        _txRepoMock.Setup(x => x.GetAllAsync(
+                It.IsAny<System.Linq.Expressions.Expression<System.Func<WalletTransaction, bool>>>(),
+                "Category", false, null, null, default))
+            .ReturnsAsync(transactions);
+
+        var result = await _sut.GetSummaryAsync(userId, null, null);
+        var dict = ((object)result).GetType().GetProperties()
+            .ToDictionary(p => p.Name, p => p.GetValue(result));
+
+        // 270 (Food) + 500 (Shopping) + 15 (Transfer Fees) = 785
+        var totalExpenses = (decimal)dict["TotalExpenses"]!;
+        var byCat = ((System.Collections.IEnumerable)dict["ExpensesByCategory"]!)
+            .Cast<object>()
+            .Select(item => item.GetType().GetProperties().ToDictionary(p => p.Name, p => p.GetValue(item)))
+            .ToList();
+
+        Assert.Equal(785m, totalExpenses);
+        Assert.Equal(totalExpenses, byCat.Sum(c => (decimal)c["Total"]!));
+        Assert.Equal(0m, dict["TotalIncome"]);
+        Assert.Equal("EGP", dict["BaseCurrency"]);
+        Assert.Equal("partial", dict["ConversionStatus"]);
+        var unconverted = (List<string>)dict["UnconvertedCurrencies"]!;
+        Assert.Single(unconverted);
+        Assert.Equal("EUR", unconverted[0]);
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_TreatsDepositOnExpenseCategoryWithoutRefundTagAsRefundAndClampsAtZero()
+    {
+        var userId = "user1";
+        var now = DateTime.UtcNow;
+        var foodCat = new Category { Id = 2, NameAr = "طعام", NameEn = "Food", Type = "Expense" };
+        var transportCat = new Category { Id = 3, NameAr = "مواصلات", NameEn = "Transport", Type = "Expense" };
+
+        var transactions = new List<WalletTransaction>
+        {
+            // Food: 300 + 20 fee - 50 Deposit (NO "refund" tag!) = 270
+            new() { UserId = userId, Type = "Withdrawal", Amount = 300m, TransferFee = 20m, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 2, Category = foodCat },
+            new() { UserId = userId, Type = "Deposit", Amount = 50m, Tags = null, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 2, Category = foodCat },
+            // Transport: 100 - 300 Deposit (refund > spend, NO "refund" tag) = clamped at 0
+            new() { UserId = userId, Type = "Withdrawal", Amount = 100m, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 3, Category = transportCat },
+            new() { UserId = userId, Type = "Deposit", Amount = 300m, Tags = null, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 3, Category = transportCat },
+        };
+
+        _txRepoMock.Setup(x => x.GetAllAsync(
+                It.IsAny<System.Linq.Expressions.Expression<System.Func<WalletTransaction, bool>>>(),
+                "Category", false, null, null, default))
+            .ReturnsAsync(transactions);
+
+        var result = await _sut.GetSummaryAsync(userId, null, null);
+        var dict = ((object)result).GetType().GetProperties()
+            .ToDictionary(p => p.Name, p => p.GetValue(result));
+
+        Assert.Equal(270m, dict["TotalExpenses"]);
+        Assert.Equal(0m, dict["TotalIncome"]);
+        var byCat = ((System.Collections.IEnumerable)dict["ExpensesByCategory"]!)
+            .Cast<object>()
+            .Select(item => item.GetType().GetProperties().ToDictionary(p => p.Name, p => p.GetValue(item)))
+            .ToList();
+        Assert.Single(byCat);
+        Assert.Equal(2, byCat[0]["CategoryId"]);
+        Assert.Equal(270m, byCat[0]["Total"]);
+        Assert.Equal(320m, byCat[0]["GrossTotal"]);
+        Assert.Equal(50m, byCat[0]["RefundTotal"]);
+    }
+
+    [Fact]
+    public async Task GetSummaryAsync_AccountScope_AttributesTransferFeeToSourceOnly_AndExcludesNonOperating()
+    {
+        var userId = "user1";
+        var now = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
+        var salaryCat = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary", Type = "Income" };
+        var foodCat = new Category { Id = 2, NameAr = "طعام", NameEn = "Food", Type = "Expense" };
+
+        // Cash (AccountId=1): Income 15,000, Expense 250, Refund 50 -> Net Out 200, In 15,000, Kept 14,800
+        // Bank (AccountId=2): Income 8,000, Expense 1,000, Transfer Bank->Cash 5,000 (fee 25), CC Repayment 1,200 (fee 10)
+        //   -> Net Out 1,035 (1,000 + 25 + 10), In 8,000, Kept 6,965
+        // Excluded: opening_balance, balance_adjustment, asset_sale, goal_top_up (Transfer)
+        var transactions = new List<WalletTransaction>
+        {
+            new() { Id = 1, UserId = userId, AccountId = 1, Type = "Income", Amount = 15000m, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 1, Category = salaryCat },
+            new() { Id = 2, UserId = userId, AccountId = 1, Type = "Expense", Amount = 250m, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 2, Category = foodCat },
+            new() { Id = 3, UserId = userId, AccountId = 1, Type = "Deposit", Amount = 50m, Tags = "refund", Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 2, Category = foodCat },
+
+            new() { Id = 4, UserId = userId, AccountId = 2, Type = "Income", Amount = 8000m, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 1, Category = salaryCat },
+            new() { Id = 5, UserId = userId, AccountId = 2, Type = "Expense", Amount = 1000m, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 2, Category = foodCat },
+            // Transfer Bank (2) -> Cash (1) with fee 25: principal excluded; fee belongs ONLY to Bank (2), NOT Cash (1)
+            new() { Id = 6, UserId = userId, AccountId = 2, ToAccountId = 1, Type = "Transfer", Amount = 5000m, TransferFee = 25m, Currency = "EGP", IsDeleted = false, TransactionDate = now },
+            // Credit card repayment from Bank (2) -> Card (3) with fee 10
+            new() { Id = 7, UserId = userId, AccountId = 2, ToAccountId = 3, Type = "Transfer", Amount = 1200m, TransferFee = 10m, Tags = "cc_repayment", Currency = "EGP", IsDeleted = false, TransactionDate = now },
+
+            // Non-operating excluded transactions
+            new() { Id = 8, UserId = userId, AccountId = 1, Type = "Deposit", Amount = 4000m, Tags = "opening_balance", Currency = "EGP", IsDeleted = false, TransactionDate = now },
+            new() { Id = 9, UserId = userId, AccountId = 1, Type = "Deposit", Amount = 900m, Tags = "asset_sale", Currency = "EGP", IsDeleted = false, TransactionDate = now },
+            new() { Id = 10, UserId = userId, AccountId = 2, Type = "Withdrawal", Amount = 500m, Tags = "balance_adjustment", Currency = "EGP", IsDeleted = false, TransactionDate = now },
+            new() { Id = 11, UserId = userId, AccountId = 2, Type = "Transfer", Amount = 700m, Tags = "goal:1;goal_top_up", Currency = "EGP", IsDeleted = false, TransactionDate = now },
+        };
+
+        _txRepoMock.Setup(x => x.GetAllAsync(
+                It.IsAny<System.Linq.Expressions.Expression<System.Func<WalletTransaction, bool>>>(),
+                "Category", false, null, null, default))
+            .ReturnsAsync((
+                System.Linq.Expressions.Expression<System.Func<WalletTransaction, bool>> filter,
+                string? _, bool _,
+                System.Func<System.Linq.IQueryable<WalletTransaction>, System.Linq.IOrderedQueryable<WalletTransaction>>? _,
+                int? _, System.Threading.CancellationToken _) =>
+                transactions.Where(filter.Compile()).ToList());
+
+        static Dictionary<string, object?> ToDict(object res) =>
+            res.GetType().GetProperties().ToDictionary(p => p.Name, p => p.GetValue(res));
+
+        // 1. Cash only (AccountId = 1)
+        var cash = ToDict(await _sut.GetSummaryAsync(userId, null, null, accountId: 1));
+        Assert.Equal(15000m, cash["TotalIncome"]);
+        Assert.Equal(200m, cash["TotalExpenses"]);
+        Assert.Equal(14800m, cash["NetSavings"]);
+
+        // 2. Bank only (AccountId = 2)
+        var bank = ToDict(await _sut.GetSummaryAsync(userId, null, null, accountId: 2));
+        Assert.Equal(8000m, bank["TotalIncome"]);
+        Assert.Equal(1035m, bank["TotalExpenses"]);
+        Assert.Equal(6965m, bank["NetSavings"]);
+
+        // 3. All Accounts (accountId = null)
+        var all = ToDict(await _sut.GetSummaryAsync(userId, null, null, accountId: null));
+        Assert.Equal(23000m, all["TotalIncome"]);
+        Assert.Equal(1235m, all["TotalExpenses"]);
+        Assert.Equal(21765m, all["NetSavings"]);
     }
 }
