@@ -28,6 +28,7 @@ namespace Mahfazti.Core.Services
         private readonly ITokenService _tokenService;
         private readonly IConfiguration _configuration;
         private readonly IAccountService _accountService;
+        private readonly IRefreshTokenRepository _refreshTokenRepository;
 
         public ExternalLoginService(
             UserManager<ApplicationUser> userManager,
@@ -35,7 +36,8 @@ namespace Mahfazti.Core.Services
             ILogger<ExternalLoginService> logger,
             ITokenService tokenService,
             IConfiguration configuration,
-            IAccountService accountService)
+            IAccountService accountService,
+            IRefreshTokenRepository refreshTokenRepository)
         {
             _userManager = userManager;
             _signInManager = signInManager;
@@ -43,6 +45,34 @@ namespace Mahfazti.Core.Services
             _tokenService = tokenService;
             _configuration = configuration;
             _accountService = accountService;
+            _refreshTokenRepository = refreshTokenRepository;
+        }
+
+        private async Task<ExternalLoginCallbackResultDTO> BuildMobileLoginSuccessAsync(
+            ApplicationUser user,
+            string message,
+            bool hasPassword,
+            bool isNewUser = false)
+        {
+            var token = await _tokenService.GenerateAccessToken(user);
+            var refreshToken = _tokenService.GenerateRefreshToken();
+            var refreshTokenExpiry = DateTime.UtcNow.AddDays(7);
+            await _refreshTokenRepository.SaveRefreshTokenAsync(
+                user.Id.ToString(),
+                refreshToken,
+                refreshTokenExpiry);
+
+            return new ExternalLoginCallbackResultDTO
+            {
+                IsNewUser = isNewUser,
+                Email = user.Email,
+                Currency = user.Currency ?? "EGP",
+                Message = message,
+                Token = token,
+                RefreshToken = refreshToken,
+                RefreshTokenExpiry = refreshTokenExpiry,
+                HasPassword = hasPassword
+            };
         }
 
         public AuthenticationProperties ConfigureExternalAuthProperties(string provider, string redirectUrl)
@@ -103,18 +133,13 @@ namespace Mahfazti.Core.Services
 
                         _logger.LogInformation("User {UserId} logged in successfully via {Provider}", user.Id, info.LoginProvider);
 
-                        var token = await _tokenService.GenerateAccessToken(user);
                         var hasPassword = await _userManager.HasPasswordAsync(user);
-
-                        return new ExternalLoginCallbackResultDTO
-                        {
-                            IsNewUser = false,
-                            Email = user.Email,
-                            Message = "Logged in successfully via external provider",
-                            ReturnUrl = returnUrl,
-                            Token = token,
-                            HasPassword = hasPassword
-                        };
+                        var callbackResult = await BuildMobileLoginSuccessAsync(
+                            user,
+                            "Logged in successfully via external provider",
+                            hasPassword);
+                        callbackResult.ReturnUrl = returnUrl;
+                        return callbackResult;
                     }
                     else
                     {
@@ -137,17 +162,13 @@ namespace Mahfazti.Core.Services
                 {
                     _logger.LogInformation("Email {Email} already exists. Linking external login.", email);
                     await _userManager.AddLoginAsync(existingUser, info);
-                    var existingToken = await _tokenService.GenerateAccessToken(existingUser);
                     var hasPassword = await _userManager.HasPasswordAsync(existingUser);
-                    return new ExternalLoginCallbackResultDTO
-                    {
-                        IsNewUser = false,
-                        Email = existingUser.Email,
-                        Message = "Linked and logged in successfully",
-                        ReturnUrl = returnUrl,
-                        Token = existingToken,
-                        HasPassword = hasPassword
-                    };
+                    var linkedResult = await BuildMobileLoginSuccessAsync(
+                        existingUser,
+                        "Linked and logged in successfully",
+                        hasPassword);
+                    linkedResult.ReturnUrl = returnUrl;
+                    return linkedResult;
                 }
 
                 _logger.LogInformation("Creating new user automatically for email: {Email}", email);
@@ -165,16 +186,12 @@ namespace Mahfazti.Core.Services
                     await _userManager.AddToRoleAsync(newUser, Roles.User);
                     await _userManager.AddLoginAsync(newUser, info);
                     await EnsureDefaultWalletAsync(newUser);
-                    var newToken = await _tokenService.GenerateAccessToken(newUser);
-                    return new ExternalLoginCallbackResultDTO
-                    {
-                        IsNewUser = false,
-                        Email = newUser.Email,
-                        Message = "Account created and logged in successfully",
-                        ReturnUrl = returnUrl,
-                        Token = newToken,
-                        HasPassword = false
-                    };
+                    var newUserResult = await BuildMobileLoginSuccessAsync(
+                        newUser,
+                        "Account created and logged in successfully",
+                        hasPassword: false);
+                    newUserResult.ReturnUrl = returnUrl;
+                    return newUserResult;
                 }
                 else
                 {
@@ -243,16 +260,10 @@ namespace Mahfazti.Core.Services
 
                 _logger.LogInformation("External user confirmed and created successfully for email: {Email}", model.Email);
 
-                var token = await _tokenService.GenerateAccessToken(user);
-
-                return new ExternalLoginCallbackResultDTO
-                {
-                    Email = user.Email,
-                    Message = "External user confirmed",
-                    Token = token,
-                    IsNewUser = false,
-                    HasPassword = false
-                };
+                return await BuildMobileLoginSuccessAsync(
+                    user,
+                    "External user confirmed",
+                    hasPassword: false);
             }
             catch (Exception ex)
             {
@@ -311,34 +322,22 @@ namespace Mahfazti.Core.Services
                 var user = await _userManager.FindByLoginAsync("Google", providerKey);
                 if (user != null)
                 {
-                    var token = await _tokenService.GenerateAccessToken(user);
                     var hasPassword = await _userManager.HasPasswordAsync(user);
-                    return new ExternalLoginCallbackResultDTO
-                    {
-                        IsNewUser = false,
-                        Email = user.Email,
-                        Currency = user.Currency ?? "EGP",
-                        Message = "Logged in successfully via Google",
-                        Token = token,
-                        HasPassword = hasPassword
-                    };
+                    return await BuildMobileLoginSuccessAsync(
+                        user,
+                        "Logged in successfully via Google",
+                        hasPassword);
                 }
 
                 var existingUser = await _userManager.FindByEmailAsync(email);
                 if (existingUser != null)
                 {
                     await _userManager.AddLoginAsync(existingUser, new UserLoginInfo("Google", providerKey, "Google"));
-                    var existingToken = await _tokenService.GenerateAccessToken(existingUser);
                     var hasPassword = await _userManager.HasPasswordAsync(existingUser);
-                    return new ExternalLoginCallbackResultDTO
-                    {
-                        IsNewUser = false,
-                        Email = existingUser.Email,
-                        Currency = existingUser.Currency ?? "EGP",
-                        Message = "Linked and logged in successfully via Google",
-                        Token = existingToken,
-                        HasPassword = hasPassword
-                    };
+                    return await BuildMobileLoginSuccessAsync(
+                        existingUser,
+                        "Linked and logged in successfully via Google",
+                        hasPassword);
                 }
 
                 var newUser = new ApplicationUser
@@ -358,16 +357,10 @@ namespace Mahfazti.Core.Services
                 await _userManager.AddLoginAsync(newUser, new UserLoginInfo("Google", providerKey, "Google"));
                 await EnsureDefaultWalletAsync(newUser);
 
-                var newToken = await _tokenService.GenerateAccessToken(newUser);
-                return new ExternalLoginCallbackResultDTO
-                {
-                    IsNewUser = false,
-                    Email = newUser.Email,
-                    Currency = newUser.Currency ?? "EGP",
-                    Message = "Account created and logged in successfully via Google",
-                    Token = newToken,
-                    HasPassword = false
-                };
+                return await BuildMobileLoginSuccessAsync(
+                    newUser,
+                    "Account created and logged in successfully via Google",
+                    hasPassword: false);
             }
             catch (InvalidJwtException ex)
             {
@@ -484,17 +477,11 @@ namespace Mahfazti.Core.Services
                 var user = await _userManager.FindByLoginAsync("Facebook", providerKey);
                 if (user != null)
                 {
-                    var token = await _tokenService.GenerateAccessToken(user);
                     var hasPassword = await _userManager.HasPasswordAsync(user);
-                    return new ExternalLoginCallbackResultDTO
-                    {
-                        IsNewUser = false,
-                        Email = user.Email,
-                        Currency = user.Currency ?? "EGP",
-                        Message = "Logged in successfully via Facebook",
-                        Token = token,
-                        HasPassword = hasPassword
-                    };
+                    return await BuildMobileLoginSuccessAsync(
+                        user,
+                        "Logged in successfully via Facebook",
+                        hasPassword);
                 }
 
                 if (!string.IsNullOrEmpty(email))
@@ -511,17 +498,11 @@ namespace Mahfazti.Core.Services
                             _logger.LogError(ex, "Failed to link Facebook login for existing user {Email}", email);
                             return new ExternalLoginCallbackResultDTO { Message = $"Failed to link Facebook: {ex.Message}" };
                         }
-                        var existingToken = await _tokenService.GenerateAccessToken(existingUser);
                         var hasPassword = await _userManager.HasPasswordAsync(existingUser);
-                        return new ExternalLoginCallbackResultDTO
-                        {
-                            IsNewUser = false,
-                            Email = existingUser.Email,
-                            Currency = existingUser.Currency ?? "EGP",
-                            Message = "Linked and logged in successfully via Facebook",
-                            Token = existingToken,
-                            HasPassword = hasPassword
-                        };
+                        return await BuildMobileLoginSuccessAsync(
+                            existingUser,
+                            "Linked and logged in successfully via Facebook",
+                            hasPassword);
                     }
                 }
 
@@ -546,16 +527,10 @@ namespace Mahfazti.Core.Services
                 await _userManager.AddLoginAsync(newUser, new UserLoginInfo("Facebook", providerKey, "Facebook"));
                 await EnsureDefaultWalletAsync(newUser);
 
-                var newToken = await _tokenService.GenerateAccessToken(newUser);
-                return new ExternalLoginCallbackResultDTO
-                {
-                    IsNewUser = false,
-                    Email = newUser.Email,
-                    Currency = newUser.Currency ?? "EGP",
-                    Message = "Account created and logged in successfully via Facebook",
-                    Token = newToken,
-                    HasPassword = false
-                };
+                return await BuildMobileLoginSuccessAsync(
+                    newUser,
+                    "Account created and logged in successfully via Facebook",
+                    hasPassword: false);
             }
             catch (SecurityTokenException ex)
             {

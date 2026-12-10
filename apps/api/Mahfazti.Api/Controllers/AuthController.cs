@@ -580,104 +580,68 @@ namespace Mahfazti.Api.Controllers
         #region External Authentication Endpoints
 
         /// <summary>
-        /// Initiates external authentication with the specified provider.
+        /// Validates an external login return URL against an explicit allowlist.
+        /// Rejects empty, protocol-relative, backslash-prefixed, encoded-slash, or non-allowlisted destinations.
+        /// </summary>
+        public static bool IsAllowedExternalReturnUrl(string? returnUrl)
+        {
+            if (string.IsNullOrWhiteSpace(returnUrl)) return false;
+            var trimmed = returnUrl.Trim();
+            if (trimmed.StartsWith("//", StringComparison.Ordinal) ||
+                trimmed.StartsWith("/\\", StringComparison.Ordinal) ||
+                trimmed.StartsWith("\\", StringComparison.Ordinal))
+                return false;
+
+            var decoded = Uri.UnescapeDataString(trimmed);
+            if (decoded.StartsWith("//", StringComparison.Ordinal) ||
+                decoded.StartsWith("/\\", StringComparison.Ordinal) ||
+                decoded.StartsWith("\\", StringComparison.Ordinal))
+                return false;
+
+            if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri))
+                return false;
+
+            return string.Equals(uri.Scheme, "mahfazti", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Legacy browser-based external login initiation endpoint (disabled).
+        /// Mobile clients must use GoogleMobile or FacebookMobile.
         /// </summary>
         [HttpGet("ExternalLogin")]
-        [ProducesResponseType(StatusCodes.Status302Found)]
-        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
-        public IActionResult ExternalLogin([FromQuery] string provider, [FromQuery] string? returnUrl = null)
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status410Gone)]
+        public IActionResult ExternalLogin([FromQuery] string? provider = null, [FromQuery] string? returnUrl = null)
         {
-            try
-            {
-                _logger.LogInformation("External login initiated with provider: {Provider}", provider);
-
-                if (string.IsNullOrEmpty(provider))
-                {
-                    return BadRequest(ApiResponse<object>.FailResponse("Provider is required"));
-                }
-
-                var redirectUrl = Url.Action(nameof(ExternalLoginCallback), "Auth", new { returnUrl }, Request.Scheme)!;
-                var properties = _externalLoginService.ConfigureExternalAuthProperties(provider, redirectUrl);
-                return Challenge(properties, provider);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error initiating external login");
-                return BadRequest(ApiResponse<object>.FailResponse("External login failed", new List<string> { ex.Message }));
-            }
+            _logger.LogWarning("Rejected call to disabled legacy ExternalLogin endpoint");
+            return StatusCode(StatusCodes.Status410Gone, ApiResponse<object>.FailResponse(
+                "Legacy external login endpoint is disabled. Use GoogleMobile or FacebookMobile."));
         }
 
         /// <summary>
-        /// Handles the callback from external authentication providers.
+        /// Legacy browser-based external login callback endpoint (disabled).
+        /// Never redirects, never reflects returnUrl, and never emits tokens in URLs.
         /// </summary>
         [HttpGet("ExternalLoginCallback")]
-        [ProducesResponseType(StatusCodes.Status302Found)]
-        public async Task<IActionResult> ExternalLoginCallback([FromQuery] string? returnUrl = null, [FromQuery] string? remoteError = null)
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status410Gone)]
+        public Task<IActionResult> ExternalLoginCallback([FromQuery] string? returnUrl = null, [FromQuery] string? remoteError = null)
         {
-            try
-            {
-                _logger.LogInformation("External login callback received");
-
-                var result = await _externalLoginService.HandleExternalLoginCallbackAsync(remoteError ?? "", returnUrl ?? "");
-                if (!string.IsNullOrEmpty(remoteError) || result == null || string.IsNullOrEmpty(result.Email))
-                {
-                    return Redirect($"{returnUrl}?error=external_login_failed");
-                }
-
-                var separator = returnUrl!.Contains("?") ? "&" : "?";
-                var url = $"{returnUrl}{separator}email={Uri.EscapeDataString(result.Email)}&isNewUser={result.IsNewUser.ToString().ToLower()}";
-                if (!string.IsNullOrEmpty(result.Token))
-                {
-                    url += $"&token={Uri.EscapeDataString(result.Token)}";
-                }
-                return Redirect(url);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error in external login callback");
-                return Redirect($"{returnUrl}?error=external_login_failed");
-            }
+            _logger.LogWarning("Rejected call to disabled legacy ExternalLoginCallback endpoint");
+            IActionResult result = StatusCode(StatusCodes.Status410Gone, ApiResponse<object>.FailResponse(
+                "Legacy external login callback is disabled. Use GoogleMobile or FacebookMobile."));
+            return Task.FromResult(result);
         }
 
         /// <summary>
-        /// Confirms and completes external user registration.
+        /// Legacy external login confirmation endpoint (disabled).
         /// </summary>
         [HttpPost("ExternalLoginConfirmation")]
-        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
-        public async Task<IActionResult> ExternalLoginConfirmation([FromBody] ExternalLoginConfirmationDto model)
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status410Gone)]
+        public Task<IActionResult> ExternalLoginConfirmation([FromBody] ExternalLoginConfirmationDto? model = null)
         {
-            try
-            {
-                _logger.LogInformation("External login confirmation for email: {Email}", model?.Email);
-
-                if (!ModelState.IsValid)
-                {
-                    var errors = ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).ToList();
-                    return BadRequest(ApiResponse<object>.FailResponse("Validation failed", errors));
-                }
-
-                var result = await _externalLoginService.ConfirmExternalUserAsync(model!);
-                if (string.IsNullOrEmpty(result.Token))
-                {
-                    return BadRequest(ApiResponse<object>.FailResponse(
-                        "External login confirmation failed",
-                        new List<string> { result.Message }
-                    ));
-                }
-
-                return Ok(ApiResponse<object>.SuccessResponse(new
-                {
-                    message = "User registered via external provider",
-                    token = result.Token
-                }, "External user confirmed"));
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error in external login confirmation");
-                return BadRequest(ApiResponse<object>.FailResponse("External login confirmation error", new List<string> { ex.Message }));
-            }
+            _logger.LogWarning("Rejected call to disabled legacy ExternalLoginConfirmation endpoint");
+            IActionResult result = StatusCode(StatusCodes.Status410Gone, ApiResponse<object>.FailResponse(
+                "Legacy external login confirmation is disabled. Use GoogleMobile or FacebookMobile."));
+            return Task.FromResult(result);
         }
 
         /// <summary>
@@ -714,6 +678,8 @@ namespace Mahfazti.Api.Controllers
                     isNewUser = result.IsNewUser,
                     hasPassword = result.HasPassword,
                     token = result.Token,
+                    refreshToken = result.RefreshToken,
+                    refreshTokenExpiry = result.RefreshTokenExpiry,
                     user = new
                     {
                         email = result.Email,
@@ -766,6 +732,8 @@ namespace Mahfazti.Api.Controllers
                     isNewUser = result.IsNewUser,
                     hasPassword = result.HasPassword,
                     token = result.Token,
+                    refreshToken = result.RefreshToken,
+                    refreshTokenExpiry = result.RefreshTokenExpiry,
                     user = new
                     {
                         email = result.Email,
