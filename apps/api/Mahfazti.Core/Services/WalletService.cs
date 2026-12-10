@@ -154,7 +154,10 @@ namespace Mahfazti.Core.Services
                     filter = filter.AndAlso(t => t.AccountId == accountId || t.ToAccountId == accountId);
                 }
 
-                var allMatching = (await _transactionRepository.GetAllAsync(filter: filter, isTracking: false)) ?? new List<WalletTransaction>();
+                var allMatching = (await _transactionRepository.GetAllAsync(
+                    filter: filter,
+                    includeProperties: "Category",
+                    isTracking: false)) ?? new List<WalletTransaction>();
                 var totalCount = allMatching.Count;
 
                 var recentTransactions = (await _transactionRepository.GetAllAsync(
@@ -165,15 +168,7 @@ namespace Mahfazti.Core.Services
                     isTracking: false
                 )) ?? new List<WalletTransaction>();
 
-                var periodDeposits = allMatching
-                    .Where(t => (IsType(t.Type, "Deposit") || IsType(t.Type, "Income") || (IsType(t.Type, "Transfer") && accountId.HasValue && t.ToAccountId == accountId))
-                                && (t.Tags == null || (!t.Tags.Contains("asset_sale") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("asset_liquidation") && !t.Tags.Contains("balance_adjustment"))))
-                    .Sum(t => t.Amount);
-
-                var periodWithdrawals = allMatching
-                    .Where(t => (IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense") || (IsType(t.Type, "Transfer") && accountId.HasValue && t.AccountId == accountId))
-                                && (t.Tags == null || (!t.Tags.Contains("asset_purchase") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("balance_adjustment"))))
-                    .Sum(t => t.Amount + t.TransferFee);
+                var (periodDeposits, periodWithdrawals) = ComputeCashflowTotals(allMatching, accountId);
 
                 return new WalletHomeDataDto
                 {
@@ -265,13 +260,13 @@ namespace Mahfazti.Core.Services
 
                     if (account != null)
                     {
-                        var accTx = await _transactionRepository.GetAllAsync(
+                        var accTx = (await _transactionRepository.GetAllAsync(
                             t => t.UserId == userId && !t.IsDeleted && (t.AccountId == accountId || t.ToAccountId == accountId),
+                            includeProperties: "Category",
                             isTracking: false
-                        );
+                        )) ?? new List<WalletTransaction>();
 
-                        var deposits = accTx.Where(t => (IsType(t.Type, "Deposit") || IsType(t.Type, "Income") || (IsType(t.Type, "Transfer") && t.ToAccountId == accountId))).Sum(t => t.Amount);
-                        var withdrawals = accTx.Where(t => (IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense") || (IsType(t.Type, "Transfer") && t.AccountId == accountId))).Sum(t => t.Amount + t.TransferFee);
+                        var (deposits, withdrawals) = ComputeCashflowTotals(accTx, accountId);
 
                         return new WalletBalanceDto
                         {
@@ -314,11 +309,11 @@ namespace Mahfazti.Core.Services
 
                 var allTx = (await _transactionRepository.GetAllAsync(
                     t => t.UserId == userId && !t.IsDeleted,
+                    includeProperties: "Category",
                     isTracking: false
                 )) ?? new List<WalletTransaction>();
 
-                var totalDep = allTx.Where(t => (IsType(t.Type, "Deposit") || IsType(t.Type, "Income")) && (t.Tags == null || (!t.Tags.Contains("asset_sale") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("asset_liquidation") && !t.Tags.Contains("balance_adjustment")))).Sum(t => t.Amount);
-                var totalWth = allTx.Where(t => (IsType(t.Type, "Withdrawal") || IsType(t.Type, "Expense")) && (t.Tags == null || (!t.Tags.Contains("asset_purchase") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("balance_adjustment")))).Sum(t => t.Amount + t.TransferFee);
+                var (totalDep, totalWth) = ComputeCashflowTotals(allTx, null);
 
                 if (!accounts.Any())
                 {
@@ -417,6 +412,8 @@ namespace Mahfazti.Core.Services
                 isTracking: false
             )) ?? new List<WalletTransaction>();
 
+            var (totalReceived, totalSpent) = ComputeCashflowTotals(transactions, filter.AccountId);
+
             var paged = transactions
                 .Skip((filter.Page - 1) * filter.PageSize)
                 .Take(filter.PageSize)
@@ -427,8 +424,50 @@ namespace Mahfazti.Core.Services
                 Transactions = paged.Select(MapToDto).ToList(),
                 TotalCount = totalCount,
                 Page = filter.Page,
-                PageSize = filter.PageSize
+                PageSize = filter.PageSize,
+                TotalSpent = totalSpent,
+                TotalReceived = totalReceived
             };
+        }
+
+        private static (decimal TotalDeposits, decimal TotalWithdrawals) ComputeCashflowTotals(
+            IEnumerable<WalletTransaction> transactions,
+            int? accountId)
+        {
+            decimal periodDeposits = 0m;
+            decimal periodWithdrawals = 0m;
+            foreach (var t in transactions)
+            {
+                if (SpendingAccountingRules.IsExcludedFromSpending(t))
+                    continue;
+
+                if (!SpendingAccountingRules.TryResolveBaseRate(t, out var rate))
+                    continue;
+
+                if (SpendingAccountingRules.IsTransfer(t))
+                {
+                    if (t.TransferFee > 0m && (!accountId.HasValue || t.AccountId == accountId.Value))
+                    {
+                        periodWithdrawals += SpendingAccountingRules.RoundBase(t.TransferFee * rate);
+                    }
+                    continue;
+                }
+
+                if (SpendingAccountingRules.IsExpense(t))
+                {
+                    periodWithdrawals += SpendingAccountingRules.RoundBase((t.Amount + Math.Max(0m, t.TransferFee)) * rate);
+                }
+                else if (SpendingAccountingRules.IsRefundOnExpenseCategory(t))
+                {
+                    periodWithdrawals -= SpendingAccountingRules.RoundBase(t.Amount * rate);
+                }
+                else if (SpendingAccountingRules.IsDepositOrIncome(t))
+                {
+                    periodDeposits += SpendingAccountingRules.RoundBase(t.Amount * rate);
+                }
+            }
+            if (periodWithdrawals < 0m) periodWithdrawals = 0m;
+            return (periodDeposits, periodWithdrawals);
         }
 
         public async Task<WalletTransactionDto> AddTransactionAsync(string userId, AddTransactionDto dto)
