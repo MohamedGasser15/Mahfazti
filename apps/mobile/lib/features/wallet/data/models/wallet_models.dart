@@ -352,6 +352,8 @@ class TransactionListResponse extends Equatable {
   final int page;
   final int pageSize;
   final int totalPages;
+  final double? totalSpent;
+  final double? totalReceived;
 
   const TransactionListResponse({
     required this.transactions,
@@ -359,6 +361,8 @@ class TransactionListResponse extends Equatable {
     required this.page,
     required this.pageSize,
     required this.totalPages,
+    this.totalSpent,
+    this.totalReceived,
   });
 
   factory TransactionListResponse.fromJson(Map<String, dynamic> json) {
@@ -370,6 +374,8 @@ class TransactionListResponse extends Equatable {
       page: json['page'],
       pageSize: json['pageSize'],
       totalPages: json['totalPages'],
+      totalSpent: (json['totalSpent'] as num?)?.toDouble(),
+      totalReceived: (json['totalReceived'] as num?)?.toDouble(),
     );
   }
 
@@ -380,6 +386,8 @@ class TransactionListResponse extends Equatable {
     page,
     pageSize,
     totalPages,
+    totalSpent,
+    totalReceived,
   ];
 }
 

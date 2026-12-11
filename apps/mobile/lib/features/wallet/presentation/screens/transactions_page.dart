@@ -119,6 +119,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
   String? _errorMessage;
   int _currentPage = 1;
   int _totalPages = 1;
+  double? _serverTotalSpent;
+  double? _serverTotalReceived;
+  bool _hasSummaryTotals = false;
+  bool _hasBuiltOnce = false;
   bool _isLoadingMore = false;
   int _requestSeq = 0;
   Timer? _searchDebounce;
@@ -262,6 +266,20 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final reqSeq = ++_requestSeq;
     _isLoadingMore = false;
 
+    if (widget.initialTransactions == null) {
+      if (_hasBuiltOnce) {
+        setState(() {
+          _serverTotalSpent = null;
+          _serverTotalReceived = null;
+          _hasSummaryTotals = false;
+        });
+      } else {
+        _serverTotalSpent = null;
+        _serverTotalReceived = null;
+        _hasSummaryTotals = false;
+      }
+    }
+
     if (!forceRefresh && !AppConstants.useMockBackend) {
       final cacheKey = _getCacheKey();
       final cached = await WalletCacheService.getTransactions(
@@ -276,12 +294,19 @@ class _TransactionsPageState extends State<TransactionsPage> {
               .toList();
           final totalPages = cached['totalPages'] as int;
           final currentPage = cached['currentPage'] as int;
+          final cachedSpent = (cached['totalSpent'] as num?)?.toDouble();
+          final cachedReceived = (cached['totalReceived'] as num?)?.toDouble();
+          final hasCachedTotals =
+              cachedSpent != null && cachedReceived != null;
 
           setState(() {
             _transactions = transactions;
             _applySearchFilter();
             _currentPage = currentPage;
             _totalPages = totalPages;
+            _serverTotalSpent = cachedSpent;
+            _serverTotalReceived = cachedReceived;
+            _hasSummaryTotals = hasCachedTotals;
             _isLoading = false;
             _errorMessage = null;
           });
@@ -331,6 +356,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
           'transactions': response.transactions.map((t) => t.toJson()).toList(),
           'totalPages': response.totalPages,
           'currentPage': response.page,
+          if (response.totalSpent != null) 'totalSpent': response.totalSpent,
+          if (response.totalReceived != null)
+            'totalReceived': response.totalReceived,
         };
         await WalletCacheService.saveTransactions(
           cacheData,
@@ -345,11 +373,20 @@ class _TransactionsPageState extends State<TransactionsPage> {
           _applySearchFilter();
           _currentPage = response.page;
           _totalPages = response.totalPages;
+          _serverTotalSpent = response.totalSpent;
+          _serverTotalReceived = response.totalReceived;
+          _hasSummaryTotals = true;
           _isLoading = false;
           _errorMessage = null;
         } else {
           _transactions.addAll(response.transactions);
           _applySearchFilter();
+          if (response.totalSpent != null) {
+            _serverTotalSpent = response.totalSpent;
+          }
+          if (response.totalReceived != null) {
+            _serverTotalReceived = response.totalReceived;
+          }
           _isLoadingMore = false;
         }
       });
@@ -386,6 +423,12 @@ class _TransactionsPageState extends State<TransactionsPage> {
         _applySearchFilter();
         _currentPage = response.page;
         _totalPages = response.totalPages;
+        if (response.totalSpent != null) {
+          _serverTotalSpent = response.totalSpent;
+        }
+        if (response.totalReceived != null) {
+          _serverTotalReceived = response.totalReceived;
+        }
         _isLoadingMore = false;
       });
     } catch (e) {
@@ -1560,20 +1603,124 @@ class _TransactionsPageState extends State<TransactionsPage> {
     );
   }
 
-  Widget _buildSpentReceivedSummary(bool isDarkMode, bool isAr) {
-    double totalSpent = 0.0;
-    double totalReceived = 0.0;
+  static const _excludedSummaryTags = <String>[
+    'asset_purchase',
+    'asset_capital',
+    'asset_transfer',
+    'asset_sale',
+    'asset_liquidation',
+    'balance_adjustment',
+    'opening_balance',
+  ];
 
-    for (final tx in _filteredTransactions) {
-      final t = tx.type.toLowerCase();
-      if (t == 'withdrawal' || t == 'expense') {
-        totalSpent += tx.amount;
-      } else if (t == 'deposit' || t == 'income') {
-        totalReceived += tx.amount;
+  bool _isExcludedFromCashflowSummary(WalletTransaction tx) {
+    final tags = tx.tags?.toLowerCase();
+    if (tags == null || tags.trim().isEmpty) return false;
+    return _excludedSummaryTags.any(tags.contains);
+  }
+
+  String _buildSummaryScopeLabel(bool isAr) {
+    final locale = isAr ? 'ar' : 'en';
+    final String periodLabel;
+    if (_fromDate == null && _toDate == null) {
+      periodLabel = isAr ? 'كل الأوقات' : 'All time';
+    } else if (_fromDate != null && _toDate != null) {
+      periodLabel =
+          '${DateFormat('d MMM', locale).format(_fromDate!)} - ${DateFormat('d MMM', locale).format(_toDate!)}';
+    } else if (_fromDate != null) {
+      periodLabel = DateFormat('d MMM', locale).format(_fromDate!);
+    } else {
+      periodLabel = DateFormat('d MMM', locale).format(_toDate!);
+    }
+    final accLabel = _selectedAccountId == 'all'
+        ? (isAr ? 'جميع الحسابات' : 'All Accounts')
+        : (_selectedAccountName.isNotEmpty
+              ? _selectedAccountName
+              : (isAr ? 'حساب محدد' : 'Selected Account'));
+    final filters = <String>[];
+    if (_selectedType != null && _selectedType!.isNotEmpty) {
+      filters.add(_selectedType!);
+    }
+    if (_selectedCategoryId != null) {
+      filters.add(isAr ? 'تصنيف محدد' : 'Category filter');
+    }
+    if (_searchQuery.trim().isNotEmpty) {
+      filters.add('"${_searchQuery.trim()}"');
+    }
+    final base = '$periodLabel · $accLabel';
+    return filters.isEmpty ? base : '$base · ${filters.join(' · ')}';
+  }
+
+  Widget _buildSpentReceivedSummary(bool isDarkMode, bool isAr) {
+    _hasBuiltOnce = true;
+    final isSummaryLoading =
+        !_hasSummaryTotals && widget.initialTransactions == null;
+    double totalSpent = _serverTotalSpent ?? 0.0;
+    double totalReceived = _serverTotalReceived ?? 0.0;
+
+    if (!isSummaryLoading &&
+        (_serverTotalSpent == null || _serverTotalReceived == null)) {
+      totalSpent = 0.0;
+      totalReceived = 0.0;
+      final selectedAccId = int.tryParse(_selectedAccountId);
+
+      for (final tx in _filteredTransactions) {
+        if (_isExcludedFromCashflowSummary(tx)) continue;
+
+        final curr = tx.currency.trim().toUpperCase();
+        final rate = (curr.isEmpty || curr == 'EGP')
+            ? 1.0
+            : ((tx.exchangeRate != null && tx.exchangeRate! > 0)
+                ? tx.exchangeRate!
+                : 0.0);
+        if (rate <= 0) continue;
+
+        final t = tx.type.toLowerCase();
+        if (t == 'transfer') {
+          if (tx.transferFee > 0 &&
+              (selectedAccId == null || tx.accountId == selectedAccId)) {
+            totalSpent += tx.transferFee * rate;
+          }
+          continue;
+        }
+
+        if (t == 'withdrawal' || t == 'expense') {
+          totalSpent +=
+              (tx.amount + (tx.transferFee > 0 ? tx.transferFee : 0.0)) * rate;
+        } else if (t == 'deposit' || t == 'income') {
+          final tags = tx.tags?.toLowerCase() ?? '';
+          final catType = tx.categoryType?.toLowerCase() ?? '';
+          final isRefund = tags.contains('refund') ||
+              (tx.categoryId != null &&
+                  catType.isNotEmpty &&
+                  catType != 'income');
+          if (isRefund) {
+            totalSpent -= tx.amount * rate;
+          } else {
+            totalReceived += tx.amount * rate;
+          }
+        }
       }
+      if (totalSpent < 0) totalSpent = 0.0;
     }
 
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(
+            _buildSummaryScopeLabel(isAr),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+            ),
+          ),
+        ),
+        Row(
       children: [
         // Spent Card
         Expanded(
@@ -1627,7 +1774,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '-${_formatAmount(totalSpent)}',
+                  isSummaryLoading ? '—' : '-${_formatAmount(totalSpent)}',
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -1692,7 +1839,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  '+${_formatAmount(totalReceived)}',
+                  isSummaryLoading ? '—' : '+${_formatAmount(totalReceived)}',
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -1707,6 +1854,8 @@ class _TransactionsPageState extends State<TransactionsPage> {
             ),
           ),
         ),
+      ],
+    ),
       ],
     );
   }

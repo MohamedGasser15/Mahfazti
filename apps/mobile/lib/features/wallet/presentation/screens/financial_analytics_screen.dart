@@ -31,8 +31,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Detailed Financial Analytics & Money Flow Screen.
 /// Provides Account filtering, Date range selection, Money Flow (Spent with Bar Graph,
 /// Income, Net Cashflow, Saving Rate), and Monthly Budget overview / setup CTA.
+DateTimeRange resolveAnalyticsMonthRange(DateTime picked, {DateTime? now}) {
+  final start = DateTime(picked.year, picked.month, 1);
+  final end = DateTime(picked.year, picked.month + 1, 0, 23, 59, 59, 999);
+  return DateTimeRange(start: start, end: end);
+}
+
 class FinancialAnalyticsScreen extends StatefulWidget {
-  const FinancialAnalyticsScreen({super.key});
+  final WalletRepository? walletRepository;
+
+  const FinancialAnalyticsScreen({super.key, this.walletRepository});
 
   @override
   State<FinancialAnalyticsScreen> createState() =>
@@ -40,7 +48,8 @@ class FinancialAnalyticsScreen extends StatefulWidget {
 }
 
 class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
-  final WalletRepository _walletRepository = WalletRepository();
+  late final WalletRepository _walletRepository =
+      widget.walletRepository ?? WalletRepository();
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _dateButtonKey = GlobalKey();
 
@@ -50,9 +59,17 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
   List<AccountItem> _accounts = [];
   String _selectedAccountId = 'all';
 
-  // Date Range (cannot exceed today)
+  // Date Range (full calendar month, matching Home/MoneyFlow/SpendingBreakdown)
   DateTime _startDate = DateTime(DateTime.now().year, DateTime.now().month, 1);
-  DateTime _endDate = DateTime.now();
+  DateTime _endDate = DateTime(
+    DateTime.now().year,
+    DateTime.now().month + 1,
+    0,
+    23,
+    59,
+    59,
+    999,
+  );
 
   // Budget
   BudgetDto? _budgetData;
@@ -227,21 +244,11 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
   }
 
   // Active Metrics filtered by account and date range
-  double get _currentSpent {
-    if (_selectedAccountId == 'all') {
-      return _summary?.totalExpenses ??
-          _homeData?.balance.totalWithdrawals ??
-          0.0;
-    }
-    return _selectedAccount.expense;
-  }
+  double get _currentSpent =>
+      _summary?.totalExpenses ?? _homeData?.balance.totalWithdrawals ?? 0.0;
 
-  double get _currentIncome {
-    if (_selectedAccountId == 'all') {
-      return _summary?.totalIncome ?? _homeData?.balance.totalDeposits ?? 0.0;
-    }
-    return _selectedAccount.income;
-  }
+  double get _currentIncome =>
+      _summary?.totalIncome ?? _homeData?.balance.totalDeposits ?? 0.0;
 
   double get _currentNetCashflow => _currentIncome - _currentSpent;
 
@@ -2291,12 +2298,10 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
 
       if (picked != null) {
         HapticFeedback.selectionClick();
-        final isCurrentMonth =
-            picked.year == now.year && picked.month == now.month;
-        final lastDayOfMonth = DateTime(picked.year, picked.month + 1, 0);
+        final range = resolveAnalyticsMonthRange(picked, now: now);
         setState(() {
-          _startDate = DateTime(picked.year, picked.month, 1);
-          _endDate = isCurrentMonth ? now : lastDayOfMonth;
+          _startDate = range.start;
+          _endDate = range.end;
         });
         _loadData();
       }
@@ -2310,12 +2315,10 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
       );
       if (picked != null) {
         HapticFeedback.selectionClick();
-        final isCurrentMonth =
-            picked.year == now.year && picked.month == now.month;
-        final lastDayOfMonth = DateTime(picked.year, picked.month + 1, 0);
+        final range = resolveAnalyticsMonthRange(picked, now: now);
         setState(() {
-          _startDate = DateTime(picked.year, picked.month, 1);
-          _endDate = isCurrentMonth ? now : lastDayOfMonth;
+          _startDate = range.start;
+          _endDate = range.end;
         });
         _loadData();
       }

@@ -549,6 +549,7 @@ class SpendingBreakdownScreen extends StatefulWidget {
   final DateTime? initialDate;
   final DateTime? nowOverride;
   final int? initialAccountId;
+  final bool useAllAccountsWhenNull;
   static ScrollController? debugScrollController;
 
   const SpendingBreakdownScreen({
@@ -560,6 +561,7 @@ class SpendingBreakdownScreen extends StatefulWidget {
     this.initialDate,
     this.nowOverride,
     this.initialAccountId,
+    this.useAllAccountsWhenNull = false,
   });
 
   /// Opens the Glass Modal Sheet on iOS matching the edit category logic
@@ -659,7 +661,10 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
   }
 
   Future<void> _initializeData() async {
-    await _loadAccounts(selectDefaultMain: widget.initialAccountId == null);
+    await _loadAccounts(
+      selectDefaultMain:
+          widget.initialAccountId == null && !widget.useAllAccountsWhenNull,
+    );
     if (mounted) {
       await _loadData();
     }

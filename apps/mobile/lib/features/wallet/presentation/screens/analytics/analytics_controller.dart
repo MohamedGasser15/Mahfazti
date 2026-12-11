@@ -755,8 +755,10 @@ class AnalyticsController extends ChangeNotifier {
     final scope = _activeUserScope;
     try {
       final history = _wealthHistoryFetcher != null
-          ? await _wealthHistoryFetcher(range)
-          : await _accountRepository.getWealthHistory(range: range);
+          ? await _wealthHistoryFetcher(range).timeout(const Duration(seconds: 20))
+          : await _accountRepository
+                .getWealthHistory(range: range)
+                .timeout(const Duration(seconds: 20));
       if (_disposed || scope != _activeUserScope ||
           scope != WalletCacheService.resolveCurrentUserScope() ||
           _historyRequestIds[range] != requestId) {
@@ -785,8 +787,7 @@ class AnalyticsController extends ChangeNotifier {
       }
       _wealthHistoryErrorsByRange[range] = _cleanError(e);
     } finally {
-      if (!_disposed && scope == _activeUserScope &&
-          _historyRequestIds[range] == requestId) {
+      if (!_disposed && _historyRequestIds[range] == requestId) {
         _loadingHistoryRanges.remove(range);
         _recomputeWealthDeltas();
         _notify();

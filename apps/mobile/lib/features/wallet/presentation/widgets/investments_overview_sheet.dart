@@ -13,6 +13,7 @@ class InvestmentsOverviewSheet {
     BuildContext context, {
     required List<AccountItem> ownedItems,
     required String currencyCode,
+    Map<String, double> exchangeRatesToBase = const {},
     required VoidCallback onAddOwned,
     ValueChanged<AccountItem>? onTapItem,
   }) async {
@@ -22,6 +23,7 @@ class InvestmentsOverviewSheet {
     Widget buildBody() => _InvestmentsOverviewContent(
       ownedItems: ownedItems,
       currencyCode: currencyCode,
+      exchangeRatesToBase: exchangeRatesToBase,
       onAddOwned: onAddOwned,
       onTapItem: onTapItem,
     );
@@ -101,12 +103,14 @@ class InvestmentsOverviewSheet {
 class _InvestmentsOverviewContent extends StatelessWidget {
   final List<AccountItem> ownedItems;
   final String currencyCode;
+  final Map<String, double> exchangeRatesToBase;
   final VoidCallback onAddOwned;
   final ValueChanged<AccountItem>? onTapItem;
 
   const _InvestmentsOverviewContent({
     required this.ownedItems,
     required this.currencyCode,
+    this.exchangeRatesToBase = const {},
     required this.onAddOwned,
     this.onTapItem,
   });
@@ -266,23 +270,15 @@ class _InvestmentsOverviewContent extends StatelessWidget {
                   const SizedBox(height: 16),
                   Builder(
                     builder: (context) {
-                      final totalValue = ownedItems.fold<double>(
-                        0.0,
-                        (sum, item) => sum + item.balance,
+                      final summary = computeInvestmentsSummary(
+                        items: ownedItems,
+                        baseCurrency: currencyCode,
+                        exchangeRatesToBase: exchangeRatesToBase,
                       );
-                      double totalCost = 0.0;
-                      double valueWithCost = 0.0;
-                      for (final item in ownedItems) {
-                        final cost = item.purchasePrice;
-                        if (cost != null && cost > 0) {
-                          totalCost += cost;
-                          valueWithCost += item.balance;
-                        }
-                      }
-                      final hasBasis = totalCost > 0;
-                      final gain = valueWithCost - totalCost;
-                      final gainPct =
-                          hasBasis ? (gain / totalCost) * 100 : 0.0;
+                      final totalValue = summary.convertedTotal;
+                      final hasBasis = summary.hasGainBasis;
+                      final gain = summary.totalGain;
+                      final gainPct = summary.totalGainPct;
                       final gainColor = gain >= 0
                           ? const Color(0xFF16A34A)
                           : const Color(0xFFEF4444);
@@ -316,6 +312,19 @@ class _InvestmentsOverviewContent extends StatelessWidget {
                                 color: isDark ? Colors.white : Colors.black,
                               ),
                             ),
+                            if (summary.hasUnconvertedItems) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                isAr
+                                    ? 'الإجمالي غير مكتمل (لا يشمل: ${summary.unconvertedCurrencies.join('، ')})'
+                                    : 'Incomplete total (excludes: ${summary.unconvertedCurrencies.join(', ')})',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFFD97706),
+                                ),
+                              ),
+                            ],
                             if (hasBasis) ...[
                               const SizedBox(height: 6),
                               Row(
@@ -447,7 +456,14 @@ class _InvestmentsOverviewContent extends StatelessWidget {
                                       ),
                                       const SizedBox(width: 8),
                                       Text(
-                                        MoneyFormatter.format(item.balance),
+                                        item.currency.trim().toUpperCase() !=
+                                                currencyCode
+                                                    .trim()
+                                                    .toUpperCase()
+                                            ? '${MoneyFormatter.format(item.balance)} ${item.currency}'
+                                            : MoneyFormatter.format(
+                                                item.balance,
+                                              ),
                                         textDirection: TextDirection.ltr,
                                         style: TextStyle(
                                           fontSize: 14.5,

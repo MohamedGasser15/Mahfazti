@@ -99,11 +99,13 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
     ).subtract(const Duration(milliseconds: 1));
 
     try {
-      final summary = await _walletRepository.getSummary(
-        fromDate: fromDate,
-        toDate: toDate,
-        accountId: widget.initialAccountId,
-      );
+      final summary = await _walletRepository
+          .getSummary(
+            fromDate: fromDate,
+            toDate: toDate,
+            accountId: widget.initialAccountId,
+          )
+          .timeout(const Duration(seconds: 20));
       if (!mounted || reqSeq != _requestSeq) return;
 
       final hasUncatExp = summary.expensesByCategory.any(
