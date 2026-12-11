@@ -1031,3 +1031,124 @@ CurrencyAmountSummary resolveAllAccountsDisplay({
 
   return localSpendableSummary;
 }
+
+double? convertAccountAmountToBase(
+  double amount, {
+  required String accountCurrency,
+  required String baseCurrency,
+  Map<String, double> exchangeRatesToBase = const {},
+  double? fallbackExchangeRate,
+}) {
+  final normAcc = accountCurrency.trim().toUpperCase();
+  final normBase = baseCurrency.trim().toUpperCase().isEmpty
+      ? 'EGP'
+      : baseCurrency.trim().toUpperCase();
+  if (normAcc.isEmpty || normAcc == normBase) return amount;
+  final rate = exchangeRatesToBase[normAcc];
+  if (rate != null && rate > 0) return amount * rate;
+  if (fallbackExchangeRate != null && fallbackExchangeRate > 0) {
+    return amount * fallbackExchangeRate;
+  }
+  return null;
+}
+
+class InvestmentsSummary {
+  final List<AccountItem> sortedItems;
+  final Map<String, double?> convertedBalances;
+  final double convertedTotal;
+  final double totalCostInBase;
+  final double valueWithBasisInBase;
+  final bool hasGainBasis;
+  final bool hasUnconvertedItems;
+  final List<String> unconvertedCurrencies;
+
+  const InvestmentsSummary({
+    required this.sortedItems,
+    required this.convertedBalances,
+    required this.convertedTotal,
+    required this.totalCostInBase,
+    required this.valueWithBasisInBase,
+    required this.hasGainBasis,
+    required this.hasUnconvertedItems,
+    this.unconvertedCurrencies = const [],
+  });
+
+  double get totalGain => valueWithBasisInBase - totalCostInBase;
+  double get totalGainPct =>
+      hasGainBasis && totalCostInBase > 0 ? (totalGain / totalCostInBase) * 100 : 0.0;
+}
+
+InvestmentsSummary computeInvestmentsSummary({
+  required Iterable<AccountItem> items,
+  required String baseCurrency,
+  Map<String, double> exchangeRatesToBase = const {},
+}) {
+  final convertedBalances = <String, double?>{};
+  final unconverted = <String>{};
+  final list = items.toList();
+  double total = 0.0;
+  double costWithBasis = 0.0;
+  double valueWithBasis = 0.0;
+
+  for (final item in list) {
+    // Current valuation strictly requires a live market exchange rate;
+    // never fall back to historical initialExchangeRate or 1:1.
+    final convertedBal = convertAccountAmountToBase(
+      item.balance,
+      accountCurrency: item.currency,
+      baseCurrency: baseCurrency,
+      exchangeRatesToBase: exchangeRatesToBase,
+    );
+    convertedBalances[item.id] = convertedBal;
+    if (convertedBal == null) {
+      final normCurr = item.currency.trim().toUpperCase();
+      if (normCurr.isNotEmpty) unconverted.add(normCurr);
+      continue;
+    }
+    total += convertedBal;
+
+    final cost = item.purchasePrice;
+    if (cost != null && cost > 0) {
+      // Historical purchase cost uses recorded funding rate first, then live rate.
+      final normAcc = item.currency.trim().toUpperCase();
+      final normBase = baseCurrency.trim().toUpperCase().isEmpty
+          ? 'EGP'
+          : baseCurrency.trim().toUpperCase();
+      final double? convertedCost;
+      if (normAcc.isEmpty || normAcc == normBase) {
+        convertedCost = cost;
+      } else if (item.initialExchangeRate != null &&
+          item.initialExchangeRate! > 0) {
+        convertedCost = cost * item.initialExchangeRate!;
+      } else {
+        convertedCost = convertAccountAmountToBase(
+          cost,
+          accountCurrency: item.currency,
+          baseCurrency: baseCurrency,
+          exchangeRatesToBase: exchangeRatesToBase,
+        );
+      }
+      if (convertedCost != null) {
+        costWithBasis += convertedCost;
+        valueWithBasis += convertedBal;
+      }
+    }
+  }
+
+  list.sort((a, b) {
+    final bVal = convertedBalances[b.id] ?? b.balance;
+    final aVal = convertedBalances[a.id] ?? a.balance;
+    return bVal.compareTo(aVal);
+  });
+
+  return InvestmentsSummary(
+    sortedItems: list,
+    convertedBalances: convertedBalances,
+    convertedTotal: total,
+    totalCostInBase: costWithBasis,
+    valueWithBasisInBase: valueWithBasis,
+    hasGainBasis: costWithBasis > 0,
+    hasUnconvertedItems: unconverted.isNotEmpty,
+    unconvertedCurrencies: unconverted.toList()..sort(),
+  );
+}

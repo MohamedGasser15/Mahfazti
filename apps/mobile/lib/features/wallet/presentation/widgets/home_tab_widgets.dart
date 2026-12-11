@@ -7548,6 +7548,9 @@ mixin _HomeTabWidgets on _HomeTabState {
                 builder: (_) =>
                     SpendingBreakdownScreen(
                       currency: _currencyCode ?? 'EGP',
+                      initialAccountId: int.tryParse(_selectedAccountId),
+                      useAllAccountsWhenNull: true,
+                      initialDate: _startDate,
                       onEditTransaction: (transaction) {
                         _showEditTransactionDialog(transaction);
                       },
@@ -9090,6 +9093,9 @@ mixin _HomeTabWidgets on _HomeTabState {
             MaterialPageRoute(
               builder: (context) => SpendingBreakdownScreen(
                 currency: currency,
+                initialAccountId: int.tryParse(_selectedAccountId),
+                useAllAccountsWhenNull: true,
+                initialDate: _startDate,
                 onEditTransaction: (transaction) {
                   _showEditTransactionDialog(transaction);
                 },
@@ -10121,38 +10127,31 @@ mixin _HomeTabWidgets on _HomeTabState {
     }
 
     Widget buildInvestmentsCard() {
-      final investments = _accounts
-          .where(
-            (account) =>
-                !account.isAll &&
-                !account.isArchived &&
-                (account.isAsset ||
-                    account.isPortfolio ||
-                    account.isMetal ||
-                    account.isCertificate),
-          )
-          .toList()
-        ..sort((a, b) => b.balance.compareTo(a.balance));
-      final balance = investments.fold<double>(
-        0,
-        (sum, account) => sum + account.balance,
+      final baseCurrency = _currencyCode ?? 'EGP';
+      final rawInvestments = _accounts.where(
+        (account) =>
+            !account.isAll &&
+            !account.isArchived &&
+            (account.isAsset ||
+                account.isPortfolio ||
+                account.isMetal ||
+                account.isCertificate),
       );
-      double costWithBasis = 0.0;
-      double valueWithBasis = 0.0;
-      for (final item in investments) {
-        final cost = item.purchasePrice;
-        if (cost != null && cost > 0) {
-          costWithBasis += cost;
-          valueWithBasis += item.balance;
-        }
-      }
-      final hasGainBasis = costWithBasis > 0;
-      final totalGain = valueWithBasis - costWithBasis;
-      final totalGainPct =
-          hasGainBasis ? (totalGain / costWithBasis) * 100 : 0.0;
-      final maxItemBalance = investments.isNotEmpty
-          ? (investments.first.balance > 0 ? investments.first.balance : 1.0)
+      final summary = computeInvestmentsSummary(
+        items: rawInvestments,
+        baseCurrency: baseCurrency,
+        exchangeRatesToBase: _foreignRatesToBase,
+      );
+      final investments = summary.sortedItems;
+      final balance = summary.convertedTotal;
+      final hasGainBasis = summary.hasGainBasis;
+      final totalGain = summary.totalGain;
+      final totalGainPct = summary.totalGainPct;
+      final firstVal = investments.isNotEmpty
+          ? (summary.convertedBalances[investments.first.id] ??
+              investments.first.balance)
           : 1.0;
+      final maxItemBalance = firstVal > 0 ? firstVal : 1.0;
 
       final iconInk = isDarkMode
           ? const Color(0xFFA5B4FC)
@@ -10162,7 +10161,8 @@ mixin _HomeTabWidgets on _HomeTabState {
           InvestmentsOverviewSheet.show(
             context,
             ownedItems: investments,
-            currencyCode: _currencyCode ?? 'EGP',
+            currencyCode: baseCurrency,
+            exchangeRatesToBase: _foreignRatesToBase,
             onAddOwned: () async {
               await Navigator.push<AccountItem>(
                 context,
@@ -10228,12 +10228,29 @@ mixin _HomeTabWidgets on _HomeTabState {
             buildCardValue(
               investments.isEmpty
                   ? (context.l10n.addOne)
-                  : _formatAmount(balance),
+                  : (summary.hasUnconvertedItems
+                        ? '${_formatAmount(balance)} +'
+                        : _formatAmount(balance)),
               isNumeric: investments.isNotEmpty,
               color: investments.isEmpty
                   ? (isDarkMode ? Colors.grey[300] : Colors.grey[700])
                   : null,
             ),
+            if (summary.hasUnconvertedItems) ...[
+              const SizedBox(height: 2),
+              Text(
+                Localizations.localeOf(context).languageCode == 'ar'
+                    ? 'غير مكتمل (${summary.unconvertedCurrencies.join('، ')})'
+                    : 'Incomplete (${summary.unconvertedCurrencies.join(', ')})',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFD97706),
+                ),
+              ),
+            ],
             const SizedBox(height: 6),
             Expanded(
               child: Center(
@@ -10255,8 +10272,11 @@ mixin _HomeTabWidgets on _HomeTabState {
                             Builder(
                               builder: (context) {
                                 final item = investments[i];
+                                final itemConverted =
+                                    summary.convertedBalances[item.id] ??
+                                    item.balance;
                                 final ratio =
-                                    (item.balance / maxItemBalance).clamp(
+                                    (itemConverted / maxItemBalance).clamp(
                                       0.12,
                                       1.0,
                                     );
@@ -10299,7 +10319,16 @@ mixin _HomeTabWidgets on _HomeTabState {
                                     Text(
                                       hideService.isHidden
                                           ? '••••'
-                                          : MoneyFormatter.format(item.balance),
+                                          : (item.currency
+                                                      .trim()
+                                                      .toUpperCase() !=
+                                                  baseCurrency
+                                                      .trim()
+                                                      .toUpperCase()
+                                              ? '${MoneyFormatter.format(item.balance)} ${item.currency}'
+                                              : MoneyFormatter.format(
+                                                  item.balance,
+                                                )),
                                       textDirection: ui.TextDirection.ltr,
                                       style: TextStyle(
                                         fontSize: 11.5,

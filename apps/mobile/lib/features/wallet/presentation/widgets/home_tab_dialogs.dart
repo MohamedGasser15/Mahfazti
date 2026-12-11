@@ -2047,6 +2047,10 @@ mixin _HomeTabDialogs on _HomeTabState {
                     ),
                     onSubmitted: commitName,
                     onEditingComplete: () => commitName(nameController.text),
+                    onTapOutside: (_) {
+                      nameFocusNode.unfocus();
+                      commitName(nameController.text);
+                    },
                   ),
                 ),
                 onTap: () => nameFocusNode.requestFocus(),
@@ -2298,20 +2302,28 @@ mixin _HomeTabDialogs on _HomeTabState {
               );
             }
 
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: !isGlass ? MediaQuery.of(context).viewInsets.bottom : 0,
-              ),
-              child: Directionality(
-                textDirection: isAr
-                    ? ui.TextDirection.rtl
-                    : ui.TextDirection.ltr,
-                child: Stack(
-                  children: [
-                    // Scrollable content (flows under the floating button)
-                    Positioned.fill(
-                      child: SingleChildScrollView(
-                        physics: const BouncingScrollPhysics(),
+            return GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () {
+                FocusScope.of(context).unfocus();
+                commitName(nameController.text);
+              },
+              child: Padding(
+                padding: EdgeInsets.only(
+                  bottom: !isGlass ? MediaQuery.of(context).viewInsets.bottom : 0,
+                ),
+                child: Directionality(
+                  textDirection: isAr
+                      ? ui.TextDirection.rtl
+                      : ui.TextDirection.ltr,
+                  child: Stack(
+                    children: [
+                      // Scrollable content (flows under the floating button)
+                      Positioned.fill(
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: EdgeInsets.only(
                           left: 20,
                           right: 20,
@@ -2442,7 +2454,8 @@ mixin _HomeTabDialogs on _HomeTabState {
                       start: 16,
                       child: buildGlassCloseButton(),
                     ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );

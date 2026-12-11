@@ -1290,7 +1290,7 @@ abstract class _HomeTabState extends State<HomeTab>
   Future<void> _refreshForeignExchangeRates() async {
     final base = (_currencyCode ?? 'EGP').trim().toUpperCase();
     final foreignCurrencies = _customAccounts
-        .where((a) => a.isFinancialAccount && !a.excludeFromTotal)
+        .where((a) => !a.isAll && !a.isArchived)
         .map((a) => a.currency.trim().toUpperCase())
         .where((c) => c.isNotEmpty && c != base)
         .toSet();
