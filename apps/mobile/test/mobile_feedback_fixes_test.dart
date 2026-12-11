@@ -26,12 +26,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeTransactionsWalletRepo extends WalletRepository {
   final List<WalletTransaction> items;
+  final List<String> unconvertedCurrencies;
   int? lastRequestedAccountId;
   int? lastRequestedCategoryId;
   String? lastRequestedSearchQuery;
   final Map<String, Completer<TransactionListResponse>>? pendingByAccountKey;
 
-  _FakeTransactionsWalletRepo(this.items, {this.pendingByAccountKey});
+  _FakeTransactionsWalletRepo(this.items, {
+    this.pendingByAccountKey,
+    this.unconvertedCurrencies = const [],
+  });
 
   @override
   Future<TransactionListResponse> getTransactions({
@@ -93,6 +97,7 @@ class _FakeTransactionsWalletRepo extends WalletRepository {
       page: page,
       pageSize: pageSize,
       totalPages: totalPages,
+      unconvertedCurrencies: accountId == 20 ? const [] : unconvertedCurrencies,
     );
   }
 }
@@ -301,7 +306,7 @@ void main() {
   );
 
   testWidgets(
-    'TransactionsPage filters by real accountId, distinguishes Expense/Income, and shows description when present',
+    'TransactionsPage filters by real accountId and shows description without type badges',
     (tester) async {
       final now = DateTime.now();
       final accounts = [
@@ -384,24 +389,96 @@ void main() {
       // Description shown when written; title kept when description is empty
       expect(find.text('Lunch with team'), findsOneWidget);
       expect(find.text('Food'), findsWidgets);
-      expect(find.text('Salary'), findsWidgets);
-
-      // Distinct Expense and Income badges
-      expect(find.text('Expense'), findsNWidgets(2));
-      expect(find.text('Income'), findsOneWidget);
 
       // Select CIB Bank from account selector
       await tester.tap(find.text('All Accounts'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Spendable'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('CIB Bank').last);
       await tester.tap(find.text('CIB Bank').last);
       await tester.pumpAndSettle();
 
       expect(walletRepo.lastRequestedAccountId, 20);
       expect(find.text('Lunch with team'), findsNothing);
-      expect(find.text('Expense'), findsOneWidget);
-      expect(find.text('Income'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('trans_page_2')),
+          matching: find.text('Expense'),
+        ),
+        findsNothing,
+      );
     },
   );
+
+  testWidgets('TransactionsPage keeps transaction currency and transfer fee in the source account', (tester) async {
+    final accounts = [
+      const AccountItem(id: '10', name: 'USD Bank', type: 'bank', balance: 100,
+          icon: Icons.account_balance, currency: 'USD'),
+      const AccountItem(id: '20', name: 'Savings Wallet', type: 'cash', balance: 40,
+          icon: Icons.wallet, currency: 'EUR'),
+      const AccountItem(id: '30', name: 'Thndr', type: 'portfolio', balance: 0,
+          icon: Icons.show_chart, currency: 'EGP'),
+    ];
+    final transaction = WalletTransaction(
+      id: 80,
+      title: 'Top up',
+      amount: 45,
+      transferFee: 2,
+      destinationAmount: 40,
+      transactionDate: DateTime.now(),
+      type: 'Transfer',
+      accountId: 10,
+      accountName: 'USD Bank',
+      toAccountId: 20,
+      toAccountName: 'Savings Wallet',
+      currency: 'USD',
+    );
+    final walletRepo = _FakeTransactionsWalletRepo(
+      [transaction],
+      unconvertedCurrencies: const ['USD'],
+    );
+    await tester.pumpWidget(_wrapApp(TransactionsPage(
+      walletRepository: walletRepo,
+      accountRepository: _FakeAccountRepo(accounts),
+    )));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('↔ USD 45'), findsWidgets);
+    expect(find.textContaining('Fee −USD 2'), findsWidgets);
+    expect(find.textContaining('missing exchange rate: USD'), findsOneWidget);
+    expect(find.text('USD Bank'), findsWidgets);
+    expect(find.text('Savings Wallet'), findsWidgets);
+
+    await tester.tap(find.text('All Accounts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Spendable'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Savings Wallet').last);
+    await tester.tap(find.text('Savings Wallet').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('+EUR 40'), findsWidgets);
+    expect(find.textContaining('Fee −USD 2'), findsNothing);
+    expect(find.textContaining('missing exchange rate: USD'), findsNothing);
+
+    await tester.tap(find.text('Savings Wallet'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('USD Bank').last);
+    await tester.tap(find.text('USD Bank').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('−USD 45'), findsWidgets);
+    expect(find.textContaining('Fee −USD 2'), findsWidgets);
+
+    await tester.tap(find.text('USD Bank').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Invested'));
+    await tester.tap(find.text('Invested'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Thndr'));
+    await tester.tap(find.text('Thndr'));
+    await tester.pumpAndSettle();
+    expect(walletRepo.lastRequestedAccountId, 30);
+  });
 
   testWidgets(
     'WealthSplineChart shows current-value horizontal line when only 1 point exists without fake dates',
@@ -636,6 +713,9 @@ void main() {
       await tester.tap(find.text('All Accounts'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('Spendable'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Slow Account').last);
       await tester.tap(find.text('Slow Account').last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
@@ -644,6 +724,7 @@ void main() {
       await tester.tap(find.text('Slow Account').first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
+      await tester.ensureVisible(find.text('Fast Account').last);
       await tester.tap(find.text('Fast Account').last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));

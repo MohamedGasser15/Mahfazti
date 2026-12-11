@@ -47,6 +47,13 @@ void main() {
           reason: '$cat should be Invested',
         );
       }
+      expect(
+        classifyHeroAccountGroup(const AccountItem(
+          id: 'portfolio', name: 'Thndr', type: 'portfolio',
+          balance: 1000, icon: Icons.trending_up,
+        )),
+        HeroAccountMenuGroup.invested,
+      );
 
       for (final metal in ['gold', 'silver']) {
         expect(
