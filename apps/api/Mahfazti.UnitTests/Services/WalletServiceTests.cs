@@ -549,6 +549,18 @@ public class WalletServiceTests
             IsDeleted = false,
             TransactionDate = now,
         });
+        transactions.Add(new WalletTransaction
+        {
+            Id = 28, UserId = userId, AccountId = 1, Type = "Expense",
+            Amount = 100m, Currency = "USD", ExchangeRate = 0m,
+            TransactionDate = now, IsDeleted = false,
+        });
+        transactions.Add(new WalletTransaction
+        {
+            Id = 29, UserId = userId, AccountId = 1, Type = "Expense",
+            Amount = 2m, Currency = "USD", ExchangeRate = 50m,
+            TransactionDate = now, IsDeleted = false,
+        });
 
         _txRepoMock.Setup(x => x.GetAllAsync(
                 It.IsAny<System.Linq.Expressions.Expression<System.Func<WalletTransaction, bool>>>(),
@@ -576,11 +588,13 @@ public class WalletServiceTests
         var page2 = await _sut.GetTransactionsAsync(userId, new TransactionFilterDto { Page = 2, PageSize = 20 });
 
         Assert.Equal(20, page1.Transactions.Count);
-        Assert.Equal(7, page2.Transactions.Count);
-        Assert.Equal(2500m, page1.TotalSpent);
+        Assert.Equal(9, page2.Transactions.Count);
+        Assert.Equal(2600m, page1.TotalSpent);
         Assert.Equal(5000m, page1.TotalReceived);
         Assert.Equal(page1.TotalSpent, page2.TotalSpent);
         Assert.Equal(page1.TotalReceived, page2.TotalReceived);
+        Assert.Equal(new[] { "USD" }, page1.UnconvertedCurrencies);
+        Assert.Equal(page1.UnconvertedCurrencies, page2.UnconvertedCurrencies);
     }
 
     [Fact]

@@ -413,6 +413,21 @@ namespace Mahfazti.Core.Services
             )) ?? new List<WalletTransaction>();
 
             var (totalReceived, totalSpent) = ComputeCashflowTotals(transactions, filter.AccountId);
+            var unconvertedCurrencies = transactions
+                .Where(t => !SpendingAccountingRules.IsExcludedFromSpending(t))
+                .Where(t =>
+                    (SpendingAccountingRules.IsTransfer(t) && t.TransferFee > 0m &&
+                     (!filter.AccountId.HasValue || t.AccountId == filter.AccountId.Value)) ||
+                    SpendingAccountingRules.IsExpense(t) ||
+                    SpendingAccountingRules.IsRefundOnExpenseCategory(t) ||
+                    SpendingAccountingRules.IsDepositOrIncome(t))
+                .Where(t => !SpendingAccountingRules.TryResolveBaseRate(t, out _))
+                .Select(t => t.Currency?.Trim().ToUpperInvariant())
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Distinct()
+                .OrderBy(c => c)
+                .Select(c => c!)
+                .ToList();
 
             var paged = transactions
                 .Skip((filter.Page - 1) * filter.PageSize)
@@ -426,7 +441,8 @@ namespace Mahfazti.Core.Services
                 Page = filter.Page,
                 PageSize = filter.PageSize,
                 TotalSpent = totalSpent,
-                TotalReceived = totalReceived
+                TotalReceived = totalReceived,
+                UnconvertedCurrencies = unconvertedCurrencies
             };
         }
 

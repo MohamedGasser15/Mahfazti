@@ -678,7 +678,15 @@ namespace Mahfazti.Core.Services
                     "Certificate principal balance cannot be modified directly through account edit.");
             }
 
-            if (string.Equals(entity.Type, "credit_card", StringComparison.OrdinalIgnoreCase) ||
+            var wasCreditCard = string.Equals(entity.Type, "credit_card", StringComparison.OrdinalIgnoreCase);
+            var isConvertingToCreditCard = !wasCreditCard &&
+                string.Equals(dto.Type, "credit_card", StringComparison.OrdinalIgnoreCase);
+
+            if (isConvertingToCreditCard)
+            {
+                ValidateCreditCardInputs(dto.Type, dto.Balance, dto.CreditLimit);
+            }
+            else if (wasCreditCard ||
                 string.Equals(dto.Type, "credit_card", StringComparison.OrdinalIgnoreCase))
             {
                 ValidateCreditCardInputs(dto.Type, entity.Balance, dto.CreditLimit);
@@ -715,7 +723,12 @@ namespace Mahfazti.Core.Services
             entity.Name = dto.Name.Trim();
             entity.Type = dto.Type.ToLowerInvariant();
             entity.Currency = string.IsNullOrWhiteSpace(dto.Currency) ? "EGP" : dto.Currency.ToUpperInvariant();
-            if (!IsMetalAccount(entity.Type) &&
+            if (isConvertingToCreditCard)
+            {
+                entity.Balance = dto.Balance;
+                entity.CreditBalanceConfirmed = dto.CreditBalanceConfirmed;
+            }
+            else if (!IsMetalAccount(entity.Type) &&
                 !string.Equals(entity.Type, "credit_card", StringComparison.OrdinalIgnoreCase))
             {
                 entity.Balance = dto.Balance;

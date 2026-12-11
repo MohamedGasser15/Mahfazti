@@ -9,5 +9,6 @@
         public int TotalPages => (int)Math.Ceiling((double)TotalCount / PageSize);
         public decimal? TotalSpent { get; set; }
         public decimal? TotalReceived { get; set; }
+        public List<string> UnconvertedCurrencies { get; set; } = new();
     }
 }
