@@ -494,7 +494,20 @@ void main() {
     await tester.tap(find.text('Retry'));
     expect(retried, isTrue);
 
-    // 3. Empty (< 2 points)
+    // 3a. Empty (0 points)
+    await _pump(
+      tester,
+      const WealthSplineChart(
+        points: [],
+        isDark: true,
+      ),
+      size: const Size(360, 240),
+      rtl: false,
+      dark: true,
+    );
+    expect(find.text('No historical trend data yet'), findsOneWidget);
+
+    // 3b. Single point renders flat horizontal LineChart with caption
     await _pump(
       tester,
       const WealthSplineChart(
@@ -505,7 +518,11 @@ void main() {
       rtl: false,
       dark: true,
     );
-    expect(find.text('No historical trend data yet'), findsOneWidget);
+    expect(find.byType(LineChart), findsOneWidget);
+    expect(
+      find.text('Current value only — no historical trend yet'),
+      findsOneWidget,
+    );
 
     // 4. Flat zero series renders actual LineChart
     await _pump(

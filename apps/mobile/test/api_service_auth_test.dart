@@ -176,4 +176,75 @@ void main() {
     expect(SharedPrefs.authToken, isNull);
     expect(SharedPrefs.refreshToken, isNull);
   });
+
+  test('Missing refresh token logs redacted diagnostic without leaking secrets and clears session', () async {
+    await SharedPrefs.removeRefreshToken();
+
+    final mainDio = Dio(BaseOptions(baseUrl: 'https://test.local'));
+    mainDio.httpClientAdapter = _MockAdapter((options) async {
+      return _jsonBody({'message': 'Unauthorized'}, 401);
+    });
+
+    final api = ApiService();
+    api.dioForTesting = mainDio;
+
+    await expectLater(
+      () => api.get('/api/Wallet/home', requiresAuth: true),
+      throwsA(isA<DioException>()),
+    );
+
+    expect(SharedPrefs.authToken, isNull);
+    final events = api.recentAuthDiagnostics;
+    expect(events, isNotEmpty);
+    expect(
+      events.any((e) => e.failureType == 'missing_local_token_pair'),
+      isTrue,
+    );
+    expect(
+      events.any((e) => e.reason == 'navigate_to_auth:refresh_rejected'),
+      isTrue,
+    );
+    expect(
+      events.every((e) => !e.toString().contains('expired-access')),
+      isTrue,
+    );
+  });
+
+  test('Retry 401 recovers if another concurrent request already rotated token', () async {
+    final mainDio = Dio(BaseOptions(baseUrl: 'https://test.local'));
+    int callCount = 0;
+    mainDio.httpClientAdapter = _MockAdapter((options) async {
+      callCount++;
+      final auth = options.headers['Authorization'] as String?;
+      if (auth == 'Bearer expired-access') {
+        return _jsonBody({'message': 'Unauthorized'}, 401);
+      }
+      if (auth == 'Bearer fresh-access') {
+        // Simulate another request rotating token before this retry reached server
+        await SharedPrefs.setAuthToken('newer-access');
+        return _jsonBody({'message': 'Stale'}, 401);
+      }
+      if (auth == 'Bearer newer-access') {
+        return _jsonBody({'ok': true}, 200);
+      }
+      return _jsonBody({'message': 'Unexpected'}, 500);
+    });
+
+    final refreshDio = Dio(BaseOptions(baseUrl: 'https://test.local'));
+    refreshDio.httpClientAdapter = _MockAdapter((options) async {
+      return _jsonBody({
+        'success': true,
+        'data': {'accessToken': 'fresh-access', 'refreshToken': 'fresh-refresh'},
+      }, 200);
+    });
+
+    final api = ApiService();
+    api.refreshDioForTesting = refreshDio;
+    api.dioForTesting = mainDio;
+
+    final response = await api.get('/api/Wallet/home', requiresAuth: true);
+    expect(response.statusCode, 200);
+    expect(callCount, 3);
+    expect(SharedPrefs.authToken, 'newer-access');
+  });
 }
