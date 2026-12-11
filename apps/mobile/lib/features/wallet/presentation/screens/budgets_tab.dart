@@ -1222,6 +1222,7 @@ class _BudgetsTabState extends State<BudgetsTab>
 
   Future<bool> _createCategoryFromBudgetFlow({
     required String name,
+    int? iconIndex,
     required String? groupId,
     required double budgetAmount,
     required bool isDarkMode,
@@ -1262,7 +1263,7 @@ class _BudgetsTabState extends State<BudgetsTab>
 
     setState(() => _isSaving = true);
     try {
-      await _repository.applyBudgetCategoryMutation(
+      final createdCategoryId = await _repository.applyBudgetCategoryMutation(
         nameAr: name,
         nameEn: name,
         changeGroup: true,
@@ -1274,6 +1275,15 @@ class _BudgetsTabState extends State<BudgetsTab>
         year: _selectedYear,
         scope: scope ?? BudgetApplyScope.thisMonth,
       );
+      if (iconIndex != null &&
+          iconIndex >= 0 &&
+          iconIndex <
+              CategoriesManagementScreen.availableCategoryIcons.length) {
+        CategoryIconHelper.setCustomIcon(
+          createdCategoryId,
+          CategoriesManagementScreen.availableCategoryIcons[iconIndex],
+        );
+      }
       await WalletCacheService.invalidateScopedBudget(
         userScope: _activeUserScope,
       );
@@ -2328,6 +2338,7 @@ class _BudgetsTabState extends State<BudgetsTab>
         }
         final ok = await _createCategoryFromBudgetFlow(
           name: trimmed,
+          iconIndex: iconIndex,
           groupId: groupId,
           budgetAmount: 0,
           isDarkMode: isDarkMode,

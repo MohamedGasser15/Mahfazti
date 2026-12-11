@@ -20,7 +20,6 @@ import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/navigation_service.dart';
-import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
 import 'package:my_wallet/core/widgets/app_shimmer.dart';
@@ -32,6 +31,7 @@ import 'package:my_wallet/features/wallet/data/repositories/category_repository.
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/asset_account_details_modal.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/hero_account_menu.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/inferred_wallet_label.dart';
 
 /// Full-screen Transactions View for Mahfazti.
@@ -64,6 +64,13 @@ class TransactionsPage extends StatefulWidget {
 
 /// Backward compatibility alias
 typedef TransactionsTab = TransactionsPage;
+
+typedef _AccountMenuSection = ({
+  String title,
+  String iconSystemName,
+  IconData icon,
+  List<AccountItem> accounts,
+});
 
 class _CategoryFilterItem {
   final int? id;
@@ -121,6 +128,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
   int _totalPages = 1;
   double? _serverTotalSpent;
   double? _serverTotalReceived;
+  List<String> _unconvertedCurrencies = const [];
   bool _hasSummaryTotals = false;
   bool _hasBuiltOnce = false;
   bool _isLoadingMore = false;
@@ -140,12 +148,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
   DateTime? _toDate;
   String _sortBy = 'newest'; // 'newest', 'oldest', 'highest'
 
-  String? _currencyCode;
-
   @override
   void initState() {
     super.initState();
-    SharedPrefs.currencyNotifier.addListener(_onCurrencyPreferenceChanged);
     if (widget.initialTransactions != null &&
         widget.initialTransactions!.isNotEmpty) {
       _transactions = List.from(widget.initialTransactions!);
@@ -153,7 +158,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
       _isLoading = false;
     }
 
-    _loadCurrency();
     _loadAccounts();
     _loadCategories();
     _loadTransactions(
@@ -174,7 +178,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
   @override
   void dispose() {
     _searchDebounce?.cancel();
-    SharedPrefs.currencyNotifier.removeListener(_onCurrencyPreferenceChanged);
     _syncSubscription?.cancel();
     _scrollController.dispose();
     _searchFocusNode.dispose();
@@ -183,26 +186,26 @@ class _TransactionsPageState extends State<TransactionsPage> {
     super.dispose();
   }
 
-  void _onCurrencyPreferenceChanged() {
-    if (mounted)
-      setState(() => _currencyCode = SharedPrefs.currencyNotifier.value);
-  }
-
   // ================== Helper Methods ==================
-
-  Future<void> _loadCurrency() async {
-    final code = await SharedPrefs.getCurrency();
-    if (mounted) {
-      setState(() {
-        _currencyCode = code ?? 'EGP';
-      });
-    }
-  }
 
   String _formatAmount(double amount) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    final symbol = getCurrencySymbol(_currencyCode ?? 'EGP', isAr: isAr);
+    final symbol = getCurrencySymbol('EGP', isAr: isAr);
     return '$symbol ${MoneyFormatter.format(amount)}';
+  }
+
+  String _formatTransactionAmount(
+    WalletTransaction transaction,
+    double amount, {
+    String? currencyCode,
+  }) {
+    final currency = (currencyCode ?? transaction.currency).trim().toUpperCase();
+    final code = currency.isEmpty ? 'EGP' : currency;
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final label = code == 'EGP'
+        ? getCurrencySymbol(code, isAr: isAr)
+        : code;
+    return '$label ${MoneyFormatter.format(amount)}';
   }
 
   Future<void> _loadAccounts() async {
@@ -271,11 +274,13 @@ class _TransactionsPageState extends State<TransactionsPage> {
         setState(() {
           _serverTotalSpent = null;
           _serverTotalReceived = null;
+          _unconvertedCurrencies = const [];
           _hasSummaryTotals = false;
         });
       } else {
         _serverTotalSpent = null;
         _serverTotalReceived = null;
+        _unconvertedCurrencies = const [];
         _hasSummaryTotals = false;
       }
     }
@@ -297,7 +302,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
           final cachedSpent = (cached['totalSpent'] as num?)?.toDouble();
           final cachedReceived = (cached['totalReceived'] as num?)?.toDouble();
           final hasCachedTotals =
-              cachedSpent != null && cachedReceived != null;
+              cachedSpent != null &&
+              cachedReceived != null &&
+              cached['unconvertedCurrencies'] is List;
 
           setState(() {
             _transactions = transactions;
@@ -306,6 +313,11 @@ class _TransactionsPageState extends State<TransactionsPage> {
             _totalPages = totalPages;
             _serverTotalSpent = cachedSpent;
             _serverTotalReceived = cachedReceived;
+            _unconvertedCurrencies = hasCachedTotals
+                ? (cached['unconvertedCurrencies'] as List)
+                    .map((e) => e.toString())
+                    .toList()
+                : const [];
             _hasSummaryTotals = hasCachedTotals;
             _isLoading = false;
             _errorMessage = null;
@@ -359,6 +371,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
           if (response.totalSpent != null) 'totalSpent': response.totalSpent,
           if (response.totalReceived != null)
             'totalReceived': response.totalReceived,
+          'unconvertedCurrencies': response.unconvertedCurrencies,
         };
         await WalletCacheService.saveTransactions(
           cacheData,
@@ -375,6 +388,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
           _totalPages = response.totalPages;
           _serverTotalSpent = response.totalSpent;
           _serverTotalReceived = response.totalReceived;
+          _unconvertedCurrencies = response.unconvertedCurrencies;
           _hasSummaryTotals = true;
           _isLoading = false;
           _errorMessage = null;
@@ -387,6 +401,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
           if (response.totalReceived != null) {
             _serverTotalReceived = response.totalReceived;
           }
+          _unconvertedCurrencies = response.unconvertedCurrencies;
           _isLoadingMore = false;
         }
       });
@@ -429,6 +444,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
         if (response.totalReceived != null) {
           _serverTotalReceived = response.totalReceived;
         }
+        _unconvertedCurrencies = response.unconvertedCurrencies;
         _isLoadingMore = false;
       });
     } catch (e) {
@@ -1107,7 +1123,46 @@ class _TransactionsPageState extends State<TransactionsPage> {
     }
   }
 
+  List<_AccountMenuSection> _accountMenuSections(bool isAr) {
+    final grouped = <HeroAccountMenuGroup?, List<AccountItem>>{};
+    for (final account in _accounts) {
+      if (account.isAll || account.isCertificate || account.isMetal) continue;
+      final group = classifyHeroAccountGroup(account);
+      (grouped[group] ??= []).add(account);
+    }
+
+    final sections = <_AccountMenuSection>[];
+    void addSection(
+      HeroAccountMenuGroup? group,
+      String title,
+      String iconSystemName,
+      IconData icon,
+    ) {
+      final accounts = grouped[group];
+      if (accounts == null || accounts.isEmpty) return;
+      sections.add((
+        title: title,
+        iconSystemName: iconSystemName,
+        icon: icon,
+        accounts: accounts,
+      ));
+    }
+
+    addSection(HeroAccountMenuGroup.spendable,
+        isAr ? 'متاح للإنفاق' : 'Spendable', 'banknote',
+        CupertinoIcons.money_dollar_circle);
+    addSection(HeroAccountMenuGroup.invested,
+        isAr ? 'مستثمر' : 'Invested', 'chart.line.uptrend.xyaxis',
+        CupertinoIcons.chart_bar_alt_fill);
+    addSection(HeroAccountMenuGroup.debt,
+        isAr ? 'ديون' : 'Debt', 'creditcard', CupertinoIcons.creditcard);
+    addSection(null, isAr ? 'حسابات أخرى' : 'Other accounts',
+        'square.grid.2x2', CupertinoIcons.square_grid_2x2);
+    return sections;
+  }
+
   Widget _buildAccountSelector(bool isDarkMode, bool isAr) {
+    final sections = _accountMenuSections(isAr);
     final accountActions = <IosContextMenuItem>[
       IosContextMenuAction(
         id: 'acc_all',
@@ -1116,13 +1171,20 @@ class _TransactionsPageState extends State<TransactionsPage> {
         icon: CupertinoIcons.creditcard,
         showTrailingCheckmark: _selectedAccountId == 'all',
       ),
-      for (final acc in _accounts)
-        IosContextMenuAction(
-          id: 'acc_${acc.id}',
-          title: acc.name,
-          iconSystemName: _sfSymbolForAccountType(acc.type),
-          icon: _getAccountIconData(acc.id.toString()),
-          showTrailingCheckmark: _selectedAccountId == acc.id.toString(),
+      for (final section in sections)
+        IosContextMenuSubmenu(
+          title: section.title,
+          iconSystemName: section.iconSystemName,
+          children: [
+            for (final acc in section.accounts)
+              IosContextMenuAction(
+                id: 'acc_${acc.id}',
+                title: acc.name,
+                iconSystemName: _sfSymbolForAccountType(acc.type),
+                icon: acc.icon,
+                showTrailingCheckmark: _selectedAccountId == acc.id.toString(),
+              ),
+          ],
         ),
     ];
 
@@ -1191,6 +1253,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 
   void _showAndroidAccountSheet(bool isDarkMode, bool isAr) {
+    final sections = _accountMenuSections(isAr);
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: isDarkMode ? const Color(0xFF18181B) : Colors.white,
@@ -1218,20 +1281,37 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     _handleAccountSelection('acc_all', isAr);
                   },
                 ),
-                for (final acc in _accounts)
-                  ListTile(
+                for (final section in sections)
+                  ExpansionTile(
+                    title: Text(section.title),
                     leading: Icon(
-                      _getAccountIconData(acc.id.toString()),
+                      section.icon,
                       color: isDarkMode ? Colors.white70 : Colors.black87,
                     ),
-                    title: Text(acc.name),
-                    trailing: _selectedAccountId == acc.id.toString()
-                        ? const Icon(Icons.check, color: Color(0xFF34C759))
-                        : null,
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      _handleAccountSelection('acc_${acc.id}', isAr);
-                    },
+                    initiallyExpanded: section.accounts.any(
+                      (account) => account.id == _selectedAccountId,
+                    ),
+                    children: [
+                      for (final acc in section.accounts)
+                        ListTile(
+                          contentPadding: const EdgeInsetsDirectional.only(
+                            start: 32,
+                            end: 20,
+                          ),
+                          leading: Icon(
+                            acc.icon,
+                            color: isDarkMode ? Colors.white70 : Colors.black87,
+                          ),
+                          title: Text(acc.name),
+                          trailing: _selectedAccountId == acc.id.toString()
+                              ? const Icon(Icons.check, color: Color(0xFF34C759))
+                              : null,
+                          onTap: () {
+                            Navigator.pop(sheetContext);
+                            _handleAccountSelection('acc_${acc.id}', isAr);
+                          },
+                        ),
+                    ],
                   ),
               ],
             ),
@@ -1856,6 +1936,18 @@ class _TransactionsPageState extends State<TransactionsPage> {
         ),
       ],
     ),
+        if (_unconvertedCurrencies.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            isAr
+                ? 'الإجمالي غير مكتمل · سعر صرف غير متاح: ${_unconvertedCurrencies.join('، ')}'
+                : 'Totals are incomplete · missing exchange rate: ${_unconvertedCurrencies.join(', ')}',
+            style: TextStyle(
+              fontSize: 11,
+              color: isDarkMode ? const Color(0xFFFBBF24) : const Color(0xFF92400E),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1911,6 +2003,11 @@ class _TransactionsPageState extends State<TransactionsPage> {
     WalletTransaction transaction,
     bool isIOS,
   ) {
+    if (transaction.isTransfer) {
+      return isIOS
+          ? CupertinoIcons.arrow_right_arrow_left
+          : Icons.swap_horiz_rounded;
+    }
     if (!isIOS) return transaction.icon;
 
     final cat = (transaction.categoryNameEn ?? '').toLowerCase();
@@ -2000,7 +2097,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 
   Widget _buildIosTopActions(bool isDarkMode, bool hasActiveDateFilter) {
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final iconColor = isDarkMode ? Colors.white : const Color(0xFF09090B);
 
     final dateActions = <IosContextMenuItem>[
@@ -2194,7 +2290,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final borderColor = AppSurfaces.border(isDarkMode);
     final cardBg = isDarkMode ? const Color(0xFF141418) : Colors.white;
     final iconColor = isDarkMode ? Colors.white : const Color(0xFF09090B);
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
 
     return Center(
       child: Padding(
@@ -2792,31 +2887,110 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final isIOS = Platform.isIOS;
     final isIncome = transaction.isDeposit;
     final isTransfer = transaction.isTransfer;
+    final selectedAccountId = int.tryParse(_selectedAccountId);
+    final transferIncoming =
+        isTransfer &&
+        selectedAccountId != null &&
+        transaction.toAccountId == selectedAccountId &&
+        transaction.accountId != selectedAccountId;
+    final transferOutgoing =
+        isTransfer && selectedAccountId != null && transaction.accountId == selectedAccountId;
+    final amountPrefix = isTransfer
+        ? (transferIncoming ? '+' : transferOutgoing ? '−' : '↔ ')
+        : (isIncome ? '+' : '−');
+    final amountColor = transferIncoming
+        ? (isDarkMode ? const Color(0xFF10B981) : const Color(0xFF059669))
+        : transferOutgoing
+        ? (isDarkMode ? const Color(0xFFEF4444) : const Color(0xFFDC2626))
+        : isTransfer
+        ? (isDarkMode ? const Color(0xFF60A5FA) : const Color(0xFF2563EB))
+        : isIncome
+        ? (isDarkMode ? const Color(0xFF10B981) : const Color(0xFF059669))
+        : (isDarkMode ? const Color(0xFFEF4444) : const Color(0xFFDC2626));
     final locale = Localizations.localeOf(context).languageCode;
     final isAr = locale == 'ar';
-    final displayTitle =
-        (transaction.description != null &&
-            transaction.description!.trim().isNotEmpty)
-        ? transaction.description!.trim()
-        : transaction.title;
-    final typeLabel = isTransfer
-        ? (isAr ? 'تحويل' : 'Transfer')
-        : (isIncome
-              ? (isAr ? 'دخل' : 'Income')
-              : (isAr ? 'مصروف' : 'Expense'));
-    final typeColor = isTransfer
-        ? (isDarkMode ? const Color(0xFF60A5FA) : const Color(0xFF2563EB))
-        : (isIncome
-              ? (isDarkMode
-                    ? const Color(0xFF10B981)
-                    : const Color(0xFF059669))
-              : (isDarkMode
-                    ? const Color(0xFFF87171)
-                    : const Color(0xFFDC2626)));
-    final typeBg = typeColor.withValues(alpha: isDarkMode ? 0.14 : 0.10);
+    final description = transaction.description?.trim() ?? '';
     final categoryName = isAr
         ? (transaction.categoryNameAr ?? transaction.categoryNameEn ?? '')
         : (transaction.categoryNameEn ?? transaction.categoryNameAr ?? '');
+    final displayTitle = description.isNotEmpty
+        ? description
+        : (transaction.title.isNotEmpty ? transaction.title : categoryName);
+    final showCategorySubtitle =
+        description.isNotEmpty &&
+        categoryName.isNotEmpty &&
+        description != categoryName.trim();
+    AccountItem? transactionAccount;
+    for (final account in _accounts) {
+      if (account.id == transaction.accountId?.toString()) {
+        transactionAccount = account;
+        break;
+      }
+    }
+    AccountItem? destinationAccount;
+    if (isTransfer) {
+      for (final account in _accounts) {
+        if (account.id == transaction.toAccountId?.toString()) {
+          destinationAccount = account;
+          break;
+        }
+      }
+    }
+    final sourceName = transactionAccount?.name ?? transaction.accountName;
+    final destinationName = destinationAccount?.name ?? transaction.toAccountName;
+    final hasDestinationAmount =
+        transferIncoming &&
+        destinationAccount != null &&
+        transaction.destinationAmount != null;
+    final displayAmount = hasDestinationAmount
+        ? transaction.destinationAmount!
+        : transaction.amount;
+    final displayCurrency = hasDestinationAmount
+        ? destinationAccount.currency
+        : null;
+    final showAccountLabel =
+        _selectedAccountId == 'all' &&
+        (sourceName?.trim().isNotEmpty == true ||
+            destinationName?.trim().isNotEmpty == true);
+    final showTransferFee =
+        transaction.transferFee > 0 &&
+        (!isTransfer || _selectedAccountId == 'all' || transferOutgoing);
+
+    Widget accountLabel() {
+      if (isTransfer &&
+          sourceName?.trim().isNotEmpty == true &&
+          destinationName?.trim().isNotEmpty == true) {
+        final color = isDarkMode ? const Color(0xFFA1A1AA) : const Color(0xFF71717A);
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(transactionAccount?.icon ?? Icons.account_balance_wallet_outlined,
+                size: 11.5, color: color),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(sourceName!.trim(), maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: color)),
+            ),
+            Text(isAr ? ' ← ' : ' → ', style: TextStyle(fontSize: 11, color: color)),
+            Icon(destinationAccount?.icon ?? Icons.account_balance_wallet_outlined,
+                size: 11.5, color: color),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(destinationName!.trim(), maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: color)),
+            ),
+          ],
+        );
+      }
+      return InferredWalletLabel(
+        transaction: transaction,
+        isDarkMode: isDarkMode,
+        accountName: sourceName ?? destinationName,
+        accountIcon: transactionAccount?.icon ?? destinationAccount?.icon,
+      );
+    }
     final assetIdMatch = RegExp(
       r'asset_id:(\d+)',
     ).firstMatch(transaction.tags ?? '');
@@ -2994,51 +3168,25 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 1.5,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: typeBg,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      typeLabel,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w700,
-                                        color: typeColor,
-                                      ),
-                                    ),
+                              if (showCategorySubtitle) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  categoryName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: isDarkMode
+                                        ? Colors.grey[400]
+                                        : Colors.grey[600],
                                   ),
-                                  if (categoryName.isNotEmpty) ...[
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        categoryName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w500,
-                                          color: isDarkMode
-                                              ? Colors.grey[400]
-                                              : Colors.grey[600],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              const SizedBox(height: 3),
-                              InferredWalletLabel(
-                                transaction: transaction,
-                                isDarkMode: isDarkMode,
-                              ),
+                                ),
+                              ],
+                              if (showAccountLabel) ...[
+                                const SizedBox(height: 3),
+                                accountLabel(),
+                              ],
                             ],
                           ),
                         ),
@@ -3051,19 +3199,13 @@ class _TransactionsPageState extends State<TransactionsPage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              '${isIncome ? '+' : '-'}${_formatAmount(transaction.amount)}',
+                              '$amountPrefix${_formatTransactionAmount(transaction, displayAmount, currencyCode: displayCurrency)}',
                               textDirection: ui.TextDirection.ltr,
                               style: TextStyle(
                                 fontSize: 16.5,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.4,
-                                color: isIncome
-                                    ? (isDarkMode
-                                          ? const Color(0xFF10B981)
-                                          : const Color(0xFF059669))
-                                    : (isDarkMode
-                                          ? Colors.white
-                                          : const Color(0xFF18181B)),
+                                color: amountColor,
                               ),
                             ),
                             const SizedBox(height: 3),
@@ -3077,6 +3219,20 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                     : Colors.black.withValues(alpha: 0.5),
                               ),
                             ),
+                            if (showTransferFee) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                '${isAr ? 'رسوم' : 'Fee'} −${_formatTransactionAmount(transaction, transaction.transferFee)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: isDarkMode
+                                      ? const Color(0xFFEF4444)
+                                      : const Color(0xFFDC2626),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ],
@@ -3133,51 +3289,25 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 1.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: typeBg,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        typeLabel,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700,
-                                          color: typeColor,
-                                        ),
-                                      ),
+                                if (showCategorySubtitle) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    categoryName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: isDarkMode
+                                          ? Colors.grey[400]
+                                          : Colors.grey[600],
                                     ),
-                                    if (categoryName.isNotEmpty) ...[
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Text(
-                                          categoryName,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w500,
-                                            color: isDarkMode
-                                                ? Colors.grey[400]
-                                                : Colors.grey[600],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                const SizedBox(height: 3),
-                                InferredWalletLabel(
-                                  transaction: transaction,
-                                  isDarkMode: isDarkMode,
-                                ),
+                                  ),
+                                ],
+                                if (showAccountLabel) ...[
+                                  const SizedBox(height: 3),
+                                  accountLabel(),
+                                ],
                               ],
                             ),
                           ),
@@ -3190,19 +3320,13 @@ class _TransactionsPageState extends State<TransactionsPage> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                '${isIncome ? '+' : '-'}${_formatAmount(transaction.amount)}',
+                                '$amountPrefix${_formatTransactionAmount(transaction, displayAmount, currencyCode: displayCurrency)}',
                                 textDirection: ui.TextDirection.ltr,
                                 style: TextStyle(
                                   fontSize: 16.5,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: -0.4,
-                                  color: isIncome
-                                      ? (isDarkMode
-                                            ? const Color(0xFF10B981)
-                                            : const Color(0xFF059669))
-                                      : (isDarkMode
-                                            ? Colors.white
-                                            : const Color(0xFF18181B)),
+                                    color: amountColor,
                                 ),
                               ),
                               const SizedBox(height: 3),
@@ -3219,6 +3343,20 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                       : Colors.black.withValues(alpha: 0.5),
                                 ),
                               ),
+                              if (showTransferFee) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  '${isAr ? 'رسوم' : 'Fee'} −${_formatTransactionAmount(transaction, transaction.transferFee)}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDarkMode
+                                        ? const Color(0xFFEF4444)
+                                        : const Color(0xFFDC2626),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                         ],
@@ -3278,7 +3416,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 
   void _showDeleteDialog(WalletTransaction transaction) {
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final isAssetSaleTx = (transaction.tags?.contains('asset_sale') ?? false) ||
         (transaction.tags?.contains('asset_liquidation') ?? false);
     final confirmMsg = isAssetSaleTx
@@ -3384,7 +3521,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final transactionDate = DateTime(date.year, date.month, date.day);
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final locale = context.l10n.enUs;
 
     final isToday = transactionDate == today;

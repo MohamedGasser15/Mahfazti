@@ -35,6 +35,7 @@ HeroAccountMenuGroup? classifyHeroAccountGroup(AccountItem account) {
   }
 
   if (account.isAsset ||
+      typeLower == 'portfolio' ||
       typeLower == 'investment' ||
       account.propertyCategory != null) {
     return HeroAccountMenuGroup.invested;

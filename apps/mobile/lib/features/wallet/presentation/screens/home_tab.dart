@@ -52,6 +52,7 @@ import 'package:my_wallet/features/wallet/data/repositories/bank_repository.dart
 import 'package:my_wallet/features/wallet/data/models/voice_expense_model.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/category_repository.dart';
+import 'package:my_wallet/features/wallet/data/repositories/credit_card_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/add_account_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/bank_picker_screen.dart';
@@ -1626,6 +1627,18 @@ abstract class _HomeTabState extends State<HomeTab>
       );
     }
 
+    final hasExplicitBank =
+        (normType == 'bank' ||
+            normType == 'creditcard' ||
+            normType == 'credit') &&
+        detectedBankLogo != null &&
+        detectedBankLogo.isNotEmpty;
+    final hasExplicitWallet =
+        (normType == 'ewallet' || normType == 'wallet') &&
+        detectedWallet != null &&
+        detectedWallet.isNotEmpty &&
+        detectedWallet != 'other';
+
     final hasCustomIcon =
         item.icon != Icons.account_balance_rounded &&
         item.icon != Icons.account_balance_wallet_rounded &&
@@ -1634,7 +1647,11 @@ abstract class _HomeTabState extends State<HomeTab>
         item.icon != Icons.payments_rounded &&
         item.icon != Icons.savings_outlined &&
         item.icon != Icons.savings_rounded;
-    if (hasCustomIcon && !item.isAll && !item.isMetal) {
+    if (hasCustomIcon &&
+        !item.isAll &&
+        !item.isMetal &&
+        !hasExplicitBank &&
+        !hasExplicitWallet) {
       return buildFallback(item.icon);
     }
 

@@ -11451,6 +11451,17 @@ mixin _HomeTabWidgets on _HomeTabState {
     final categoryName = locale == 'ar'
         ? (transaction.categoryNameAr ?? transaction.categoryNameEn ?? '')
         : (transaction.categoryNameEn ?? transaction.categoryNameAr ?? '');
+    final showCategorySubtitle =
+        categoryName.isNotEmpty &&
+        transaction.title.trim().isNotEmpty &&
+        transaction.title.trim() != categoryName.trim();
+    AccountItem? transactionAccount;
+    for (final account in _accounts) {
+      if (account.id == transaction.accountId?.toString()) {
+        transactionAccount = account;
+        break;
+      }
+    }
     final assetIdMatch = RegExp(
       r'asset_id:(\d+)',
     ).firstMatch(transaction.tags ?? '');
@@ -11616,7 +11627,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                                   letterSpacing: -0.2,
                                 ),
                               ),
-                              if (categoryName.isNotEmpty) ...[
+                              if (showCategorySubtitle) ...[
                                 const SizedBox(height: 3),
                                 Text(
                                   categoryName,
@@ -11631,11 +11642,15 @@ mixin _HomeTabWidgets on _HomeTabState {
                                   ),
                                 ),
                               ],
-                              const SizedBox(height: 2),
-                              InferredWalletLabel(
-                                transaction: transaction,
-                                isDarkMode: isDarkMode,
-                              ),
+                              if (_selectedAccountId == 'all') ...[
+                                const SizedBox(height: 2),
+                                InferredWalletLabel(
+                                  transaction: transaction,
+                                  isDarkMode: isDarkMode,
+                                  accountName: transactionAccount?.name,
+                                  accountIcon: transactionAccount?.icon,
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -11730,7 +11745,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                                     letterSpacing: -0.2,
                                   ),
                                 ),
-                                if (categoryName.isNotEmpty) ...[
+                                if (showCategorySubtitle) ...[
                                   const SizedBox(height: 3),
                                   Text(
                                     categoryName,
@@ -11745,11 +11760,15 @@ mixin _HomeTabWidgets on _HomeTabState {
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 2),
-                                InferredWalletLabel(
-                                  transaction: transaction,
-                                  isDarkMode: isDarkMode,
-                                ),
+                                if (_selectedAccountId == 'all') ...[
+                                  const SizedBox(height: 2),
+                                  InferredWalletLabel(
+                                    transaction: transaction,
+                                    isDarkMode: isDarkMode,
+                                    accountName: transactionAccount?.name,
+                                    accountIcon: transactionAccount?.icon,
+                                  ),
+                                ],
                               ],
                             ),
                           ),
