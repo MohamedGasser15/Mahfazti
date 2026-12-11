@@ -354,6 +354,7 @@ class TransactionListResponse extends Equatable {
   final int totalPages;
   final double? totalSpent;
   final double? totalReceived;
+  final List<String> unconvertedCurrencies;
 
   const TransactionListResponse({
     required this.transactions,
@@ -363,6 +364,7 @@ class TransactionListResponse extends Equatable {
     required this.totalPages,
     this.totalSpent,
     this.totalReceived,
+    this.unconvertedCurrencies = const [],
   });
 
   factory TransactionListResponse.fromJson(Map<String, dynamic> json) {
@@ -376,6 +378,10 @@ class TransactionListResponse extends Equatable {
       totalPages: json['totalPages'],
       totalSpent: (json['totalSpent'] as num?)?.toDouble(),
       totalReceived: (json['totalReceived'] as num?)?.toDouble(),
+      unconvertedCurrencies: (json['unconvertedCurrencies'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
     );
   }
 
@@ -388,6 +394,7 @@ class TransactionListResponse extends Equatable {
     totalPages,
     totalSpent,
     totalReceived,
+    unconvertedCurrencies,
   ];
 }
 

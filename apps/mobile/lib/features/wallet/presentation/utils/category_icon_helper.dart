@@ -1,6 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class CategoryMeta {
   final IconData icon;
@@ -12,12 +15,49 @@ class CategoryMeta {
 class CategoryIconHelper {
   CategoryIconHelper._();
 
+  static const String _prefsKey = 'category_custom_icons_v1';
   static final Map<int, IconData> _customIcons = {};
   static final Map<int, Color> _customColors = {};
+
+  static Future<void> loadCustomIcons(List<IconData> catalog) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final byCodePoint = <int, IconData>{
+        for (final icon in catalog) icon.codePoint: icon,
+      };
+      for (final entry in decoded.entries) {
+        final catId = int.tryParse(entry.key.toString());
+        final codePoint = entry.value is num
+            ? (entry.value as num).toInt()
+            : int.tryParse(entry.value.toString());
+        if (catId == null || codePoint == null) continue;
+        final icon = byCodePoint[codePoint];
+        if (icon != null) {
+          _customIcons[catId] = icon;
+        }
+      }
+    } catch (_) {}
+  }
 
   static void setCustomIcon(int catId, IconData icon, [Color? color]) {
     _customIcons[catId] = icon;
     if (color != null) _customColors[catId] = color;
+    unawaited(_persistCustomIcons());
+  }
+
+  static Future<void> _persistCustomIcons() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final payload = <String, int>{
+        for (final entry in _customIcons.entries)
+          entry.key.toString(): entry.value.codePoint,
+      };
+      await prefs.setString(_prefsKey, jsonEncode(payload));
+    } catch (_) {}
   }
 
   /// Material glyph → closest Cupertino glyph (iOS look).

@@ -837,6 +837,35 @@ class AccountRepository {
         await _cacheLocalAccounts(list);
       }
 
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final customStr = prefs.getString('wallet_custom_accounts');
+        if (customStr != null) {
+          final decoded = jsonDecode(customStr);
+          if (decoded is List) {
+            final customList = decoded
+                .whereType<Map<String, dynamic>>()
+                .map(AccountItem.fromJson)
+                .toList();
+            final cIdx = customList.indexWhere((a) => a.id == updated.id);
+            if (cIdx >= 0) {
+              customList[cIdx] = updated;
+              if (updated.isMain) {
+                for (var i = 0; i < customList.length; i++) {
+                  if (i != cIdx) {
+                    customList[i] = customList[i].copyWith(isMain: false);
+                  }
+                }
+              }
+              await prefs.setString(
+                'wallet_custom_accounts',
+                jsonEncode(customList.map((a) => a.toJson()).toList()),
+              );
+            }
+          }
+        }
+      } catch (_) {}
+
       WalletDataSyncService.notifyDataChanged();
       return updated;
     } on DioException catch (e) {

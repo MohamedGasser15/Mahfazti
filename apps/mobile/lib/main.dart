@@ -15,7 +15,9 @@ import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:my_wallet/firebase_options.dart';
 import 'package:my_wallet/core/services/push_notification_service.dart';
+import 'package:my_wallet/features/settings/presentation/screens/categories_management_screen.dart';
 import 'package:my_wallet/features/splash/presentation/screens/splash_screen.dart';
+import 'package:my_wallet/features/wallet/presentation/utils/category_icon_helper.dart';
 import 'package:my_wallet/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
@@ -46,6 +48,9 @@ void main() async {
     debugPrint('Firebase initialization failed: $e');
   }
   await SharedPrefs.init();
+  await CategoryIconHelper.loadCustomIcons(
+    CategoriesManagementScreen.availableCategoryIcons,
+  );
   await ThemeService.init();
   await LanguageService.init();
   await LiquidGlassWidgets.initialize();
