@@ -429,8 +429,9 @@ public class PreciousMetalsServiceTests
                 Content = new StringContent(JsonSerializer.Serialize(new { rates = new Dictionary<string, decimal> { ["EGP"] = 50.0m, ["USD"] = 1.0m } }))
             });
 
-        // Set invalid path where writing will fail
-        var invalidPath = Path.Combine("/non_existent_system_dir_xyz", "forbidden.json");
+        // Set invalid path where writing will fail (a file cannot be a parent directory on any OS)
+        var blockingFile = Path.GetTempFileName();
+        var invalidPath = Path.Combine(blockingFile, "forbidden.json");
         PreciousMetalsService.SetCustomStorageFilePathForTesting(invalidPath);
 
         try
@@ -443,6 +444,7 @@ public class PreciousMetalsServiceTests
         finally
         {
             PreciousMetalsService.SetCustomStorageFilePathForTesting(null);
+            if (File.Exists(blockingFile)) File.Delete(blockingFile);
         }
     }
 }
