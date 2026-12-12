@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:my_wallet/core/constants/api_constants.dart';
 import 'package:my_wallet/core/constants/app_constants.dart';
 import 'package:my_wallet/core/constants/app_routes.dart';
-import 'package:my_wallet/core/services/wallet_cache_service.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
 import 'package:my_wallet/core/utils/navigation_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 
@@ -286,11 +286,15 @@ class ApiService {
           if (payload is Map) {
             final newAccess = payload['accessToken'] as String?;
             final newRefresh = payload['refreshToken'] as String?;
-            if (newAccess != null && newAccess.isNotEmpty) {
+            if (newAccess != null &&
+                newAccess.isNotEmpty &&
+                newRefresh != null &&
+                newRefresh.isNotEmpty) {
+              // The server revokes the old refresh token on rotation. Persist
+              // the replacement first so an app suspension cannot leave a
+              // new access token paired with the revoked refresh token.
+              await SharedPrefs.setRefreshToken(newRefresh);
               await SharedPrefs.setAuthToken(newAccess);
-              if (newRefresh != null && newRefresh.isNotEmpty) {
-                await SharedPrefs.setRefreshToken(newRefresh);
-              }
               if (kDebugMode) {
                 debugPrint('ApiService: token refresh succeeded');
               }
@@ -390,10 +394,10 @@ class ApiService {
     );
 
     try {
+      await OfflineSessionService.clearActiveUserCache();
       await SharedPrefs.removeAuthToken();
       await SharedPrefs.removeRefreshToken();
       await SharedPrefs.removeUserData();
-      await WalletCacheService.invalidateAll();
 
       if (NavigationService.context != null) {
         NavigationService.navigateAndRemoveUntil(AppRoutes.email);

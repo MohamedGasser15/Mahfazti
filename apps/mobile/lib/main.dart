@@ -5,6 +5,7 @@ import 'package:my_wallet/core/constants/app_routes.dart';
 import 'package:my_wallet/core/services/app_lock_service.dart';
 import 'package:my_wallet/core/services/hide_balance_service.dart';
 import 'package:my_wallet/core/services/theme_service.dart';
+import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/services/watch_service.dart';
 import 'package:my_wallet/core/themes/app_theme.dart';
 import 'package:my_wallet/core/utils/language_service.dart';
@@ -78,6 +79,7 @@ class _MyWalletAppState extends State<MyWalletApp> {
     super.initState();
     _loadInitialLocale();
     LanguageService.localeNotifier.addListener(_onLocaleChanged);
+    WalletDataSyncService.ensureConnectivityObserverStarted();
   }
 
   Future<void> _loadInitialLocale() async {
