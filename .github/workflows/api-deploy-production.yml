@@ -197,6 +197,11 @@ jobs:
       url: ${{ vars.PRODUCTION_API_URL }}
 
     steps:
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
       - name: Download sanitized release package
         uses: actions/download-artifact@v4
         with:
@@ -235,27 +240,60 @@ jobs:
             throw "PRODUCTION_DB_MIGRATION_CHECK_CONN is required for live, read-only migration verification."
           }
 
-          Add-Type -Path "./deploy-package/Microsoft.Data.SqlClient.dll"
-          $conn = New-Object Microsoft.Data.SqlClient.SqlConnection($env:DB_MIGRATION_CHECK_CONN)
-          try {
-            $conn.Open()
-            $cmd = $conn.CreateCommand()
-            $cmd.CommandText = "SELECT [MigrationId] FROM [dbo].[__EFMigrationsHistory] ORDER BY [MigrationId]"
-            $reader = $cmd.ExecuteReader()
-            $liveIds = [System.Collections.Generic.List[string]]::new()
-            try {
-              while ($reader.Read()) { $liveIds.Add($reader.GetString(0)) }
-            } finally {
-              $reader.Dispose()
-            }
-          } finally {
-            $conn.Dispose()
+          New-Item -ItemType Directory -Force -Path "./mig-check" | Out-Null
+          @'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net10.0</TargetFramework>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.3" />
+            </ItemGroup>
+          </Project>
+          '@ | Set-Content -Path "./mig-check/mig-check.csproj" -Encoding utf8
+
+          @'
+          using System;
+          using System.Collections.Generic;
+          using System.Linq;
+          using Microsoft.Data.SqlClient;
+
+          var connStr = Environment.GetEnvironmentVariable("DB_MIGRATION_CHECK_CONN");
+          var repoIds = (Environment.GetEnvironmentVariable("REPOSITORY_MIGRATIONS") ?? "")
+              .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+              .ToList();
+
+          var liveIds = new List<string>();
+          using (var conn = new SqlConnection(connStr))
+          {
+              conn.Open();
+              using var cmd = conn.CreateCommand();
+              cmd.CommandText = "SELECT [MigrationId] FROM [dbo].[__EFMigrationsHistory] ORDER BY [MigrationId]";
+              using var reader = cmd.ExecuteReader();
+              while (reader.Read())
+              {
+                  liveIds.Add(reader.GetString(0));
+              }
           }
-          $repoIds = @($env:REPOSITORY_MIGRATIONS.Split(','))
-          if ($repoIds.Count -ne $liveIds.Count -or ($repoIds -join ',') -cne ($liveIds -join ',')) {
-            throw "Live production migration set differs from repository migrations. Blocking deployment."
+
+          if (repoIds.Count != liveIds.Count || !repoIds.SequenceEqual(liveIds, StringComparer.Ordinal))
+          {
+              var missing = repoIds.Except(liveIds, StringComparer.Ordinal).ToList();
+              var extra = liveIds.Except(repoIds, StringComparer.Ordinal).ToList();
+              Console.Error.WriteLine($"Live migration mismatch! DB={liveIds.Count}, Repo={repoIds.Count}, Missing={string.Join(",", missing)}, Extra={string.Join(",", extra)}");
+              Environment.Exit(1);
           }
-          Write-Host "Verified all $($liveIds.Count) production migration IDs, including $latestMigration."
+
+          Console.WriteLine($"Verified all {liveIds.Count} production migration IDs in exact order, including {liveIds.LastOrDefault()}.");
+          '@ | Set-Content -Path "./mig-check/Program.cs" -Encoding utf8
+
+          dotnet run --project "./mig-check/mig-check.csproj"
+          $rc = $LASTEXITCODE
+          Remove-Item -Path "./mig-check" -Recurse -Force -ErrorAction SilentlyContinue
+          if ($rc -ne 0) {
+            throw "Live production migration verification failed with exit code $rc."
+          }
 
       - name: Ensure MSDeploy (Web Deploy V3) is available
         shell: pwsh
