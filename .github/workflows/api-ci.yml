@@ -76,9 +76,11 @@ jobs:
           fi
 
       - name: Build solution (Release)
+        if: ${{ !cancelled() }}
         run: dotnet build apps/api/Mahfazti.slnx --configuration Release --no-restore
 
       - name: Verify EF Core migration model consistency
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           ASPNETCORE_ENVIRONMENT: Development
@@ -92,6 +94,7 @@ jobs:
             --no-build
 
       - name: Run xUnit tests
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           ASPNETCORE_ENVIRONMENT: Testing

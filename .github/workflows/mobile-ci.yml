@@ -71,6 +71,7 @@ jobs:
         run: flutter analyze
 
       - name: Run Flutter automated tests
+        if: ${{ !cancelled() }}
         working-directory: apps/mobile
         run: flutter test --reporter expanded
 
