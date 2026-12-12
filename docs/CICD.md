@@ -77,14 +77,14 @@ Mahfazti uses four independent GitHub Actions workflows in `.github/workflows/`:
 Production deployment (`api-deploy-production.yml`) is **disabled by default** (`workflow_dispatch` only + `vars.ENABLE_PRODUCTION_DEPLOY == 'true'`).
 
 When enabled and approved:
-1. Configure **Required Reviewers** and **Deployment Branches (`main` and `Development`)** on the GitHub `Production` environment.
-2. Merge `Development` → `main` via Pull Request after all CI checks pass (`main` is the preferred production release source).
-3. Run **Deploy API to MonsterASP (Production)** via `workflow_dispatch` on `main` (or `Development` with explicit `confirm_development_deploy=true`), providing:
+1. Configure **Required Reviewers** and **Deployment Branches** on the GitHub `Production` environment (`Development` is currently allowed; add `main` when ready to release from `main`).
+2. Merge feature PRs into `Development` after all 5 CI checks pass (and later `Development` → `main` for production releases).
+3. Run **Deploy API to MonsterASP (Production)** via `workflow_dispatch` on `Development` (with `confirm_development_deploy=true`) or `main`, providing:
    - `expected_sha`: target commit SHA (must match the current HEAD of the selected branch).
-   - `confirm_migrations_applied`: `true` only if you have already applied pending SQL migrations manually.
-   - `confirm_development_deploy`: `true` only when explicitly deploying from `Development`.
+   - `confirmed_applied_migration`: exact EF Core migration ID confirmed applied on the production DB (must match both `PRODUCTION_APPLIED_MIGRATION` and the repository's latest migration; there is no boolean bypass).
+   - `confirm_development_deploy`: `true` when deploying from `Development`.
 4. Approve the deployment prompt in the `Production` environment.
-5. The workflow verifies that `.NET Build, Security Scan & Test` and `.NET Sanitized Publish Artifact` succeeded for `expected_sha`, enforces `PRODUCTION_APPLIED_MIGRATION`, syncs via MSDeploy (`-enableRule:AppOffline`, `-enableRule:DoNotDeleteRule`), and verifies `GET /health` returns HTTP `200`.
+5. The workflow verifies `.NET Build, Security Scan & Test` and `.NET Sanitized Publish Artifact` succeeded for `expected_sha`, enforces the fail-closed migration gate (plus optional read-only `__EFMigrationsHistory` verification when `PRODUCTION_DB_MIGRATION_CHECK_CONN` is configured), syncs via MSDeploy (`-enableRule:AppOffline`, `-enableRule:DoNotDeleteRule`, and `-skip` rules for `appsettings*.json`, `firebase-adminsdk.json`, `wwwroot\uploads`, `App_Data`, `DataProtection-Keys`, and `logs`), and verifies `GET /health` returns HTTP `200` with `status == "healthy"`.
 
 ---
 

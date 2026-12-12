@@ -7,11 +7,10 @@ on:
         description: 'Expected commit SHA on main or Development to deploy'
         required: true
         type: string
-      confirm_migrations_applied:
-        description: 'Confirm latest EF Core migration has been manually applied to production DB'
-        required: false
-        type: boolean
-        default: false
+      confirmed_applied_migration:
+        description: 'Exact EF Core migration ID confirmed applied on the production DB'
+        required: true
+        type: string
       confirm_development_deploy:
         description: 'Required ONLY if deploying from Development instead of main'
         required: false
@@ -84,7 +83,7 @@ jobs:
             Accept = "application/vnd.github+json"
             "User-Agent" = "mahfazti-deploy-gate"
           }
-          $url = "https://api.github.com/repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs"
+          $url = "https://api.github.com/repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs?per_page=100"
           $resp = Invoke-RestMethod -Uri $url -Headers $headers
           $required = @(".NET Build, Security Scan & Test", ".NET Sanitized Publish Artifact")
           foreach ($name in $required) {
@@ -138,18 +137,31 @@ jobs:
       - name: Sanitize and scan release artifact
         shell: pwsh
         run: |
-          Remove-Item -Path "./publish/appsettings.Development.json" -Force -ErrorAction SilentlyContinue
-          Remove-Item -Path "./publish/appsettings.Production.json" -Force -ErrorAction SilentlyContinue
-          Remove-Item -Path "./publish/appsettings.json" -Force -ErrorAction SilentlyContinue
+          Remove-Item -Path "./publish/appsettings*.json" -Force -ErrorAction SilentlyContinue
           Remove-Item -Path "./publish/*firebase-adminsdk*.json" -Force -ErrorAction SilentlyContinue
+          Remove-Item -Path "./publish/.env*" -Force -ErrorAction SilentlyContinue
           Remove-Item -Path "./publish/*.log" -Force -ErrorAction SilentlyContinue
           Remove-Item -Path "./publish/*.pubxml*" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item -Path "./publish/*.mdf","./publish/*.db","./publish/*.sqlite" -Force -ErrorAction SilentlyContinue
 
           if (-not (Test-Path "./publish/Mahfazti.Api.dll")) {
             throw "Mahfazti.Api.dll is missing from sanitized publish output."
           }
 
-          $hits = Select-String -Path "./publish/*.json","./publish/*.config" -Pattern '(BEGIN PRIVATE KEY|sk_live_|sk_test_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9]{20,}|GOCSPX-[A-Za-z0-9\-_]{15,}|AIza[0-9A-Za-z\-_]{20,})' -ErrorAction SilentlyContinue
+          $sensitiveFiles = Get-ChildItem -Path "./publish" -Recurse -File | Where-Object {
+            $_.Name -like "*firebase-adminsdk*" -or
+            $_.Name -like "appsettings*.json" -or
+            $_.Name -like ".env*" -or
+            $_.Extension -in @(".pfx", ".p12", ".key", ".pem", ".mdf", ".db", ".sqlite") -or
+            $_.Name -like "*.pubxml*"
+          }
+          if ($sensitiveFiles) {
+            $names = ($sensitiveFiles | ForEach-Object { $_.FullName }) -join ", "
+            throw "Sensitive files detected in publish output: $names"
+          }
+
+          $scanFiles = Get-ChildItem -Path "./publish" -Recurse -File -Include *.json,*.config,*.xml
+          $hits = $scanFiles | Select-String -Pattern '(BEGIN PRIVATE KEY|sk_live_|sk_test_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9]{20,}|GOCSPX-[A-Za-z0-9\-_]{15,}|AIza[0-9A-Za-z\-_]{20,}|Password=|User Id=)' -ErrorAction SilentlyContinue
           if ($hits) {
             throw "Potential secret detected in publish output."
           }
@@ -180,30 +192,55 @@ jobs:
       url: ${{ vars.PRODUCTION_API_URL }}
 
     steps:
+      - name: Download sanitized release package
+        uses: actions/download-artifact@v4
+        with:
+          name: mahfazti-api-prod-package
+          path: ./deploy-package
+
       - name: Enforce fail-closed database migration gate
         shell: pwsh
+        env:
+          DB_MIGRATION_CHECK_CONN: ${{ secrets.PRODUCTION_DB_MIGRATION_CHECK_CONN }}
         run: |
-          $latestMigration = "${{ needs.prepare-and-validate.outputs.latest_migration }}"
-          $appliedMigration = "${{ vars.PRODUCTION_APPLIED_MIGRATION }}"
-          $confirmed = "${{ inputs.confirm_migrations_applied }}"
+          $latestMigration = "${{ needs.prepare-and-validate.outputs.latest_migration }}".Trim()
+          $appliedMigration = "${{ vars.PRODUCTION_APPLIED_MIGRATION }}".Trim()
+          $confirmedMigration = "${{ inputs.confirmed_applied_migration }}".Trim()
 
           if ([string]::IsNullOrWhiteSpace($latestMigration)) {
             Write-Host "::error::Latest repository migration ID was not resolved. Blocking deployment."
             exit 1
           }
 
-          if (($appliedMigration -ne $latestMigration) -and ($confirmed -ne "true")) {
-            Write-Host "::error::Production migration gate blocked deployment. Latest migration: '$latestMigration'. Recorded PRODUCTION_APPLIED_MIGRATION: '$appliedMigration'. Back up the production DB, apply idempotent SQL migrations manually, and update PRODUCTION_APPLIED_MIGRATION (or set confirm_migrations_applied=true)."
+          if ($appliedMigration -ne $latestMigration) {
+            Write-Host "::error::Production migration gate blocked deployment. Latest migration: '$latestMigration'. Recorded PRODUCTION_APPLIED_MIGRATION: '$appliedMigration'. Apply idempotent SQL migrations manually after backup and update PRODUCTION_APPLIED_MIGRATION."
             exit 1
           }
 
-          Write-Host "Migration gate passed (latest=$latestMigration, applied=$appliedMigration, confirmed=$confirmed)."
+          if ($confirmedMigration -ne $latestMigration) {
+            Write-Host "::error::Input 'confirmed_applied_migration' ('$confirmedMigration') does not match latest repository migration ('$latestMigration'). Blocking deployment."
+            exit 1
+          }
 
-      - name: Download sanitized release package
-        uses: actions/download-artifact@v4
-        with:
-          name: mahfazti-api-prod-package
-          path: ./deploy-package
+          if (-not [string]::IsNullOrWhiteSpace($env:DB_MIGRATION_CHECK_CONN)) {
+            Add-Type -Path "./deploy-package/Microsoft.Data.SqlClient.dll"
+            $conn = New-Object Microsoft.Data.SqlClient.SqlConnection($env:DB_MIGRATION_CHECK_CONN)
+            try {
+              $conn.Open()
+              $cmd = $conn.CreateCommand()
+              $cmd.CommandText = "SELECT TOP 1 [MigrationId] FROM [dbo].[__EFMigrationsHistory] ORDER BY [MigrationId] DESC"
+              $liveMigration = [string]$cmd.ExecuteScalar()
+            } finally {
+              $conn.Dispose()
+            }
+            if ($liveMigration.Trim() -ne $latestMigration) {
+              Write-Host "::error::Live production database __EFMigrationsHistory latest migration ('$liveMigration') does not match repository latest ('$latestMigration'). Blocking deployment."
+              exit 1
+            }
+            Write-Host "Live database __EFMigrationsHistory verified: $liveMigration"
+          } else {
+            Write-Host "::warning::PRODUCTION_DB_MIGRATION_CHECK_CONN is not configured; live __EFMigrationsHistory query was skipped. Two-factor variable/input match passed ($latestMigration)."
+          }
 
       - name: Ensure MSDeploy (Web Deploy V3) is available
         shell: pwsh
@@ -255,16 +292,19 @@ jobs:
           $password = $env:MSDEPLOY_PASSWORD
           $escapedPassword = $password.Replace('"', '\"')
 
-          # Preserve server-side appsettings, Firebase credentials, and uploaded files
+          # Preserve server-side appsettings, Firebase credentials, uploaded files, logs, and Data Protection keys
           $msdeployArgs = @(
             "-verb:sync",
             "-source:contentPath=`"$sourcePath`"",
             "-dest:contentPath=`"$sitePath`",computerName=`"$computerName`",userName=`"$username`",password=`"$escapedPassword`",authType=`"Basic`"",
             "-enableRule:DoNotDeleteRule",
             "-enableRule:AppOffline",
-            "-skip:objectName=filePath,absolutePath=`".*appsettings(\.Production)?\.json`"",
+            "-skip:objectName=filePath,absolutePath=`".*appsettings(\..+)?\.json`"",
             "-skip:objectName=filePath,absolutePath=`".*firebase-adminsdk\.json`"",
             "-skip:objectName=dirPath,absolutePath=`".*wwwroot\\uploads`"",
+            "-skip:objectName=dirPath,absolutePath=`".*App_Data`"",
+            "-skip:objectName=dirPath,absolutePath=`".*DataProtection-Keys`"",
+            "-skip:objectName=dirPath,absolutePath=`".*logs`"",
             "-retryAttempts:2"
           )
 
@@ -303,11 +343,15 @@ jobs:
 
           for ($i = 1; $i -le $maxAttempts; $i++) {
             try {
-              $response = Invoke-WebRequest -Uri $healthUrl -Method Get -TimeoutSec 20 -UseBasicParsing
+              $response = Invoke-WebRequest -Uri $healthUrl -Method Get -TimeoutSec 20 -MaximumRedirection 0 -UseBasicParsing
               if ($response.StatusCode -eq 200) {
-                Write-Host "Health check attempt $i succeeded (HTTP 200)."
-                $healthy = $true
-                break
+                $body = $response.Content | ConvertFrom-Json
+                if ($body.status -eq "healthy") {
+                  Write-Host "Health check attempt $i succeeded (HTTP 200, status=healthy)."
+                  $healthy = $true
+                  break
+                }
+                Write-Host "Health check attempt $i returned unexpected payload."
               }
             } catch {
               Write-Host "Health check attempt $i failed: $($_.Exception.Message)"
