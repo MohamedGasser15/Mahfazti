@@ -938,6 +938,7 @@ namespace Mahfazti.UnitTests.Services
             }
             finally
             {
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
                 if (System.IO.File.Exists(dbPath)) System.IO.File.Delete(dbPath);
             }
         }
