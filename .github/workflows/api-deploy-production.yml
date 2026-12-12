@@ -22,7 +22,7 @@ permissions:
   checks: read
 
 concurrency:
-  group: production-monsterasp-deploy
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
