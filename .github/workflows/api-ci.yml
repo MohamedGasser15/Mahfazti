@@ -1,0 +1,190 @@
+name: .NET API CI
+
+on:
+  push:
+    branches:
+      - Development
+      - main
+  pull_request:
+    branches:
+      - Development
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build-and-test:
+    name: .NET Build, Security Scan & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      latest_migration: ${{ steps.migration-check.outputs.latest_migration }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve latest EF Core migration
+        id: migration-check
+        shell: bash
+        run: |
+          latest_migration=$(find apps/api/Mahfazti.Infrastructure/Migrations -maxdepth 1 -type f -name '*.cs' \
+            ! -name '*ModelSnapshot.cs' ! -name '*.Designer.cs' \
+            | sort | tail -n 1 | xargs -I{} basename {} .cs)
+          if [ -z "$latest_migration" ]; then
+            echo "::error::Could not determine latest EF Core migration in apps/api/Mahfazti.Infrastructure/Migrations."
+            exit 1
+          fi
+          echo "latest_migration=$latest_migration" >> "$GITHUB_OUTPUT"
+          echo "Latest EF Core migration: $latest_migration"
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('apps/api/**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore .NET dependencies
+        run: dotnet restore apps/api/Mahfazti.slnx
+
+      - name: Scan NuGet packages for known vulnerabilities
+        shell: bash
+        run: |
+          set -o pipefail
+          scan_output=$(dotnet list apps/api/Mahfazti.slnx package --vulnerable --include-transitive)
+          echo "$scan_output"
+          if echo "$scan_output" | grep -q "has the following vulnerable packages"; then
+            echo "::error::Vulnerable NuGet packages detected (direct or transitive). Review the scan output above."
+            exit 1
+          fi
+
+      - name: Build solution (Release)
+        if: ${{ !cancelled() }}
+        run: dotnet build apps/api/Mahfazti.slnx --configuration Release --no-restore
+
+      - name: Verify EF Core migration model consistency
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.*
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          dotnet ef migrations has-pending-model-changes \
+            --project apps/api/Mahfazti.Infrastructure \
+            --startup-project apps/api/Mahfazti.Api \
+            --configuration Release \
+            --no-build
+
+      - name: Run xUnit tests
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          ASPNETCORE_ENVIRONMENT: Testing
+        run: |
+          dotnet test apps/api/Mahfazti.slnx \
+            --configuration Release \
+            --no-build \
+            --logger "trx;LogFileName=api-test-results.trx" \
+            --results-directory TestResults \
+            --verbosity normal
+
+      - name: Upload xUnit test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api-test-results
+          path: TestResults/**/*.trx
+          retention-days: 14
+
+  publish-artifact:
+    name: .NET Sanitized Publish Artifact
+    needs: build-and-test
+    if: success()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('apps/api/**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore API project
+        run: dotnet restore apps/api/Mahfazti.Api/Mahfazti.Api.csproj
+
+      - name: Publish Release API
+        run: dotnet publish apps/api/Mahfazti.Api/Mahfazti.Api.csproj --configuration Release --no-restore --output ./publish
+
+      - name: Sanitize and scan published output
+        shell: bash
+        run: |
+          rm -f ./publish/appsettings.Development.json ./publish/appsettings.Production.json ./publish/appsettings.json
+          rm -f ./publish/*firebase-adminsdk*.json ./publish/*.log ./publish/*.pubxml*
+          rm -f ./publish/*.mdf ./publish/*.db ./publish/*.sqlite
+
+          if [ ! -f "./publish/Mahfazti.Api.dll" ]; then
+            echo "::error::Required publish output Mahfazti.Api.dll is missing."
+            exit 1
+          fi
+
+          sensitive_files=$(find ./publish -type f \( \
+            -name '*firebase-adminsdk*' -o \
+            -name 'appsettings.Production.json' -o \
+            -name 'appsettings.Development.json' -o \
+            -name '*.pfx' -o \
+            -name '*.p12' -o \
+            -name '*.key' -o \
+            -name '*.pem' -o \
+            -name '.env*' \
+          \))
+          if [ -n "$sensitive_files" ]; then
+            echo "::error::Sensitive files detected in publish output: $sensitive_files"
+            exit 1
+          fi
+
+          if grep -rnE '(BEGIN PRIVATE KEY|sk_live_|sk_test_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9]{20,}|GOCSPX-[A-Za-z0-9\-_]{15,}|AIza[0-9A-Za-z\-_]{20,})' ./publish --include='*.json' --include='*.config'; then
+            echo "::error::Potential real secret detected in published configuration files."
+            exit 1
+          fi
+
+          echo "Sanitized publish artifact verified successfully."
+
+      - name: Upload sanitized API publish artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mahfazti-api-release
+          path: ./publish
+          retention-days: 14

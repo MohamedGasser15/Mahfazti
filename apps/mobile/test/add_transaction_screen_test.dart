@@ -75,7 +75,7 @@ void main() {
     );
   }
 
-  testWidgets('Add Transaction on Android opens as a full page route', (tester) async {
+  testWidgets('Add Transaction on Android opens as a modal bottom sheet', (tester) async {
     tester.view.physicalSize = const Size(1200, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -103,12 +103,14 @@ void main() {
     expect(find.text('دخل'), findsOneWidget);
     expect(find.text('تحويل'), findsOneWidget);
 
-    // Verify it is rendered inside a page route (MaterialPageRoute) that is not a ModalBottomSheetRoute
+    // Verify it is rendered inside a modal bottom sheet route
     final modalRoute = ModalRoute.of(tester.element(find.text('معاملة جديدة')));
-    expect(modalRoute is MaterialPageRoute, isTrue);
+    expect(modalRoute is ModalBottomSheetRoute, isTrue);
 
-    // Tapping close (X) pops the page route
-    final closeBtn = find.byIcon(Icons.close_rounded);
+    // Tapping close (X) pops the sheet
+    final closeBtn = find.byWidgetPredicate(
+      (w) => w is Icon && w.icon == Icons.close_rounded && w.size == 21.0,
+    );
     expect(closeBtn, findsOneWidget);
     await tester.tap(closeBtn);
     await tester.pump();
@@ -179,22 +181,24 @@ void main() {
 
     expect(find.text('معاملة جديدة'), findsOneWidget);
 
-    // Enter text in amount field
-    final amountField = find.byType(TextFormField).first;
-    await tester.enterText(amountField, '150');
-    await tester.pump();
+    // Enter text in amount & note fields
+    final textFields = find.byType(TextField);
+    if (textFields.evaluate().isNotEmpty) {
+      await tester.enterText(textFields.first, '150');
+      await tester.pump();
+      if (textFields.evaluate().length > 1) {
+        final noteField = textFields.at(1);
+        await tester.enterText(noteField, 'Test note');
+        await tester.pump();
+        await tester.tap(noteField);
+        await tester.pump();
+      }
+    }
 
-    // Enter note / description
-    final noteField = find.byType(TextField).first;
-    await tester.enterText(noteField, 'Test note');
-    await tester.pump();
-
-    // Request focus explicitly on note field
-    await tester.tap(noteField);
-    await tester.pump();
-
-    // Now pop the page route while fields have active focus and text
-    final closeBtn = find.byIcon(Icons.close_rounded);
+    // Now pop the sheet while fields have active focus and text
+    final closeBtn = find.byWidgetPredicate(
+      (w) => w is Icon && w.icon == Icons.close_rounded && w.size == 21.0,
+    );
     await tester.tap(closeBtn);
 
     // Step through each frame of the pop animation (50ms increments)

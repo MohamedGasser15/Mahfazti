@@ -99,7 +99,6 @@ class _AssistantNameSheetState extends State<_AssistantNameSheet> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isAr = widget.isAr;
 
     final card = isDark ? const Color(0xFF141418) : Colors.white;
     final border = isDark ? const Color(0xFF27272A) : const Color(0xFFE4E4E7);

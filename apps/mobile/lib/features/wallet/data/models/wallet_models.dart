@@ -435,16 +435,18 @@ class WalletSummary extends Equatable {
               .toList()
         : const <String>[];
     return WalletSummary(
-      totalIncome: (json['totalIncome'] as num).toDouble(),
-      totalExpenses: (json['totalExpenses'] as num).toDouble(),
-      netSavings: (json['netSavings'] as num).toDouble(),
-      expensesByCategory: (json['expensesByCategory'] as List)
-          .map((e) => CategorySummary.fromJson(e))
-          .toList(),
-      incomeByCategory: (json['incomeByCategory'] as List)
-          .map((e) => CategorySummary.fromJson(e))
-          .toList(),
-      transactionCount: json['transactionCount'] as int,
+      totalIncome: (json['totalIncome'] as num?)?.toDouble() ?? 0.0,
+      totalExpenses: (json['totalExpenses'] as num?)?.toDouble() ?? 0.0,
+      netSavings: (json['netSavings'] as num?)?.toDouble() ?? 0.0,
+      expensesByCategory: (json['expensesByCategory'] as List?)
+              ?.map((e) => CategorySummary.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+      incomeByCategory: (json['incomeByCategory'] as List?)
+              ?.map((e) => CategorySummary.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+      transactionCount: (json['transactionCount'] as num?)?.toInt() ?? 0,
       baseCurrency: (json['baseCurrency'] as String?) ?? 'EGP',
       conversionStatus: (json['conversionStatus'] as String?) ?? 'complete',
       unconvertedCurrencies: unconverted,

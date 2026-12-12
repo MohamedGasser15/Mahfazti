@@ -71,7 +71,6 @@ mixin _HomeTabDialogs on _HomeTabState {
   }
 
   void _showDeleteConfirmationDialog(WalletTransaction transaction) {
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final isAssetSaleTx =
         (transaction.tags?.contains('asset_sale') ?? false) ||
         (transaction.tags?.contains('asset_liquidation') ?? false);
@@ -2836,7 +2835,7 @@ class SmsPhrasesModalSheet extends StatefulWidget {
   final bool isAr;
   final bool isGlass;
 
-  const SmsPhrasesModalSheet({
+  const SmsPhrasesModalSheet({super.key, 
     required this.initialPhrase,
     required this.isDarkMode,
     required this.isAr,
@@ -3005,7 +3004,7 @@ class CardNumbersModalSheet extends StatefulWidget {
   final bool isAr;
   final bool isGlass;
 
-  const CardNumbersModalSheet({
+  const CardNumbersModalSheet({super.key, 
     required this.initialCards,
     required this.isDarkMode,
     required this.isAr,
@@ -3879,7 +3878,7 @@ class _UnifiedAddTransactionSheetState
   late final FocusNode categorySearchFocusNode;
   List<CategoryGroup> _sheetGroups = [];
   Map<int, String> _sheetCategoryGroupMap = {};
-  bool _titleManuallyEdited = false;
+  final bool _sheetGlassEnabled = false;
   bool _didSeedAssetTitle = false;
   String? _rateFromCurrency;
   String? _rateToCurrency;
@@ -4233,7 +4232,7 @@ class _UnifiedAddTransactionSheetState
   @override
   Widget build(BuildContext context) {
     final isIOSSheet = widget.isGlass;
-    const isGlass = false;
+    final isGlass = _sheetGlassEnabled;
     final isPage = widget.isPage;
 
     void returnToPage0() {
@@ -4289,72 +4288,6 @@ class _UnifiedAddTransactionSheetState
     // All active categories are shown regardless of transaction type
     // (vanilla categories — a "Salary" category can be used for expenses too).
     final filteredCategories = _allCategories.where((c) => c.isActive).toList();
-
-    final sortedByUsage =
-        filteredCategories
-            .where((c) => (categoryUsageCounts[c.id] ?? 0) > 0)
-            .toList()
-          ..sort(
-            (a, b) => (categoryUsageCounts[b.id] ?? 0).compareTo(
-              categoryUsageCounts[a.id] ?? 0,
-            ),
-          );
-
-    final List<Category> mostUsedCategories;
-    if (sortedByUsage.length >= 2) {
-      mostUsedCategories = sortedByUsage.take(4).toList();
-    } else {
-      final popularKeywords = [
-        'food',
-        'طعام',
-        'مطاعم',
-        'shop',
-        'تسوق',
-        'trans',
-        'مواصلات',
-        'grocer',
-        'بقالة',
-        'bill',
-        'فواتير',
-        'cafe',
-        'قهوة',
-        'salary',
-        'راتب',
-      ];
-      final popular = filteredCategories.where((c) {
-        final lowerEn = c.nameEn.toLowerCase();
-        final lowerAr = c.nameAr.toLowerCase();
-        return popularKeywords.any(
-          (k) => lowerEn.contains(k) || lowerAr.contains(k),
-        );
-      }).toList();
-      final combined = [...sortedByUsage];
-      for (final p in popular) {
-        if (combined.length >= 4) break;
-        if (!combined.any((c) => c.id == p.id)) {
-          combined.add(p);
-        }
-      }
-      for (final f in filteredCategories) {
-        if (combined.length >= 4) break;
-        if (!combined.any((c) => c.id == f.id)) {
-          combined.add(f);
-        }
-      }
-      mostUsedCategories = combined;
-    }
-
-    final displayedCategories = categorySearchQuery.trim().isEmpty
-        ? filteredCategories
-        : filteredCategories.where((c) {
-            final q = categorySearchQuery.trim().toLowerCase();
-            return c.nameAr.toLowerCase().contains(q) ||
-                c.nameEn.toLowerCase().contains(q);
-          }).toList();
-
-    final otherCategories = displayedCategories
-        .where((c) => !mostUsedCategories.any((m) => m.id == c.id))
-        .toList();
 
     final Color themeColor = isIncome
         ? const Color(0xFF10B981)
@@ -7042,9 +6975,6 @@ class _UnifiedAddTransactionSheetState
                                                             titleController,
                                                         focusNode:
                                                             titleFocusNode,
-                                                        onChanged: (_) =>
-                                                            _titleManuallyEdited =
-                                                                true,
                                                         keyboardAppearance:
                                                             isDarkMode
                                                             ? Brightness.dark
@@ -7101,8 +7031,6 @@ class _UnifiedAddTransactionSheetState
                                                         }
                                                         return GestureDetector(
                                                           onTap: () {
-                                                            _titleManuallyEdited =
-                                                                true;
                                                             titleController
                                                                 .clear();
                                                           },
@@ -7155,8 +7083,6 @@ class _UnifiedAddTransactionSheetState
                                                             label;
                                                         return GestureDetector(
                                                           onTap: () {
-                                                            _titleManuallyEdited =
-                                                                true;
                                                             if (isSelected) {
                                                               titleController
                                                                   .clear();
@@ -9319,7 +9245,7 @@ class _UnifiedAddTransactionSheetState
     final flowsFromAsset = widget.isCapitalMode ? !isIncome : isIncome;
     final sourceCurrency = flowsFromAsset ? assetCurrency : walletCurrency;
     final targetCurrency = flowsFromAsset ? walletCurrency : assetCurrency;
-    final lightBorder = const Color(0xFFDCDCE1);
+    const lightBorder = Color(0xFFDCDCE1);
     final fillColor = isDarkMode ? const Color(0xFF24242A) : Colors.white;
     final mutedColor = isDarkMode ? Colors.grey[400] : Colors.grey[600];
 

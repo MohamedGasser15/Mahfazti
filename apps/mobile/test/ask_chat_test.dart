@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_wallet/l10n/app_localizations.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/ask_chat_screen.dart';
@@ -32,7 +31,7 @@ void main() {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: AskChatScreen(
-        initialMessages: [
+        initialMessages: const [
           AskMessage(text: 'How much did I spend?', isUser: true),
           AskMessage(text: 'You spent 1,200 EGP this week.', isUser: false),
         ],
@@ -114,7 +113,7 @@ void main() {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: AskChatScreen(
-        initialMessages: [
+        initialMessages: const [
           AskMessage(text: 'الرصيد: **1000 جنيه**', isUser: false),
         ],
       ),

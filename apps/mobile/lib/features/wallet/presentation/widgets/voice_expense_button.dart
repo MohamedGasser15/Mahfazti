@@ -129,11 +129,12 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
     _hasProcessed = true;
     await _speech.stop();
 
-    if (mounted)
+    if (mounted) {
       setState(() {
         _isListening = false;
         _isProcessing = true;
       });
+    }
 
     if (_recognizedText.isNotEmpty) {
       try {

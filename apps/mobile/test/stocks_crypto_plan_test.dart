@@ -52,7 +52,7 @@ void main() {
   });
 
   group('AccountItem portfolio & spendable classification', () {
-    test('portfolio is not isAsset, not spendable, not liquid; savings stays spendable', () {
+    test('portfolio is not isAsset, not spendable, not liquid; savings is goal-only', () {
       final cash = AccountItem(
         id: '1',
         name: 'Cash',
@@ -101,7 +101,7 @@ void main() {
       expect(cert.isSpendableAccount, isFalse);
 
       expect(savings.isLiquidPaymentAccount, isFalse);
-      expect(savings.isSpendableAccount, isTrue);
+      expect(savings.isSpendableAccount, isFalse);
 
       expect(cash.isLiquidPaymentAccount, isTrue);
       expect(cash.isSpendableAccount, isTrue);
@@ -111,7 +111,7 @@ void main() {
         baseCurrency: 'EGP',
         exchangeRatesToBase: const {},
       );
-      expect(summary.convertedTotal, 6000.0); // 1000 cash + 5000 savings only
+      expect(summary.convertedTotal, 1000.0); // 1000 cash only (savings goal excluded)
     });
   });
 
