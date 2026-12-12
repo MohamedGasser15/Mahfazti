@@ -41,7 +41,7 @@ class _FakeWalletRepository extends WalletRepository {
       totalExpenses: 4000,
       netSavings: 6000,
       transactionCount: 8,
-      expensesByCategory: [
+      expensesByCategory: const [
         CategorySummary(
           categoryId: 1,
           categoryNameAr: 'تسوق',
@@ -78,7 +78,7 @@ class _FakeWalletRepository extends WalletRepository {
           count: 1,
         ),
       ],
-      incomeByCategory: [
+      incomeByCategory: const [
         CategorySummary(
           categoryId: 8,
           categoryNameAr: 'راتب',

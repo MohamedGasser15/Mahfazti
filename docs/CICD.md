@@ -26,7 +26,7 @@ Mahfazti uses four independent GitHub Actions workflows in `.github/workflows/`:
 ## 3. CI Requirements & Checks
 
 1. **.NET API (`apps/api/Mahfazti.slnx`)**
-   - .NET SDK `9.0.x` (`TargetFramework: net9.0`).
+   - .NET SDK `10.0.x` (`TargetFramework: net10.0` LTS).
    - Direct and transitive NuGet vulnerability scan (`dotnet list package --vulnerable --include-transitive`).
    - Release build and EF Core `migrations has-pending-model-changes` verification.
    - xUnit suite (`Mahfazti.UnitTests`, SQLite & EF InMemory; no live SQL Server required).
@@ -77,20 +77,21 @@ Mahfazti uses four independent GitHub Actions workflows in `.github/workflows/`:
 Production deployment (`api-deploy-production.yml`) is **disabled by default** (`workflow_dispatch` only + `vars.ENABLE_PRODUCTION_DEPLOY == 'true'`).
 
 When enabled and approved:
-1. Configure **Required Reviewers** and **Deployment Branches (`main` only)** on the GitHub `Production` environment.
-2. Merge `Development` → `main` via Pull Request after all CI checks pass.
-3. Run **Deploy API to MonsterASP (Production)** via `workflow_dispatch` on `main`, providing:
-   - `expected_sha`: target commit SHA on `main`.
+1. Configure **Required Reviewers** and **Deployment Branches (`main` and `Development`)** on the GitHub `Production` environment.
+2. Merge `Development` → `main` via Pull Request after all CI checks pass (`main` is the preferred production release source).
+3. Run **Deploy API to MonsterASP (Production)** via `workflow_dispatch` on `main` (or `Development` with explicit `confirm_development_deploy=true`), providing:
+   - `expected_sha`: target commit SHA (must match the current HEAD of the selected branch).
    - `confirm_migrations_applied`: `true` only if you have already applied pending SQL migrations manually.
+   - `confirm_development_deploy`: `true` only when explicitly deploying from `Development`.
 4. Approve the deployment prompt in the `Production` environment.
-5. MSDeploy syncs the sanitized package using `-enableRule:AppOffline` and `-enableRule:DoNotDeleteRule`, then verifies `GET /health` returns HTTP `200`.
+5. The workflow verifies that `.NET Build, Security Scan & Test` and `.NET Sanitized Publish Artifact` succeeded for `expected_sha`, enforces `PRODUCTION_APPLIED_MIGRATION`, syncs via MSDeploy (`-enableRule:AppOffline`, `-enableRule:DoNotDeleteRule`), and verifies `GET /health` returns HTTP `200`.
 
 ---
 
 ## 7. Database Migration Procedure
 
-1. **Never run automatic EF migrations from CI against production.**
-   - *Important Audit Note:* `apps/api/Mahfazti.Api/Program.cs` currently calls `await db.Database.MigrateAsync()` on application startup. Before enabling automated production deployments, consider guarding or removing startup `MigrateAsync()` in `Production` so schema changes remain strictly manual.
+1. **Never run automatic EF migrations from CI or app startup in Production.**
+   - `apps/api/Mahfazti.Api/Program.cs` gates `db.Database.MigrateAsync()` and startup seeding behind `Database:AutoMigrateOnStartup` / `Database:AutoSeedOnStartup`, which default to `true` in non-Production environments and `false` in `Production`.
 2. Back up the MonsterASP SQL Server database before applying any schema changes.
 3. Generate an idempotent SQL script locally:
    ```bash

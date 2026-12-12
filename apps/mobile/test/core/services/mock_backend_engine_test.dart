@@ -11,9 +11,24 @@ void main() {
   });
 
   group('MockBackendEngine', () {
-    test('initializes with seed data and verifies calculations', () async {
+    test('initializes with empty transactions and verifies calculations after adding entries', () async {
       final engine = MockBackendEngine.instance;
       await engine.initialize();
+
+      await engine.addTransaction(
+        title: 'راتب تجريبي',
+        amount: 5000.0,
+        categoryId: 15,
+        type: 'Deposit',
+        transactionDate: DateTime.now(),
+      );
+      await engine.addTransaction(
+        title: 'مشتريات تجريبية',
+        amount: 1200.0,
+        categoryId: 9,
+        type: 'Withdrawal',
+        transactionDate: DateTime.now(),
+      );
 
       final homeData = await engine.getHomeData();
       expect(homeData.recentTransactions.isNotEmpty, isTrue);
@@ -28,6 +43,21 @@ void main() {
     test('getSummary returns accurate month breakdown for October 2026', () async {
       final engine = MockBackendEngine.instance;
       await engine.initialize();
+
+      await engine.addTransaction(
+        title: 'راتب أكتوبر',
+        amount: 8000.0,
+        categoryId: 15,
+        type: 'Deposit',
+        transactionDate: DateTime(2026, 10, 10),
+      );
+      await engine.addTransaction(
+        title: 'فواتير أكتوبر',
+        amount: 1500.0,
+        categoryId: 12,
+        type: 'Withdrawal',
+        transactionDate: DateTime(2026, 10, 12),
+      );
 
       final octSummary = await engine.getSummary(
         fromDate: DateTime(2026, 10, 1),

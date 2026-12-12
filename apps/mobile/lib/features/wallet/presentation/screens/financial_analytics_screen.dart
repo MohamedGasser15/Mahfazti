@@ -112,8 +112,9 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
   }
 
   void _onCurrencyPreferenceChanged() {
-    if (mounted)
+    if (mounted) {
       setState(() => _currencyCode = SharedPrefs.currencyNotifier.value);
+    }
   }
 
   Future<void> _loadData() async {
@@ -172,15 +173,15 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
       final balance = homeData.balance.totalBalance;
       final income = homeData.balance.totalDeposits;
       final expense = homeData.balance.totalWithdrawals;
-      final isAr = mounted
-          ? Localizations.localeOf(context).languageCode == 'ar'
-          : true;
+      if (!mounted) return;
+      final allAccountsLabel = context.l10n.allAccounts3;
+      final mainAccountLabel = context.l10n.mainAccount;
 
       // Real accounts only: 'all' + 'main' + custom accounts
       final accountsList = <AccountItem>[
         AccountItem(
           id: 'all',
-          name: context.l10n.allAccounts3,
+          name: allAccountsLabel,
           type: 'all',
           balance: balance,
           income: income,
@@ -191,7 +192,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
         ),
         AccountItem(
           id: 'main',
-          name: context.l10n.mainAccount,
+          name: mainAccountLabel,
           type: 'main',
           balance: balance,
           income: income,
@@ -224,7 +225,6 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
 
   // Active Account helper
   AccountItem get _selectedAccount {
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     return _accounts.firstWhere(
       (a) => a.id == _selectedAccountId,
       orElse: () => _accounts.isNotEmpty

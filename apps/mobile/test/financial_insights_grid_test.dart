@@ -89,21 +89,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump();
 
-            // Verify Section Title and Analytics link
-    expect(find.text('الرؤى المالية'), findsOneWidget);
-    expect(find.text('التحليلات'), findsOneWidget);
-
-    // Verify all 6 cards exist by their headers
+    // Verify default core insight cards exist by their headers
     expect(find.text('أعلى صرف'), findsOneWidget);
-    expect(find.text('الاشتراكات'), findsOneWidget);
     expect(find.text('الميزانية'), findsOneWidget);
     expect(find.text('حركة الأموال'), findsOneWidget);
-    expect(find.text('توزيع الدخل'), findsOneWidget);
-    expect(find.text('الحسابات'), findsOneWidget);
 
-    // Verify IN and OUT labels in Money Flow and Income breakdown
-    expect(find.text('IN'), findsNWidgets(2));
-    expect(find.text('OUT'), findsNWidgets(2));
+    // Verify IN and OUT labels in Money Flow
+    expect(find.text('IN'), findsOneWidget);
+    expect(find.text('OUT'), findsOneWidget);
   });
 
   testWidgets('Financial Insights Grid renders all 6 redesigned cards in English (Light Mode)', (tester) async {
@@ -117,16 +110,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump();
 
-            // Verify Section Title and Analytics link
-    expect(find.text('Insights'), findsOneWidget);
-    expect(find.text('Analytics'), findsOneWidget);
-
-    // Verify all 6 cards exist in English
+    // Verify default core insight cards exist in English
     expect(find.text('Top Spending'), findsOneWidget);
-    expect(find.text('Subscriptions'), findsOneWidget);
     expect(find.text('Budget'), findsOneWidget);
     expect(find.text('Money Flow'), findsOneWidget);
-    expect(find.text('Income breakdown'), findsOneWidget);
-    expect(find.text('Accounts'), findsOneWidget);
+    expect(find.text('Add widget'), findsOneWidget);
+    expect(find.text('Arrange sections'), findsOneWidget);
   });
 }

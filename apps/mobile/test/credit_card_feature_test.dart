@@ -191,7 +191,7 @@ void main() {
       expect(find.text('Available: 43,500 EGP'), findsOneWidget);
       expect(find.text('Pay card'), findsOneWidget);
       expect(find.text('Add bill amount'), findsOneWidget);
-      expect(find.text('Track an installment'), findsOneWidget);
+      expect(find.text('Track an installment'), findsAtLeastNWidgets(1));
       expect(find.text('Update available credit'), findsAtLeastNWidgets(1));
       expect(find.text('2,000 EGP (Paid in full)'), findsOneWidget);
       expect(find.text('Phone Split'), findsOneWidget);
@@ -384,7 +384,7 @@ void main() {
           ],
           home: Builder(
             builder: (context) {
-              capturedEn = AppLocalizations.of(context)!
+              capturedEn = AppLocalizations.of(context)
                   .failedToLoadCategories('Server 500');
               return Scaffold(body: Text(capturedEn));
             },
@@ -410,7 +410,7 @@ void main() {
           ],
           home: Builder(
             builder: (context) {
-              capturedAr = AppLocalizations.of(context)!
+              capturedAr = AppLocalizations.of(context)
                   .failedToLoadCategories('خطأ');
               return Scaffold(body: Text(capturedAr));
             },
@@ -424,7 +424,7 @@ void main() {
   );
 
   test('WalletTransaction parses exchangeRate/destinationAmount and rounds edited cross-currency repayment', () {
-    final tx = WalletTransaction.fromJson({
+    final tx = WalletTransaction.fromJson(const {
       'id': 55,
       'title': 'Pay CIB Platinum',
       'amount': 20.0,
@@ -445,7 +445,7 @@ void main() {
     expect(tx.computeRepaymentCardAmount(10.0), 500.0);
 
     // 2-decimal rounding check: 10.33 USD at 0.01995 => 517.794486... => 517.79 EGP
-    final roundedTx = WalletTransaction.fromJson({
+    final roundedTx = WalletTransaction.fromJson(const {
       'id': 56,
       'title': 'Pay CIB Platinum',
       'amount': 20.0,

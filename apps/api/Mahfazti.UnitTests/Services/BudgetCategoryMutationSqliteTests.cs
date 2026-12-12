@@ -52,10 +52,19 @@ public sealed class BudgetCategoryMutationSqliteTests
         });
         await db.SaveChangesAsync();
 
-        var rejected = await controller.ApplyCategoryMutation(new ApplyBudgetCategoryMutationDto
+        var mismatched = await controller.ApplyCategoryMutation(new ApplyBudgetCategoryMutationDto
         {
             NameAr = "مخبوزات", NameEn = "Bakery", ChangeGroup = true,
             GroupId = "food", CategoryBudget = 50m,
+            GroupBudgetGroupId = "missing-group", GroupBudget = 100m,
+            Month = 12, Year = 2026
+        });
+        Assert.IsType<BadRequestObjectResult>(mismatched);
+
+        var rejected = await controller.ApplyCategoryMutation(new ApplyBudgetCategoryMutationDto
+        {
+            NameAr = "مخبوزات", NameEn = "Bakery", ChangeGroup = false,
+            CategoryBudget = 50m,
             GroupBudgetGroupId = "missing-group", GroupBudget = 100m,
             Month = 12, Year = 2026
         });

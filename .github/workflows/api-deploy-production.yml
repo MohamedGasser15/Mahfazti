@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       expected_sha:
-        description: 'Expected commit SHA on main to deploy (40-char or short SHA)'
+        description: 'Expected commit SHA on main or Development to deploy'
         required: true
         type: string
       confirm_migrations_applied:
@@ -12,9 +12,15 @@ on:
         required: false
         type: boolean
         default: false
+      confirm_development_deploy:
+        description: 'Required ONLY if deploying from Development instead of main'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  checks: read
 
 concurrency:
   group: production-monsterasp-deploy
@@ -24,22 +30,32 @@ jobs:
   prepare-and-validate:
     name: Validate Target Commit & Build Release Package
     if: >-
-      github.ref == 'refs/heads/main' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/Development') &&
       vars.ENABLE_PRODUCTION_DEPLOY == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:
       contents: read
+      checks: read
     outputs:
       latest_migration: ${{ steps.migration-check.outputs.latest_migration }}
 
     steps:
+      - name: Enforce Development branch explicit confirmation
+        shell: pwsh
+        run: |
+          if ("${{ github.ref }}" -eq "refs/heads/Development" -and "${{ inputs.confirm_development_deploy }}" -ne "true") {
+            Write-Host "::error::Deploying from Development requires explicit confirmation (confirm_development_deploy=true). Prefer main for standard production releases."
+            exit 1
+          }
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      - name: Verify commit SHA matches expected_sha
+      - name: Verify commit SHA matches expected_sha and branch HEAD
         shell: pwsh
         run: |
           $expected = "${{ inputs.expected_sha }}".Trim()
@@ -48,7 +64,37 @@ jobs:
             Write-Host "::error::Commit SHA mismatch. Expected prefix '$expected', got '$actual'."
             exit 1
           }
-          Write-Host "Verified target commit SHA: $actual"
+
+          $branchName = "${{ github.ref_name }}"
+          git fetch origin $branchName --depth=1
+          $remoteHead = (git rev-parse "origin/$branchName").Trim()
+          if ($remoteHead -ne $actual) {
+            Write-Host "::error::Stale commit blocked. '$branchName' is at '$remoteHead', but workflow is running on '$actual'."
+            exit 1
+          }
+          Write-Host "Verified non-stale commit SHA on ${branchName}: $actual"
+
+      - name: Verify .NET CI checks passed for target commit SHA
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = "application/vnd.github+json"
+            "User-Agent" = "mahfazti-deploy-gate"
+          }
+          $url = "https://api.github.com/repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs"
+          $resp = Invoke-RestMethod -Uri $url -Headers $headers
+          $required = @(".NET Build, Security Scan & Test", ".NET Sanitized Publish Artifact")
+          foreach ($name in $required) {
+            $match = $resp.check_runs | Where-Object { $_.name -eq $name } | Select-Object -First 1
+            if (-not $match -or $match.status -ne "completed" -or $match.conclusion -ne "success") {
+              Write-Host "::error::Required CI check '$name' has not succeeded for commit ${{ github.sha }}."
+              exit 1
+            }
+          }
+          Write-Host "All required .NET CI checks succeeded for ${{ github.sha }}."
 
       - name: Resolve latest EF Core migration
         id: migration-check
@@ -64,10 +110,10 @@ jobs:
           "latest_migration=$latestMigration" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "Latest EF Core migration: $latestMigration"
 
-      - name: Setup .NET 9 SDK
+      - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -89,7 +135,7 @@ jobs:
           dotnet publish apps/api/Mahfazti.Api/Mahfazti.Api.csproj --configuration Release --no-restore --output ./publish
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Sanitize release artifact
+      - name: Sanitize and scan release artifact
         shell: pwsh
         run: |
           Remove-Item -Path "./publish/appsettings.Development.json" -Force -ErrorAction SilentlyContinue
@@ -101,6 +147,11 @@ jobs:
 
           if (-not (Test-Path "./publish/Mahfazti.Api.dll")) {
             throw "Mahfazti.Api.dll is missing from sanitized publish output."
+          }
+
+          $hits = Select-String -Path "./publish/*.json","./publish/*.config" -Pattern '(BEGIN PRIVATE KEY|sk_live_|sk_test_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9]{20,}|GOCSPX-[A-Za-z0-9\-_]{15,}|AIza[0-9A-Za-z\-_]{20,})' -ErrorAction SilentlyContinue
+          if ($hits) {
+            throw "Potential secret detected in publish output."
           }
 
       - name: Upload sanitized release package
@@ -115,7 +166,7 @@ jobs:
     needs: prepare-and-validate
     if: >-
       success() &&
-      github.ref == 'refs/heads/main' &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/Development') &&
       vars.ENABLE_PRODUCTION_DEPLOY == 'true'
     runs-on: windows-latest
     timeout-minutes: 15

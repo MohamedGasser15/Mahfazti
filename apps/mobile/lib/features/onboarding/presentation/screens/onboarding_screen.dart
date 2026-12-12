@@ -131,8 +131,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   void _goToPreviousPage() {
-    if (_isAnimating || !_pageController.hasClients || _currentPage == 0)
+    if (_isAnimating || !_pageController.hasClients || _currentPage == 0) {
       return;
+    }
 
     _isAnimating = true;
     int prevPage = _currentPage - 1;

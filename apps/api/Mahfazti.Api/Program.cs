@@ -5,7 +5,7 @@ using Mahfazti.Api.MappingConfig;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using Mahfazti.Core.Common;
 using Mahfazti.Core.DependencyInjection;
 using Mahfazti.Core.Entities;
@@ -115,7 +115,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 // AutoMapper
-builder.Services.AddAutoMapper(typeof(MappingConfig));
+builder.Services.AddAutoMapper(cfg => { }, typeof(MappingConfig).Assembly);
 
 // =======================
 // JWT Authentication
@@ -213,7 +213,7 @@ builder.Services.AddOpenApi(options =>
         };
 
         document.Components ??= new OpenApiComponents();
-        document.Components.SecuritySchemes = new Dictionary<string, OpenApiSecurityScheme>
+        document.Components.SecuritySchemes = new Dictionary<string, IOpenApiSecurityScheme>
         {
             ["Bearer"] = new OpenApiSecurityScheme
             {
@@ -227,23 +227,14 @@ builder.Services.AddOpenApi(options =>
 
         foreach (var path in document.Paths.Values)
         {
+            if (path.Operations is null) continue;
             foreach (var operation in path.Operations)
             {
                 operation.Value.Security = new List<OpenApiSecurityRequirement>
                 {
                     new OpenApiSecurityRequirement
                     {
-                        {
-                            new OpenApiSecurityScheme
-                            {
-                                Reference = new OpenApiReference
-                                {
-                                    Type = ReferenceType.SecurityScheme,
-                                    Id = "Bearer"
-                                }
-                            },
-                            new[] { "Admin", "User" }
-                        }
+                        [new OpenApiSecuritySchemeReference("Bearer", document)] = new List<string> { "Admin", "User" }
                     }
                 };
             }
@@ -304,16 +295,29 @@ app.MapGet("/", context =>
     context.Response.Redirect("/scalar");
     return Task.CompletedTask;
 });
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    await db.Database.MigrateAsync();
-    await CategorySeeder.SeedAsync(db);
-    await CurrencySeeder.SeedAsync(db);
-    await FinancialInstitutionSeeder.SeedAsync(db);
-    await SubscriptionSeeder.SeedAsync(db);
+var autoMigrateOnStartup = builder.Configuration.GetValue<bool?>("Database:AutoMigrateOnStartup")
+    ?? !app.Environment.IsProduction();
+var autoSeedOnStartup = builder.Configuration.GetValue<bool?>("Database:AutoSeedOnStartup")
+    ?? !app.Environment.IsProduction();
 
-    var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<ApplicationRole>>();
-    await RoleSeeder.SeedAsync(roleManager);
+if (autoMigrateOnStartup || autoSeedOnStartup)
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    if (autoMigrateOnStartup)
+    {
+        await db.Database.MigrateAsync();
+    }
+
+    if (autoSeedOnStartup)
+    {
+        await CategorySeeder.SeedAsync(db);
+        await CurrencySeeder.SeedAsync(db);
+        await FinancialInstitutionSeeder.SeedAsync(db);
+        await SubscriptionSeeder.SeedAsync(db);
+
+        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<ApplicationRole>>();
+        await RoleSeeder.SeedAsync(roleManager);
+    }
 }
 app.Run();

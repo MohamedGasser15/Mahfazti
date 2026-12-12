@@ -59,95 +59,130 @@ class CategoriesManagementScreen extends StatefulWidget {
 
   /// Returns the corresponding SF Symbol string for a given IconData on iOS.
   static String sfSymbolForIcon(IconData icon) {
-    if (icon == Icons.restaurant_rounded || icon == Icons.restaurant)
+    if (icon == Icons.restaurant_rounded || icon == Icons.restaurant) {
       return 'fork.knife';
-    if (icon == Icons.shopping_bag_rounded || icon == Icons.shopping_bag)
+    }
+    if (icon == Icons.shopping_bag_rounded || icon == Icons.shopping_bag) {
       return 'bag.fill';
-    if (icon == Icons.shopping_cart_rounded || icon == Icons.shopping_cart)
+    }
+    if (icon == Icons.shopping_cart_rounded || icon == Icons.shopping_cart) {
       return 'cart.fill';
+    }
     if (icon == Icons.local_gas_station_rounded ||
-        icon == Icons.local_gas_station)
+        icon == Icons.local_gas_station) {
       return 'fuelpump.fill';
-    if (icon == Icons.directions_car_rounded || icon == Icons.directions_car)
+    }
+    if (icon == Icons.directions_car_rounded || icon == Icons.directions_car) {
       return 'car.fill';
+    }
     if (icon == Icons.receipt_long_rounded ||
         icon == Icons.receipt_long ||
-        icon == Icons.receipt)
+        icon == Icons.receipt) {
       return 'doc.text.fill';
-    if (icon == Icons.local_cafe_rounded || icon == Icons.local_cafe)
+    }
+    if (icon == Icons.local_cafe_rounded || icon == Icons.local_cafe) {
       return 'cup.and.saucer.fill';
+    }
     if (icon == Icons.local_hospital_rounded ||
         icon == Icons.local_hospital ||
         icon == Icons.medical_services_rounded ||
-        icon == Icons.medical_services)
+        icon == Icons.medical_services) {
       return 'cross.case.fill';
-    if (icon == Icons.fitness_center_rounded || icon == Icons.fitness_center)
+    }
+    if (icon == Icons.fitness_center_rounded || icon == Icons.fitness_center) {
       return 'dumbbell.fill';
-    if (icon == Icons.sports_esports_rounded || icon == Icons.sports_esports)
+    }
+    if (icon == Icons.sports_esports_rounded || icon == Icons.sports_esports) {
       return 'gamecontroller.fill';
+    }
     if (icon == Icons.flight_takeoff_rounded ||
         icon == Icons.flight_takeoff ||
-        icon == Icons.flight)
+        icon == Icons.flight) {
       return 'airplane.departure';
-    if (icon == Icons.school_rounded || icon == Icons.school)
+    }
+    if (icon == Icons.school_rounded || icon == Icons.school) {
       return 'graduationcap.fill';
-    if (icon == Icons.card_giftcard_rounded || icon == Icons.card_giftcard)
+    }
+    if (icon == Icons.card_giftcard_rounded || icon == Icons.card_giftcard) {
       return 'gift.fill';
-    if (icon == Icons.celebration_rounded || icon == Icons.celebration)
+    }
+    if (icon == Icons.celebration_rounded || icon == Icons.celebration) {
       return 'party.popper.fill';
-    if (icon == Icons.subscriptions_rounded || icon == Icons.subscriptions)
+    }
+    if (icon == Icons.subscriptions_rounded || icon == Icons.subscriptions) {
       return 'play.tv.fill';
-    if (icon == Icons.trending_up_rounded || icon == Icons.trending_up)
+    }
+    if (icon == Icons.trending_up_rounded || icon == Icons.trending_up) {
       return 'chart.line.uptrend.xyaxis';
+    }
     if (icon == Icons.home_rounded || icon == Icons.home) return 'house.fill';
-    if (icon == Icons.apartment_rounded || icon == Icons.apartment)
+    if (icon == Icons.apartment_rounded || icon == Icons.apartment) {
       return 'building.2.fill';
-    if (icon == Icons.pets_rounded || icon == Icons.pets)
+    }
+    if (icon == Icons.pets_rounded || icon == Icons.pets) {
       return 'pawprint.fill';
+    }
     if (icon == Icons.movie_rounded || icon == Icons.movie) return 'film.fill';
-    if (icon == Icons.work_rounded || icon == Icons.work)
+    if (icon == Icons.work_rounded || icon == Icons.work) {
       return 'briefcase.fill';
+    }
     if (icon == Icons.account_balance_wallet_rounded ||
-        icon == Icons.account_balance_wallet)
+        icon == Icons.account_balance_wallet) {
       return 'wallet.bifold';
-    if (icon == Icons.payments_rounded || icon == Icons.payments)
+    }
+    if (icon == Icons.payments_rounded || icon == Icons.payments) {
       return 'banknote';
-    if (icon == Icons.savings_rounded || icon == Icons.savings)
+    }
+    if (icon == Icons.savings_rounded || icon == Icons.savings) {
       return 'archivebox.fill';
-    if (icon == Icons.account_balance_rounded || icon == Icons.account_balance)
+    }
+    if (icon == Icons.account_balance_rounded || icon == Icons.account_balance) {
       return 'building.columns';
+    }
     if (icon == Icons.credit_card_rounded ||
         icon == Icons.credit_card ||
         icon == Icons.payment_rounded ||
-        icon == Icons.payment)
+        icon == Icons.payment) {
       return 'creditcard';
-    if (icon == Icons.phone_iphone_rounded || icon == Icons.phone_iphone)
+    }
+    if (icon == Icons.phone_iphone_rounded || icon == Icons.phone_iphone) {
       return 'iphone';
-    if (icon == Icons.diamond_rounded || icon == Icons.diamond)
+    }
+    if (icon == Icons.diamond_rounded || icon == Icons.diamond) {
       return 'sparkles';
+    }
     if (icon == Icons.currency_exchange_rounded ||
-        icon == Icons.currency_exchange)
+        icon == Icons.currency_exchange) {
       return 'arrow.left.arrow.right';
-    if (icon == Icons.monetization_on_rounded || icon == Icons.monetization_on)
+    }
+    if (icon == Icons.monetization_on_rounded || icon == Icons.monetization_on) {
       return 'dollarsign.circle.fill';
-    if (icon == Icons.two_wheeler_rounded || icon == Icons.two_wheeler)
+    }
+    if (icon == Icons.two_wheeler_rounded || icon == Icons.two_wheeler) {
       return 'bicycle';
-    if (icon == Icons.child_care_rounded || icon == Icons.child_care)
+    }
+    if (icon == Icons.child_care_rounded || icon == Icons.child_care) {
       return 'figure.and.child.holdinghands';
-    if (icon == Icons.lightbulb_rounded || icon == Icons.lightbulb)
+    }
+    if (icon == Icons.lightbulb_rounded || icon == Icons.lightbulb) {
       return 'lightbulb.fill';
+    }
     if (icon == Icons.wifi_rounded || icon == Icons.wifi) return 'wifi';
-    if (icon == Icons.devices_rounded || icon == Icons.devices)
+    if (icon == Icons.devices_rounded || icon == Icons.devices) {
       return 'laptopcomputer.and.iphone';
-    if (icon == Icons.shield_rounded || icon == Icons.shield)
+    }
+    if (icon == Icons.shield_rounded || icon == Icons.shield) {
       return 'shield.fill';
+    }
     if (icon == Icons.lock_rounded || icon == Icons.lock) return 'lock.fill';
-    if (icon == Icons.storefront_rounded || icon == Icons.storefront)
+    if (icon == Icons.storefront_rounded || icon == Icons.storefront) {
       return 'storefront.fill';
+    }
     if (icon == CupertinoIcons.folder_fill ||
         icon == Icons.folder_rounded ||
-        icon == Icons.folder)
+        icon == Icons.folder) {
       return 'folder.fill';
+    }
     return 'folder.fill';
   }
 
@@ -738,7 +773,6 @@ class _CategoriesManagementScreenState
           Navigator.pop(sheetContext);
         }
         if (!mounted) return;
-        final isAr = Directionality.of(context) == TextDirection.rtl;
         MessageService.showSuccess(
           context: context,
           message: context.l10n.groupUpdatedSuccessfully,
@@ -761,7 +795,6 @@ class _CategoriesManagementScreenState
           Navigator.pop(sheetContext);
         }
         if (!mounted) return;
-        final isAr = Directionality.of(context) == TextDirection.rtl;
         MessageService.showSuccess(
           context: context,
           message: context.l10n.groupDeleted,
@@ -776,7 +809,6 @@ class _CategoriesManagementScreenState
     bool isDarkMode,
   ) {
     HapticFeedback.selectionClick();
-    final isAr = Directionality.of(context) == TextDirection.rtl;
 
     NeoAlertDialog.show(
       context: context,
@@ -1125,7 +1157,6 @@ class _CategoriesManagementScreenState
         Navigator.pop(bottomSheetContext);
       }
       if (!mounted) return;
-      final isAr = Directionality.of(context) == TextDirection.rtl;
       MessageService.showSuccess(
         context: context,
         message: context.l10n.categoryDeletedSuccessfully,
@@ -2167,8 +2198,6 @@ class _CategoriesManagementScreenState
   }
 
   Widget _buildUsageFilters(bool isDarkMode) {
-    final isAr = Directionality.of(context) == TextDirection.rtl;
-
     final filters = <_UsageFilterItem>[
       _UsageFilterItem(
         id: 'all',
@@ -3631,7 +3660,6 @@ class _GroupModalContentState extends State<_GroupModalContent>
         : const Color(0xFFF4F4F5);
     final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
     final safeAreaBottom = MediaQuery.paddingOf(context).bottom;
-    final isAr = Directionality.of(context) == TextDirection.rtl;
     final currentColor = Color(_selectedColorValue);
 
     final sheetScrollController = widget.isGlass

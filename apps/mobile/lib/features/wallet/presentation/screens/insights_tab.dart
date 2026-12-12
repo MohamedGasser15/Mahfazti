@@ -54,8 +54,9 @@ class _InsightsPageState extends State<InsightsPage> {
   }
 
   void _onCurrencyPreferenceChanged() {
-    if (mounted)
+    if (mounted) {
       setState(() => _currencyCode = SharedPrefs.currencyNotifier.value);
+    }
   }
 
   Future<void> _init() async {

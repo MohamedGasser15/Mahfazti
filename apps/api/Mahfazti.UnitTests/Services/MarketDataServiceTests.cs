@@ -280,12 +280,14 @@ namespace Mahfazti.UnitTests.Services
             using var __ = sp;
             using var ___ = db;
 
+            var recentDate = DateTime.UtcNow.AddDays(-2).ToString("yyyy-MM-dd");
+            var latestDate = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd");
             var tdFailHandler = new StubHttpHandler(req =>
             {
                 if (req.RequestUri!.Host.Contains("twelvedata.com"))
                     return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
                 if (req.RequestUri!.Host.Contains("eodhd.com") && req.RequestUri.AbsolutePath.Contains("AAPL.US"))
-                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""[{"date":"2026-11-30","close":354.0}]""", Encoding.UTF8, "application/json") };
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($$"""[{"date":"{{recentDate}}","close":354.0}]""", Encoding.UTF8, "application/json") };
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             });
 
@@ -314,7 +316,7 @@ namespace Mahfazti.UnitTests.Services
                 if (req.RequestUri!.Host.Contains("twelvedata.com") && req.RequestUri.AbsolutePath.Contains("quote"))
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"symbol":"AAPL","currency":"USD","close":"355.50","timestamp":1796134553,"is_market_open":true}""", Encoding.UTF8, "application/json") };
                 if (req.RequestUri!.Host.Contains("twelvedata.com") && req.RequestUri.AbsolutePath.Contains("time_series"))
-                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"values":[{"datetime":"2026-12-01","close":"355.50"}]}""", Encoding.UTF8, "application/json") };
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($$"""{"values":[{"datetime":"{{latestDate}}","close":"355.50"}]}""", Encoding.UTF8, "application/json") };
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             });
             var svc3 = new MarketDataService(BuildConfig(), Mock.Of<ILogger<MarketDataService>>(), new HttpClient(tdOkHandler), sp.GetRequiredService<IServiceScopeFactory>());

@@ -66,7 +66,6 @@ import 'package:my_wallet/features/wallet/presentation/screens/spending_breakdow
 import 'package:my_wallet/features/wallet/presentation/screens/what_changed_screen.dart';
 import 'package:my_wallet/features/wallet/data/models/recurring_income_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/recurring_income_repository.dart';
-import 'package:my_wallet/features/wallet/presentation/screens/add_recurring_income_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/recurring_income_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/transactions_page.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/subscriptions_tab.dart';
@@ -867,7 +866,6 @@ abstract class _HomeTabState extends State<HomeTab>
   bool _isOpeningAllTransactions = false;
   WalletHomeData? _homeData;
   BudgetDto? _budgetData = BudgetDto.defaultSeed();
-  SubscriptionItem? _upcomingSubscription;
   List<SubscriptionItem> _subscriptions = [];
   String? _errorMessage;
 
@@ -2142,7 +2140,6 @@ abstract class _HomeTabState extends State<HomeTab>
       if (!mounted) return;
       setState(() {
         _subscriptions = list;
-        _upcomingSubscription = list.isEmpty ? null : list.first;
       });
     } catch (_) {}
   }
