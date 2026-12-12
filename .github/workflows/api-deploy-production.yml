@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       expected_sha:
-        description: 'Expected commit SHA on main or Development to deploy'
+        description: 'Expected full Development commit SHA to deploy'
         required: true
         type: string
       confirmed_applied_migration:
@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       confirm_development_deploy:
-        description: 'Required ONLY if deploying from Development instead of main'
+        description: 'Explicitly confirm deployment from Development'
         required: false
         type: boolean
         default: false
@@ -29,7 +29,7 @@ jobs:
   prepare-and-validate:
     name: Validate Target Commit & Build Release Package
     if: >-
-      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/Development') &&
+      github.ref == 'refs/heads/Development' &&
       vars.ENABLE_PRODUCTION_DEPLOY == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
@@ -38,13 +38,14 @@ jobs:
       checks: read
     outputs:
       latest_migration: ${{ steps.migration-check.outputs.latest_migration }}
+      migration_ids: ${{ steps.migration-check.outputs.migration_ids }}
 
     steps:
       - name: Enforce Development branch explicit confirmation
         shell: pwsh
         run: |
-          if ("${{ github.ref }}" -eq "refs/heads/Development" -and "${{ inputs.confirm_development_deploy }}" -ne "true") {
-            Write-Host "::error::Deploying from Development requires explicit confirmation (confirm_development_deploy=true). Prefer main for standard production releases."
+          if ("${{ inputs.confirm_development_deploy }}" -ne "true") {
+            Write-Host "::error::Deploying from Development requires explicit confirmation."
             exit 1
           }
 
@@ -56,11 +57,13 @@ jobs:
 
       - name: Verify commit SHA matches expected_sha and branch HEAD
         shell: pwsh
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: |
-          $expected = "${{ inputs.expected_sha }}".Trim()
+          $expected = $env:EXPECTED_SHA.Trim()
           $actual = "${{ github.sha }}"
-          if ([string]::IsNullOrWhiteSpace($expected) -or (-not $actual.StartsWith($expected))) {
-            Write-Host "::error::Commit SHA mismatch. Expected prefix '$expected', got '$actual'."
+          if ($expected -ne $actual) {
+            Write-Host "::error::Commit SHA mismatch. Expected '$expected', got '$actual'."
             exit 1
           }
 
@@ -99,14 +102,16 @@ jobs:
         id: migration-check
         shell: pwsh
         run: |
-          $latestMigration = Get-ChildItem -Path "apps/api/Mahfazti.Infrastructure/Migrations" -Filter "*.cs" |
+          $migrationIds = @(Get-ChildItem -Path "apps/api/Mahfazti.Infrastructure/Migrations" -Filter "*.cs" |
             Where-Object { ($_.Name -notlike "*ModelSnapshot.cs") -and ($_.Name -notlike "*.Designer.cs") } |
             Sort-Object Name |
-            Select-Object -ExpandProperty BaseName -Last 1
+            Select-Object -ExpandProperty BaseName)
+          $latestMigration = $migrationIds[-1]
           if ([string]::IsNullOrWhiteSpace($latestMigration)) {
             throw "Could not determine latest EF Core migration."
           }
           "latest_migration=$latestMigration" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "migration_ids=$($migrationIds -join ',')" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "Latest EF Core migration: $latestMigration"
 
       - name: Setup .NET 10 SDK
@@ -178,7 +183,7 @@ jobs:
     needs: prepare-and-validate
     if: >-
       success() &&
-      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/Development') &&
+      github.ref == 'refs/heads/Development' &&
       vars.ENABLE_PRODUCTION_DEPLOY == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
@@ -202,10 +207,14 @@ jobs:
         shell: pwsh
         env:
           DB_MIGRATION_CHECK_CONN: ${{ secrets.PRODUCTION_DB_MIGRATION_CHECK_CONN }}
+          REPOSITORY_MIGRATIONS: ${{ needs.prepare-and-validate.outputs.migration_ids }}
+          LATEST_MIGRATION: ${{ needs.prepare-and-validate.outputs.latest_migration }}
+          RECORDED_MIGRATION: ${{ vars.PRODUCTION_APPLIED_MIGRATION }}
+          CONFIRMED_MIGRATION: ${{ inputs.confirmed_applied_migration }}
         run: |
-          $latestMigration = "${{ needs.prepare-and-validate.outputs.latest_migration }}".Trim()
-          $appliedMigration = "${{ vars.PRODUCTION_APPLIED_MIGRATION }}".Trim()
-          $confirmedMigration = "${{ inputs.confirmed_applied_migration }}".Trim()
+          $latestMigration = $env:LATEST_MIGRATION.Trim()
+          $appliedMigration = $env:RECORDED_MIGRATION.Trim()
+          $confirmedMigration = $env:CONFIRMED_MIGRATION.Trim()
 
           if ([string]::IsNullOrWhiteSpace($latestMigration)) {
             Write-Host "::error::Latest repository migration ID was not resolved. Blocking deployment."
@@ -222,25 +231,31 @@ jobs:
             exit 1
           }
 
-          if (-not [string]::IsNullOrWhiteSpace($env:DB_MIGRATION_CHECK_CONN)) {
-            Add-Type -Path "./deploy-package/Microsoft.Data.SqlClient.dll"
-            $conn = New-Object Microsoft.Data.SqlClient.SqlConnection($env:DB_MIGRATION_CHECK_CONN)
-            try {
-              $conn.Open()
-              $cmd = $conn.CreateCommand()
-              $cmd.CommandText = "SELECT TOP 1 [MigrationId] FROM [dbo].[__EFMigrationsHistory] ORDER BY [MigrationId] DESC"
-              $liveMigration = [string]$cmd.ExecuteScalar()
-            } finally {
-              $conn.Dispose()
-            }
-            if ($liveMigration.Trim() -ne $latestMigration) {
-              Write-Host "::error::Live production database __EFMigrationsHistory latest migration ('$liveMigration') does not match repository latest ('$latestMigration'). Blocking deployment."
-              exit 1
-            }
-            Write-Host "Live database __EFMigrationsHistory verified: $liveMigration"
-          } else {
-            Write-Host "::warning::PRODUCTION_DB_MIGRATION_CHECK_CONN is not configured; live __EFMigrationsHistory query was skipped. Two-factor variable/input match passed ($latestMigration)."
+          if ([string]::IsNullOrWhiteSpace($env:DB_MIGRATION_CHECK_CONN)) {
+            throw "PRODUCTION_DB_MIGRATION_CHECK_CONN is required for live, read-only migration verification."
           }
+
+          Add-Type -Path "./deploy-package/Microsoft.Data.SqlClient.dll"
+          $conn = New-Object Microsoft.Data.SqlClient.SqlConnection($env:DB_MIGRATION_CHECK_CONN)
+          try {
+            $conn.Open()
+            $cmd = $conn.CreateCommand()
+            $cmd.CommandText = "SELECT [MigrationId] FROM [dbo].[__EFMigrationsHistory] ORDER BY [MigrationId]"
+            $reader = $cmd.ExecuteReader()
+            $liveIds = [System.Collections.Generic.List[string]]::new()
+            try {
+              while ($reader.Read()) { $liveIds.Add($reader.GetString(0)) }
+            } finally {
+              $reader.Dispose()
+            }
+          } finally {
+            $conn.Dispose()
+          }
+          $repoIds = @($env:REPOSITORY_MIGRATIONS.Split(','))
+          if ($repoIds.Count -ne $liveIds.Count -or ($repoIds -join ',') -cne ($liveIds -join ',')) {
+            throw "Live production migration set differs from repository migrations. Blocking deployment."
+          }
+          Write-Host "Verified all $($liveIds.Count) production migration IDs, including $latestMigration."
 
       - name: Ensure MSDeploy (Web Deploy V3) is available
         shell: pwsh
@@ -301,10 +316,15 @@ jobs:
             "-enableRule:AppOffline",
             "-skip:objectName=filePath,absolutePath=`".*appsettings(\..+)?\.json`"",
             "-skip:objectName=filePath,absolutePath=`".*firebase-adminsdk\.json`"",
+            "-skip:objectName=filePath,absolutePath=`".*web\.config`"",
             "-skip:objectName=dirPath,absolutePath=`".*wwwroot\\uploads`"",
+            "-skip:objectName=filePath,absolutePath=`".*wwwroot\\uploads\\.*`"",
             "-skip:objectName=dirPath,absolutePath=`".*App_Data`"",
+            "-skip:objectName=filePath,absolutePath=`".*App_Data\\.*`"",
             "-skip:objectName=dirPath,absolutePath=`".*DataProtection-Keys`"",
+            "-skip:objectName=filePath,absolutePath=`".*DataProtection-Keys\\.*`"",
             "-skip:objectName=dirPath,absolutePath=`".*logs`"",
+            "-skip:objectName=filePath,absolutePath=`".*logs\\.*`"",
             "-retryAttempts:2"
           )
 
