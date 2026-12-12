@@ -935,10 +935,17 @@ void main() {
         final image = await boundary.toImage(pixelRatio: 2.0);
         final byteData =
             await image.toByteData(format: ui.ImageByteFormat.png);
-        if (byteData != null) {
-          final file = File(
-              '/Users/mohamed/.gemini/antigravity/brain/5dbd2940-4124-471d-b6aa-2e6c248922e4/scratch/final_graph_screen.png');
+        if (byteData == null) {
+          fail('Expected non-null PNG bytes');
+        }
+        expect(byteData.lengthInBytes, greaterThan(0));
+        final tempDir = await Directory.systemTemp.createTemp('mahfazti_metal_test_');
+        try {
+          final file = File('${tempDir.path}/final_graph_screen.png');
           await file.writeAsBytes(byteData.buffer.asUint8List());
+          expect(await file.exists(), isTrue);
+        } finally {
+          await tempDir.delete(recursive: true);
         }
       });
     });
