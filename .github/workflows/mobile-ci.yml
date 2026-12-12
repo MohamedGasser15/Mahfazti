@@ -1,0 +1,138 @@
+name: Flutter Mobile CI
+
+on:
+  push:
+    branches:
+      - Development
+      - main
+  pull_request:
+    branches:
+      - Development
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  analyze-and-test:
+    name: Flutter Format, Analyze & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: 'stable'
+          cache: true
+
+      - name: Stage CI-safe Firebase example configs
+        working-directory: apps/mobile
+        shell: bash
+        run: |
+          if [ ! -f lib/firebase_options.dart ]; then
+            cp lib/firebase_options.example.dart lib/firebase_options.dart
+          fi
+          if [ ! -f android/app/google-services.json ]; then
+            cp android/app/google-services.example.json android/app/google-services.json
+          fi
+
+      - name: Resolve Flutter dependencies
+        working-directory: apps/mobile
+        run: flutter pub get
+
+      - name: Generate localizations
+        working-directory: apps/mobile
+        run: flutter gen-l10n
+
+      - name: Check Dart formatting (non-blocking baseline)
+        working-directory: apps/mobile
+        shell: bash
+        run: |
+          if ! dart format --output=none --set-exit-if-changed lib test; then
+            echo "::warning::Dart formatting differences exist in the current baseline."
+          fi
+
+      - name: Run Flutter static analysis
+        working-directory: apps/mobile
+        run: flutter analyze
+
+      - name: Run Flutter automated tests
+        working-directory: apps/mobile
+        run: flutter test --reporter expanded
+
+  android-build:
+    name: Flutter Android Build Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: 'stable'
+          cache: true
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('apps/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'apps/mobile/android/**/*.gradle.kts') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Stage CI-safe Firebase example configs
+        working-directory: apps/mobile
+        shell: bash
+        run: |
+          if [ ! -f lib/firebase_options.dart ]; then
+            cp lib/firebase_options.example.dart lib/firebase_options.dart
+          fi
+          if [ ! -f android/app/google-services.json ]; then
+            cp android/app/google-services.example.json android/app/google-services.json
+          fi
+
+      - name: Resolve Flutter dependencies
+        working-directory: apps/mobile
+        run: flutter pub get
+
+      - name: Build unsigned Android debug APK
+        working-directory: apps/mobile
+        run: flutter build apk --debug --no-pub
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: mahfazti-mobile-debug-apk
+          path: apps/mobile/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 7

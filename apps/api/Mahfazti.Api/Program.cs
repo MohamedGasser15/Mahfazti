@@ -293,6 +293,12 @@ app.MapScalarApiReference(options =>
     options.Theme = ScalarTheme.BluePlanet;
 });
 
+app.MapGet("/health", () => Results.Ok(new
+{
+    status = "healthy",
+    utc = DateTime.UtcNow
+})).AllowAnonymous();
+
 app.MapGet("/", context =>
 {
     context.Response.Redirect("/scalar");

@@ -1,0 +1,84 @@
+name: React Admin Dashboard CI
+
+on:
+  push:
+    branches:
+      - Development
+      - main
+  pull_request:
+    branches:
+      - Development
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  admin-ci:
+    name: React Lint, Typecheck, Build & Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: apps/admin
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/admin/package-lock.json
+
+      - name: Install dependencies (lockfile)
+        run: npm ci
+
+      - name: Run linter (oxlint)
+        run: npm run lint
+
+      - name: Run TypeScript typecheck
+        run: npx tsc -b --noEmit
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Verify build output and scan for secrets
+        shell: bash
+        run: |
+          if [ ! -f "dist/index.html" ]; then
+            echo "::error::Admin production build output dist/index.html is missing."
+            exit 1
+          fi
+          if find dist -type f -name '.env*' | grep -q .; then
+            echo "::error::Environment file detected inside dist/."
+            exit 1
+          fi
+          if grep -rnE '(BEGIN PRIVATE KEY|sk_live_|GOCSPX-[A-Za-z0-9\-_]{15,})' dist; then
+            echo "::error::Potential secret detected in dist/."
+            exit 1
+          fi
+
+      - name: Audit npm dependencies (high/critical)
+        run: npm audit --audit-level=high
+
+      - name: Upload sanitized admin build artifact
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: mahfazti-admin-dist
+          path: |
+            apps/admin/dist
+            !apps/admin/dist/.env*
+          retention-days: 7
