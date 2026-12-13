@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_wallet/core/constants/api_constants.dart';
 import 'package:my_wallet/core/constants/app_constants.dart';
 import 'package:my_wallet/core/services/api_service.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/features/wallet/data/models/category_group_model.dart';
 
@@ -119,9 +120,16 @@ class CategoryGroupService {
       }
     }
 
+    return getCachedCategoryGroupMappings();
+  }
+
+  static Future<Map<int, String>> getCachedCategoryGroupMappings() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_mappingKey);
+      await prefs.remove(_mappingKey);
+      final raw = prefs.getString(
+        WalletCacheService.scopedAccountKey(_mappingKey),
+      );
       if (raw == null || raw.isEmpty) return {};
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       return decoded.map(
@@ -160,10 +168,14 @@ class CategoryGroupService {
   static Future<void> _saveMappings(Map<int, String> mappings) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_mappingKey);
       final stringMap = mappings.map(
         (key, value) => MapEntry(key.toString(), value),
       );
-      await prefs.setString(_mappingKey, jsonEncode(stringMap));
+      await prefs.setString(
+        WalletCacheService.scopedAccountKey(_mappingKey),
+        jsonEncode(stringMap),
+      );
     } catch (_) {}
   }
 
@@ -172,7 +184,10 @@ class CategoryGroupService {
   static Future<List<CategoryGroup>> _getLocalGroups() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getStringList(_groupsKey);
+      await prefs.remove(_groupsKey);
+      final raw = prefs.getStringList(
+        WalletCacheService.scopedAccountKey(_groupsKey),
+      );
       if (raw == null || raw.isEmpty) return [];
       return raw.map((item) {
         final decoded = jsonDecode(item) as Map<String, dynamic>;
@@ -186,8 +201,12 @@ class CategoryGroupService {
   static Future<void> _saveLocalGroups(List<CategoryGroup> groups) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_groupsKey);
       final encoded = groups.map((g) => jsonEncode(g.toJson())).toList();
-      await prefs.setStringList(_groupsKey, encoded);
+      await prefs.setStringList(
+        WalletCacheService.scopedAccountKey(_groupsKey),
+        encoded,
+      );
     } catch (_) {}
   }
 

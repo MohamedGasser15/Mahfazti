@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:my_wallet/core/constants/api_constants.dart';
 import 'package:my_wallet/core/constants/app_constants.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
 import 'package:my_wallet/core/services/api_service.dart';
 import 'package:my_wallet/core/services/push_notification_service.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
@@ -48,6 +49,7 @@ class AuthRepository {
         await SharedPrefs.setString(AppConstants.userEmailKey, email);
         await SharedPrefs.setSecureString(AppConstants.userEmailKey, email);
         await WalletCacheService.invalidateAll();
+        await OfflineSessionService.onAuthenticated();
 
         final fcmToken = PushNotificationService().fcmToken;
         if (fcmToken != null && fcmToken.isNotEmpty) {
@@ -215,11 +217,11 @@ class AuthRepository {
         final payload = data['data'] as Map<String, dynamic>;
         final newAccessToken = payload['accessToken'] as String?;
         final newRefreshToken = payload['refreshToken'] as String?;
-        if (newAccessToken != null) {
-          await SharedPrefs.setAuthToken(newAccessToken);
-        }
         if (newRefreshToken != null) {
           await SharedPrefs.setRefreshToken(newRefreshToken);
+        }
+        if (newAccessToken != null) {
+          await SharedPrefs.setAuthToken(newAccessToken);
         }
         return true;
       }
@@ -320,8 +322,6 @@ class AuthRepository {
         if (currency != null && currency.toString().isNotEmpty) {
           await SharedPrefs.setCurrency(currency.toString());
         }
-        await WalletCacheService.invalidateAll();
-
         if (user != null) {
           await SharedPrefs.setUserData(jsonEncode(user));
         } else if (email != null) {
@@ -331,7 +331,11 @@ class AuthRepository {
               if (currency != null) 'currency': currency.toString(),
             }),
           );
+        } else {
+          await SharedPrefs.removeUserData();
         }
+        await WalletCacheService.invalidateAll();
+        await OfflineSessionService.onAuthenticated();
 
         final fcmToken = PushNotificationService().fcmToken;
         if (fcmToken != null && fcmToken.isNotEmpty) {
@@ -372,8 +376,9 @@ class AuthRepository {
         body: {'password': password},
         requiresAuth: true,
       );
+      final userScope = WalletCacheService.resolveCurrentUserScope();
+      await OfflineSessionService.clearActiveUserCache(userScope: userScope);
       await SharedPrefs.clearAll();
-      await WalletCacheService.invalidateAll();
     } on DioException catch (error) {
       throw Exception(_extractDioErrorMessage(error));
     }
@@ -389,11 +394,12 @@ class AuthRepository {
       unawaited(_revokeRemoteSession(accessToken, refreshToken));
     }
 
+    final userScope = WalletCacheService.resolveCurrentUserScope();
+    await OfflineSessionService.clearActiveUserCache(userScope: userScope);
     await Future.wait([
       SharedPrefs.removeAuthToken(),
       SharedPrefs.removeRefreshToken(),
       SharedPrefs.removeUserData(),
-      WalletCacheService.invalidateAll(),
     ]);
   }
 

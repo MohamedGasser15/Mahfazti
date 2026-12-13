@@ -1,6 +1,12 @@
 import 'package:my_wallet/core/constants/api_constants.dart';
+import 'package:my_wallet/core/data/data_scope.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
+import 'package:my_wallet/core/data/shared_data_layer.dart';
 import 'package:my_wallet/core/services/api_service.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/recurring_income_models.dart';
 
 class RecurringIncomeRepository {
@@ -14,6 +20,54 @@ class RecurringIncomeRepository {
     final m = date.month.toString().padLeft(2, '0');
     final d = date.day.toString().padLeft(2, '0');
     return '$y-$m-$d';
+  }
+
+  DataScope overviewScope({
+    int? accountId,
+    int? month,
+    int? year,
+    String? displayCurrency,
+  }) {
+    final now = DateTime.now();
+    final targetYear = year ?? now.year;
+    final targetMonth = month ?? now.month;
+    return DataScope(
+      userScope: WalletCacheService.resolveCurrentUserScope(),
+      resource: 'recurring_income',
+      accountId: accountId?.toString() ?? 'all',
+      periodKey: '${targetYear}_${targetMonth.toString().padLeft(2, '0')}',
+      displayCurrency:
+          displayCurrency ??
+          (SharedPrefs.currency ?? SharedPrefs.currencyNotifier.value),
+    );
+  }
+
+  Stream<ResourceState<RecurringIncomeOverview>> loadOverviewSwr({
+    int? accountId,
+    int? month,
+    int? year,
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.normal,
+    bool forceRefresh = false,
+  }) {
+    final scope = overviewScope(
+      accountId: accountId,
+      month: month,
+      year: year,
+      displayCurrency: displayCurrency,
+    );
+    return SharedDataLayer.instance.loadAndRefresh<RecurringIncomeOverview>(
+      scope: scope,
+      priority: priority,
+      forceRefresh: forceRefresh,
+      fetcher: () => getOverview(
+        accountId: accountId,
+        month: month,
+        year: year,
+      ),
+      decoder: RecurringIncomeOverview.fromJson,
+      encoder: (data) => data.toJson(),
+    );
   }
 
   Future<RecurringIncomeOverview> getOverview({

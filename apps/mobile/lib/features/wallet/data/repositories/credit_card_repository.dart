@@ -1,30 +1,129 @@
 import 'package:dio/dio.dart';
 import 'package:my_wallet/core/constants/api_constants.dart';
+import 'package:my_wallet/core/data/data_scope.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
+import 'package:my_wallet/core/data/shared_data_layer.dart';
 import 'package:my_wallet/core/services/api_service.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/api_error_handler.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/credit_card_models.dart';
 
 class CreditCardRepository {
   final ApiService _apiService = ApiService();
+  final SharedDataLayer _dataLayer;
+
+  CreditCardRepository({SharedDataLayer? dataLayer})
+    : _dataLayer = dataLayer ?? SharedDataLayer.instance;
+
+  DataScope detailsScope(String accountId, {String? displayCurrency}) {
+    final currency =
+        (displayCurrency ??
+                SharedPrefs.currency ??
+                SharedPrefs.currencyNotifier.value)
+            .trim()
+            .toUpperCase();
+    return DataScope(
+      userScope: WalletCacheService.resolveCurrentUserScope(),
+      resource: 'credit_card_details',
+      accountId: accountId,
+      displayCurrency: currency,
+    );
+  }
+
+  Stream<ResourceState<CreditCardDetailsModel>> loadDetailsSwr(
+    String accountId, {
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.high,
+    bool forceRefresh = false,
+  }) async* {
+    if (runtimeType != CreditCardRepository) {
+      yield ResourceState<CreditCardDetailsModel>.empty(isRefreshing: true);
+      try {
+        final data = await getDetails(accountId);
+        yield ResourceState<CreditCardDetailsModel>(
+          data: data,
+          freshness: ResourceFreshness.liveFresh,
+          isRefreshing: false,
+          isOffline: false,
+          completeness: CacheCompleteness.complete,
+          updatedAt: DateTime.now().toUtc(),
+        );
+      } catch (e) {
+        yield ResourceState<CreditCardDetailsModel>.empty(
+          isRefreshing: false,
+          isOffline: NetworkErrorClassifier.isOfflineError(e),
+          error: e,
+        );
+      }
+      return;
+    }
+
+    final scope = detailsScope(accountId, displayCurrency: displayCurrency);
+    yield* _dataLayer
+        .loadAndRefresh<Map<String, dynamic>>(
+          scope: scope,
+          priority: priority,
+          forceRefresh: forceRefresh,
+          fetcher: () => _fetchDetailsRaw(accountId),
+          decoder: (m) => m,
+          encoder: (m) => m,
+        )
+        .map(
+          (state) => ResourceState<CreditCardDetailsModel>(
+            data: state.data != null
+                ? CreditCardDetailsModel.fromJson(state.data!)
+                : null,
+            freshness: state.freshness,
+            isRefreshing: state.isRefreshing,
+            isOffline: state.isOffline,
+            completeness: state.completeness,
+            updatedAt: state.updatedAt,
+            error: state.error,
+            missingFields: state.missingFields,
+          ),
+        );
+  }
 
   Future<CreditCardDetailsModel> getDetails(String accountId) async {
+    final scope = detailsScope(accountId);
+    final raw = await _dataLayer.fetchCoordinated<Map<String, dynamic>>(
+      dedupKey: scope.dedupKey,
+      priority: RequestPriority.high,
+      fetcher: () => _fetchDetailsRaw(accountId),
+    );
+    return CreditCardDetailsModel.fromJson(raw);
+  }
+
+  Future<Map<String, dynamic>> _fetchDetailsRaw(String accountId) async {
     try {
       final response = await _apiService.get(
         ApiEndpoints.creditCardDetails(accountId),
         requiresAuth: true,
       );
       if (response.statusCode == 200 && response.data['success'] == true) {
-        return CreditCardDetailsModel.fromJson(
+        return Map<String, dynamic>.from(
           response.data['data'] as Map<String, dynamic>,
         );
       }
       throw Exception(
-        response.data['message']?.toString() ?? 'Failed to load credit card details.',
+        response.data['message']?.toString() ??
+            'Failed to load credit card details.',
       );
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     }
+  }
+
+  Future<void> _invalidateAfterMutation(String accountId) async {
+    await _dataLayer.invalidation.invalidateAfterDetailMutation(
+      userScope: WalletCacheService.resolveCurrentUserScope(),
+      resource: 'credit_card_details',
+      accountId: accountId,
+    );
+    WalletDataSyncService.notifyDataChanged();
   }
 
   Future<CreditCardStatementModel> addStatementBill({
@@ -49,7 +148,7 @@ class CreditCardRepository {
         requiresAuth: true,
       );
       if (response.statusCode == 200 && response.data['success'] == true) {
-        WalletDataSyncService.notifyDataChanged();
+        await _invalidateAfterMutation(accountId);
         return CreditCardStatementModel.fromJson(
           response.data['data'] as Map<String, dynamic>,
         );
@@ -90,7 +189,7 @@ class CreditCardRepository {
         requiresAuth: true,
       );
       if (response.statusCode == 200 && response.data['success'] == true) {
-        WalletDataSyncService.notifyDataChanged();
+        await _invalidateAfterMutation(accountId);
         return CreditCardInstallmentPlanModel.fromJson(
           response.data['data'] as Map<String, dynamic>,
         );
@@ -127,7 +226,7 @@ class CreditCardRepository {
         requiresAuth: true,
       );
       if (response.statusCode == 200 && response.data['success'] == true) {
-        WalletDataSyncService.notifyDataChanged();
+        await _invalidateAfterMutation(accountId);
         return CreditCardInstallmentPlanModel.fromJson(
           response.data['data'] as Map<String, dynamic>,
         );
@@ -150,7 +249,7 @@ class CreditCardRepository {
         requiresAuth: true,
       );
       if (response.statusCode == 200 && response.data['success'] == true) {
-        WalletDataSyncService.notifyDataChanged();
+        await _invalidateAfterMutation(accountId);
         return;
       }
       throw Exception(
@@ -188,7 +287,7 @@ class CreditCardRepository {
         requiresAuth: true,
       );
       if (response.statusCode == 200 && response.data['success'] == true) {
-        WalletDataSyncService.notifyDataChanged();
+        await _invalidateAfterMutation(accountId);
         return response.data['data'] as Map<String, dynamic>;
       }
       throw Exception(
@@ -216,7 +315,7 @@ class CreditCardRepository {
         requiresAuth: true,
       );
       if (response.statusCode == 200 && response.data['success'] == true) {
-        WalletDataSyncService.notifyDataChanged();
+        await _invalidateAfterMutation(accountId);
         return CreditCardDetailsModel.fromJson(
           response.data['data'] as Map<String, dynamic>,
         );
@@ -240,7 +339,7 @@ class CreditCardRepository {
         requiresAuth: true,
       );
       if (response.statusCode == 200 && response.data['success'] == true) {
-        WalletDataSyncService.notifyDataChanged();
+        await _invalidateAfterMutation(accountId);
         return CreditCardDetailsModel.fromJson(
           response.data['data'] as Map<String, dynamic>,
         );
@@ -279,7 +378,7 @@ class CreditCardRepository {
         requiresAuth: true,
       );
       if (response.statusCode == 200 && response.data['success'] == true) {
-        WalletDataSyncService.notifyDataChanged();
+        await _invalidateAfterMutation(accountId);
         return CreditCardDetailsModel.fromJson(
           response.data['data'] as Map<String, dynamic>,
         );

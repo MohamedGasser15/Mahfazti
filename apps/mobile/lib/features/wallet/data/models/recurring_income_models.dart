@@ -36,6 +36,18 @@ class RecurringIncomePayout {
       recordingType: (json['recordingType'] ?? 'manual').toString(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'recurringIncomeSourceId': recurringIncomeSourceId,
+    'scheduledDate': scheduledDate.toIso8601String(),
+    'recordedDate': recordedDate.toIso8601String(),
+    'sourceAmount': sourceAmount,
+    'creditedAmount': creditedAmount,
+    'exchangeRate': exchangeRate,
+    'walletTransactionId': walletTransactionId,
+    'recordingType': recordingType,
+  };
 }
 
 class RecurringIncomeSource {
@@ -125,6 +137,33 @@ class RecurringIncomeSource {
                 .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'iconCode': iconCode,
+    'expectedAmount': expectedAmount,
+    'currency': currency,
+    if (categoryId != null) 'categoryId': categoryId,
+    if (categoryNameAr != null) 'categoryNameAr': categoryNameAr,
+    if (categoryNameEn != null) 'categoryNameEn': categoryNameEn,
+    'depositAccountId': depositAccountId,
+    if (depositAccountName != null) 'depositAccountName': depositAccountName,
+    if (depositAccountCurrency != null)
+      'depositAccountCurrency': depositAccountCurrency,
+    'frequency': frequency,
+    if (customInterval != null) 'customInterval': customInterval,
+    if (customUnit != null) 'customUnit': customUnit,
+    'nextExpectedDate': nextExpectedDate.toIso8601String(),
+    'recordingMode': recordingMode,
+    if (notes != null) 'notes': notes,
+    'isActive': isActive,
+    if (lastPayoutDate != null)
+      'lastPayoutDate': lastPayoutDate!.toIso8601String(),
+    if (lastPayoutAmount != null) 'lastPayoutAmount': lastPayoutAmount,
+    if (lastPayoutType != null) 'lastPayoutType': lastPayoutType,
+    'recentPayouts': recentPayouts.map((p) => p.toJson()).toList(),
+  };
 }
 
 class RecurringIncomeOverview {
@@ -166,4 +205,13 @@ class RecurringIncomeOverview {
                 .toList(),
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'expectedEachMonth': expectedEachMonth,
+    'receivedThisCycle': receivedThisCycle,
+    'spentThisCycle': spentThisCycle,
+    'baseCurrency': baseCurrency,
+    'legacyRecurringCount': legacyRecurringCount,
+    'sources': sources.map((s) => s.toJson()).toList(),
+  };
 }
