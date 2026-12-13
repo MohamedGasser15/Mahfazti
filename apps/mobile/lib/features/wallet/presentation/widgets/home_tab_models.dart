@@ -471,13 +471,19 @@ class AccountItem {
   };
 
   factory AccountItem.fromJson(Map<String, dynamic> json) {
+    final isMainFlag = (json['isMain'] ?? json['IsMain']) as bool? ?? false;
+    final accountType = (json['type'] ?? json['Type']) as String? ?? 'bank';
+    final fallbackDefaultIcon =
+        (isMainFlag || accountType.toLowerCase() == 'cash')
+        ? Icons.account_balance_wallet_rounded
+        : Icons.account_balance_rounded;
     final codePoint =
         (json['icon'] as num?)?.toInt() ??
         (json['Icon'] as num?)?.toInt() ??
         (json['iconCode'] as num?)?.toInt() ??
         (json['IconCode'] as num?)?.toInt() ??
-        Icons.account_balance_rounded.codePoint;
-    IconData resolvedIcon = Icons.account_balance_rounded;
+        fallbackDefaultIcon.codePoint;
+    IconData resolvedIcon = fallbackDefaultIcon;
     bool foundIcon = false;
     for (final icon in kAvailableAccountIcons) {
       if (icon.codePoint == codePoint) {

@@ -1,9 +1,6 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:my_wallet/core/constants/app_routes.dart';
-import 'package:my_wallet/core/services/wallet_cache_service.dart';
-import 'package:my_wallet/core/utils/shared_prefs.dart';
-import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
 
 class SplashScreen extends StatefulWidget {
   final Function(Locale) onLocaleChanged;
@@ -14,87 +11,29 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-
+class _SplashScreenState extends State<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    // Generous, calm timer (2400ms) without fading animations
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 2400),
-      vsync: this,
-    );
-    _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        _checkAuthStatus();
-      }
-    });
-    _controller.forward();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkAuthStatus());
   }
 
   Future<void> _checkAuthStatus() async {
     if (!mounted) return;
-    final destination = await _resolveDestination();
+    final destinationFuture = _resolveDestination();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final destination = await destinationFuture;
     if (!mounted) return;
     Navigator.of(context).pushReplacementNamed(destination);
   }
 
   Future<String> _resolveDestination() async {
     try {
-      final token = SharedPrefs.authToken;
-
-      if (token == null || token.isEmpty) {
-        return AppRoutes.email;
-      }
-
-      // Resolve currency & user data in background
-      var currency = SharedPrefs.currency;
-      if (currency == null || currency.isEmpty) {
-        final userDataStr = SharedPrefs.userData;
-        if (userDataStr != null && userDataStr.isNotEmpty) {
-          try {
-            final userMap = jsonDecode(userDataStr) as Map<String, dynamic>;
-            final c = userMap['currency'] as String?;
-            if (c != null && c.isNotEmpty) {
-              await SharedPrefs.setCurrency(c);
-              currency = c;
-            }
-          } catch (_) {}
-        }
-      }
-
-      if (currency == null || currency.isEmpty) {
-        return AppRoutes.currencySelection;
-      }
-
-      // Pre-warm cache in the background during splash so HomeTab loads instantaneously
-      try {
-        final cachedHome = await WalletCacheService.getHome();
-        if (cachedHome == null) {
-          final walletRepo = WalletRepository();
-          final homeData = await walletRepo.getHomeData();
-          await WalletCacheService.saveHome(homeData.toJson());
-          try {
-            final budget = await walletRepo.getBudget();
-            await WalletCacheService.saveBudget(budget.toJson());
-          } catch (_) {}
-        }
-      } catch (_) {
-        // Pre-caching is purely opportunistic; ignore any network/offline issues
-      }
-
-      return AppRoutes.home;
+      final session = await OfflineSessionService.evaluateStartupSession();
+      return session.route;
     } catch (_) {
       return AppRoutes.email;
     }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
   }
 
   @override
