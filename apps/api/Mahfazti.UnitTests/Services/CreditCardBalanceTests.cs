@@ -33,6 +33,52 @@ namespace Mahfazti.UnitTests.Services
         private readonly AccountService _accountService;
         private readonly WalletService _walletService;
 
+        [Fact]
+        public async Task CreditCardPurchase_UsesAvailableLimitInsteadOfCurrentDebt()
+        {
+            const string userId = "user-cc-available";
+            var card = new Account
+            {
+                Id = 90,
+                UserId = userId,
+                Name = "Test credit card",
+                Type = "credit_card",
+                Currency = "EGP",
+                CreditLimit = 9000m,
+                Balance = 0m
+            };
+            _accountsDb.Add(card);
+
+            var purchase = await _walletService.AddTransactionAsync(userId, new AddTransactionDto
+            {
+                AccountId = card.Id,
+                Amount = 6000m,
+                Type = "Expense",
+                Currency = "EGP"
+            });
+            Assert.Equal(6000m, card.Balance);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                _walletService.AddTransactionAsync(userId, new AddTransactionDto
+                {
+                    AccountId = card.Id,
+                    Amount = 3001m,
+                    Type = "Expense",
+                    Currency = "EGP"
+                }));
+            Assert.Equal(6000m, card.Balance);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                _walletService.UpdateTransactionAsync(purchase.Id, userId, new UpdateTransactionDto
+                {
+                    AccountId = card.Id,
+                    Amount = 9001m,
+                    Type = "Expense",
+                    Currency = "EGP"
+                }));
+            Assert.Equal(6000m, card.Balance);
+        }
+
         public CreditCardBalanceTests()
         {
             _accountRepoMock.Setup(r => r.GetAllAsync(
