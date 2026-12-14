@@ -806,7 +806,7 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
       });
     }
 
-    await _summarySub?.cancel();
+    unawaited(_summarySub?.cancel());
     if (!mounted) return;
 
     final fromDate = DateTime(targetDate.year, targetDate.month, 1);

@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/shared_data_layer.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
@@ -66,6 +68,7 @@ class _FakeBudgetRepository extends WalletRepository {
     int? month,
     int? year,
     int? tzOffsetMinutes,
+    RequestPriority priority = RequestPriority.normal,
   }) async {
     final now = DateTime.now();
     final m = month ?? now.month;
@@ -260,6 +263,7 @@ class _FakeBudgetRepository extends WalletRepository {
     int? categoryId,
     int? accountId,
     String? searchQuery,
+    RequestPriority priority = RequestPriority.normal,
   }) async {
     lastTransactionsCategoryId = categoryId;
     return TransactionListResponse(
@@ -289,7 +293,9 @@ class _FakeBudgetRepository extends WalletRepository {
 
 Future<void> _pumpFrames(WidgetTester tester) async {
   await tester.pump();
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
   await tester.pump(const Duration(milliseconds: 350));
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
   await tester.pump(const Duration(milliseconds: 350));
 }
 
@@ -351,6 +357,7 @@ void main() {
 
   setUp(() async {
     secureStorageMock.clear();
+    SharedDataLayer.instance = SharedDataLayer();
     await WalletCacheService.invalidateScopedBudget();
     final prefs = await SharedPreferences.getInstance();
     for (final key
@@ -707,6 +714,8 @@ void main() {
       expect(find.text('تسوق'), findsNWidgets(2));
       expect(find.text('مخصصة'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('تسوق').first);
+      await tester.pump();
       await tester.tap(find.text('تسوق').first);
       await _pumpFrames(tester);
 

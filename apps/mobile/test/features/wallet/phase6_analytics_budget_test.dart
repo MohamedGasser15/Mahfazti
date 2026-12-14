@@ -48,6 +48,35 @@ class _FakeWalletRepo extends WalletRepository {
   })? onGetTransactions;
 
   @override
+  Stream<ResourceState<WalletSummary>> loadSummarySwr({
+    required DateTime fromDate,
+    required DateTime toDate,
+    int? accountId,
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.normal,
+    bool forceRefresh = false,
+  }) {
+    final scope = summaryScope(
+      fromDate: fromDate,
+      toDate: toDate,
+      accountId: accountId,
+      displayCurrency: displayCurrency,
+    );
+    return SharedDataLayer.instance.loadAndRefresh<WalletSummary>(
+      scope: scope,
+      priority: priority,
+      forceRefresh: forceRefresh,
+      fetcher: () => getSummary(
+        fromDate: fromDate,
+        toDate: toDate,
+        accountId: accountId,
+      ),
+      decoder: WalletSummary.fromJson,
+      encoder: (data) => data.toJson(),
+    );
+  }
+
+  @override
   Future<WalletSummary> getSummary({
     required DateTime fromDate,
     required DateTime toDate,

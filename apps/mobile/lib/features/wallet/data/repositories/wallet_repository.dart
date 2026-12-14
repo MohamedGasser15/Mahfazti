@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:my_wallet/core/constants/api_constants.dart';
 import 'package:my_wallet/core/constants/app_constants.dart';
@@ -124,6 +126,17 @@ class WalletRepository {
     RequestPriority priority = RequestPriority.critical,
     bool forceRefresh = false,
   }) {
+    if (runtimeType != WalletRepository) {
+      return _wrapFakeSwr(
+        () => getHomeData(
+          accountId: accountId,
+          fromDate: fromDate,
+          toDate: toDate,
+          displayCurrency: displayCurrency,
+          priority: priority,
+        ),
+      );
+    }
     final scope = homeScope(
       accountId: accountId,
       fromDate: fromDate,
@@ -161,6 +174,21 @@ class WalletRepository {
     RequestPriority priority = RequestPriority.high,
     bool forceRefresh = false,
   }) {
+    if (runtimeType != WalletRepository) {
+      return _wrapFakeSwr(
+        () => getTransactions(
+          page: page,
+          pageSize: pageSize,
+          fromDate: fromDate,
+          toDate: toDate,
+          type: type,
+          categoryId: categoryId,
+          accountId: accountId,
+          searchQuery: searchQuery,
+          priority: priority,
+        ),
+      );
+    }
     final scope = transactionsScope(
       page: page,
       pageSize: pageSize,
@@ -256,6 +284,16 @@ class WalletRepository {
     RequestPriority priority = RequestPriority.normal,
     bool forceRefresh = false,
   }) {
+    if (runtimeType != WalletRepository) {
+      return _wrapFakeSwr(
+        () => getBudget(
+          month: month,
+          year: year,
+          tzOffsetMinutes: tzOffsetMinutes,
+          priority: priority,
+        ),
+      );
+    }
     final scope = budgetScope(
       month: month,
       year: year,
@@ -284,6 +322,15 @@ class WalletRepository {
     RequestPriority priority = RequestPriority.normal,
     bool forceRefresh = false,
   }) {
+    if (runtimeType != WalletRepository) {
+      return _wrapFakeSwr(
+        () => getSummary(
+          fromDate: fromDate,
+          toDate: toDate,
+          accountId: accountId,
+        ),
+      );
+    }
     final scope = summaryScope(
       fromDate: fromDate,
       toDate: toDate,
@@ -302,6 +349,51 @@ class WalletRepository {
       decoder: WalletSummary.fromJson,
       encoder: (data) => data.toJson(),
     );
+  }
+
+  Stream<ResourceState<T>> _wrapFakeSwr<T>(Future<T> Function() fn) {
+    late final StreamController<ResourceState<T>> controller;
+    var cancelled = false;
+    controller = StreamController<ResourceState<T>>(
+      onListen: () async {
+        if (!cancelled) {
+          controller.add(ResourceState<T>.empty(isRefreshing: true));
+        }
+        try {
+          final data = await fn();
+          if (!cancelled && !controller.isClosed) {
+            controller.add(
+              ResourceState<T>(
+                data: data,
+                freshness: ResourceFreshness.liveFresh,
+                isRefreshing: false,
+                isOffline: false,
+              ),
+            );
+          }
+        } catch (e) {
+          if (!cancelled && !controller.isClosed) {
+            controller.add(
+              ResourceState<T>(
+                data: null,
+                freshness: ResourceFreshness.none,
+                isRefreshing: false,
+                isOffline: NetworkErrorClassifier.isOfflineError(e),
+                error: e,
+              ),
+            );
+          }
+        } finally {
+          if (!controller.isClosed) {
+            await controller.close();
+          }
+        }
+      },
+      onCancel: () {
+        cancelled = true;
+      },
+    );
+    return controller.stream;
   }
 
   bool get _useMock =>

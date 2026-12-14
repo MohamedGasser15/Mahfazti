@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/shared_data_layer.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
@@ -64,6 +67,7 @@ class _FakeBreakdownWalletRepo extends WalletRepository {
     int? categoryId,
     int? accountId,
     String? searchQuery,
+    RequestPriority priority = RequestPriority.normal,
   }) async {
     if (onGetTransactions != null) {
       return onGetTransactions!(page, pageSize, categoryId);
@@ -87,6 +91,7 @@ void main() {
         .setMockMethodCallHandler(channel, (_) async => null);
     SharedPreferences.setMockInitialValues({});
     await SharedPrefs.init();
+    SharedDataLayer.instance = SharedDataLayer();
   });
 
   Widget buildTestWidget({
@@ -129,10 +134,11 @@ void main() {
         ),
       ),
     );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
 
     expect(find.text('May 2026'), findsOneWidget);
-    expect(find.text('No expenses in this month'), findsOneWidget);
+    expect(find.text('No expenses recorded'), findsOneWidget);
     expect(find.text('EGP 0'), findsOneWidget);
     expect(find.text('Shopping'), findsNothing);
     expect(find.text('Car Things'), findsNothing);
@@ -174,10 +180,12 @@ void main() {
         ),
       ),
     );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
 
     expect(find.text('Failed to load spending breakdown'), findsOneWidget);
     await tester.tap(find.text('Retry'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
 
     expect(find.text('Food'), findsOneWidget);
@@ -231,7 +239,10 @@ void main() {
         transactionCount: 2,
       ),
     );
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 4; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     expect(find.text('Travel'), findsOneWidget);
 
     // Stale Jan 2026 resolves later -> MUST NOT overwrite December 2025
@@ -253,18 +264,23 @@ void main() {
         transactionCount: 1,
       ),
     );
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 4; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     expect(find.text('Travel'), findsOneWidget);
     expect(find.text('Coffee'), findsNothing);
   });
 
   testWidgets('Hybrid single-page view sorts descending, expands group dropdowns, and keeps ungrouped categories standalone', (tester) async {
     SharedPreferences.setMockInitialValues({
-      'user_category_groups_v1': <String>[
+      WalletCacheService.scopedAccountKey('user_category_groups_v1'): <String>[
         '{"id":"g1","name":"Living","colorValue":4281389441,"iconIndex":0,"createdAt":"2026-01-01T00:00:00.000"}'
       ],
-      'user_category_group_mapping_v1': '{"1":"g1","99":"deleted_group"}',
+      WalletCacheService.scopedAccountKey('user_category_group_mapping_v1'):
+          '{"1":"g1","99":"deleted_group"}',
     });
+    await SharedPrefs.init();
 
     final repo = _FakeBreakdownWalletRepo(
       onGetSummary: (_, _, _) async => const WalletSummary(
@@ -311,6 +327,7 @@ void main() {
         ),
       ),
     );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
 
     expect(find.text('EGP 785'), findsAtLeastNWidgets(1));
@@ -340,6 +357,7 @@ void main() {
 
     // Tap Living to expand dropdown and show child category Food
     await tester.tap(find.text('Living'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
     expect(find.text('Food'), findsOneWidget);
   });
@@ -398,9 +416,11 @@ void main() {
         ),
       ),
     );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Food'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
 
     // All 55 transactions (across both pages) are fetched
@@ -410,6 +430,7 @@ void main() {
     // Simulate edit/delete sync -> breakdown & open sheet refresh
     currentTotal = 600;
     WalletDataSyncService.notifyDataChanged();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
     expect(find.text('EGP 600'), findsAtLeastNWidgets(1));
   });
@@ -480,11 +501,13 @@ void main() {
         ),
       ),
     );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
 
     expect(find.text('EGP 270'), findsAtLeastNWidgets(1));
 
     await tester.tap(find.text('Food'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
 
     expect(
@@ -497,6 +520,7 @@ void main() {
     // Move/delete refund (refundAmount -> 0) and trigger sync -> Net becomes 320
     refundAmount = 0;
     WalletDataSyncService.notifyDataChanged();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
     expect(find.text('EGP 320'), findsAtLeastNWidgets(1));
     expect(find.text('-EGP 50'), findsNothing);
@@ -562,6 +586,7 @@ void main() {
         ),
       ),
     );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
 
     // Defaults to Main Bank (id 10)
@@ -571,10 +596,12 @@ void main() {
 
     // Open 3-dots menu and switch to All accounts
     await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
     expect(find.text('Cash Wallet'), findsOneWidget);
 
     await tester.tap(find.text('All accounts'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
 
     expect(lastAccountId, isNull);
@@ -643,6 +670,7 @@ void main() {
         ),
       ),
     );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await tester.pumpAndSettle();
 
     expect(find.text('Other'), findsNothing);

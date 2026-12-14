@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/budget_models.dart';
 import 'package:my_wallet/features/wallet/data/models/category_group_model.dart';
@@ -18,6 +19,8 @@ class _FakeWalletRepository extends WalletRepository {
     int? accountId,
     DateTime? fromDate,
     DateTime? toDate,
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.normal,
   }) async {
     return WalletHomeData(
       balance: WalletBalance(
@@ -95,6 +98,7 @@ class _FakeWalletRepository extends WalletRepository {
     int? month,
     int? year,
     int? tzOffsetMinutes,
+    RequestPriority priority = RequestPriority.normal,
   }) async {
     return BudgetDto.fromJson({'monthlyBudget': 0});
   }

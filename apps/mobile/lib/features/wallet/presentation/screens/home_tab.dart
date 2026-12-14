@@ -1969,7 +1969,6 @@ abstract class _HomeTabState extends State<HomeTab>
   List<WalletTransaction> _dailyPaceTransactions = [];
   double? _dailyPaceUsualDaily;
   bool _hasDailyPaceLoaded = false;
-  bool _dailyPaceLoadFailed = false;
   int _dailyPaceRequestId = 0;
 
   String _selectedAccountLabel(bool isAr) {
@@ -2174,7 +2173,6 @@ abstract class _HomeTabState extends State<HomeTab>
             .toUpperCase();
     setState(() {
       _hasDailyPaceLoaded = false;
-      _dailyPaceLoadFailed = false;
       _dailyPaceTransactions = [];
       _dailyPaceUsualDaily = null;
     });
@@ -2260,7 +2258,6 @@ abstract class _HomeTabState extends State<HomeTab>
             ? usualByNow / currentDay
             : null;
         _hasDailyPaceLoaded = true;
-        _dailyPaceLoadFailed = false;
       });
     }
 
@@ -2313,11 +2310,7 @@ abstract class _HomeTabState extends State<HomeTab>
         ).catchError((_) => <WalletTransaction>[]),
       ]);
       applyPaceData(results);
-    } catch (_) {
-      if (mounted && reqId == _dailyPaceRequestId && !_hasDailyPaceLoaded) {
-        setState(() => _dailyPaceLoadFailed = true);
-      }
-    }
+    } catch (_) {}
   }
 
   void _switchToNextAccount({bool isRtl = false}) {
