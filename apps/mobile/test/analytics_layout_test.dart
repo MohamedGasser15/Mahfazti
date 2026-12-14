@@ -1099,7 +1099,7 @@ void main() {
     'Wealth multi-currency EGP wallet + USD asset unifies totals, breakdown, and allocations in EGP',
     (tester) async {
       SharedPreferences.setMockInitialValues({
-        'wallet_custom_accounts': jsonEncode([
+        'wallet_custom_accounts_guest': jsonEncode([
           {
             'id': '1',
             'name': 'EGP Bank',
@@ -1163,7 +1163,7 @@ void main() {
     'Wealth screen flags partial status when exchange rate is unavailable without assuming 1:1',
     (tester) async {
       SharedPreferences.setMockInitialValues({
-        'wallet_custom_accounts': jsonEncode([
+        'wallet_custom_accounts_guest': jsonEncode([
           {
             'id': '1',
             'name': 'EGP Bank',
@@ -1227,7 +1227,7 @@ void main() {
     (tester) async {
       SharedPreferences.setMockInitialValues({
         'selected_currency': 'USD',
-        'wallet_custom_accounts': jsonEncode([
+        'wallet_custom_accounts_guest': jsonEncode([
           {
             'id': '1',
             'name': 'EGP Cert',
@@ -1327,7 +1327,7 @@ void main() {
     'Wealth screen stays consistent when backend converts USD but local exchange rate fails',
     (tester) async {
       SharedPreferences.setMockInitialValues({
-        'wallet_custom_accounts': jsonEncode([
+        'wallet_custom_accounts_guest': jsonEncode([
           {
             'id': '1',
             'name': 'EGP Bank',
@@ -1391,7 +1391,7 @@ void main() {
     'Wealth screen stays consistent when backend reports partial USD but local exchange rate succeeds',
     (tester) async {
       SharedPreferences.setMockInitialValues({
-        'wallet_custom_accounts': jsonEncode([
+        'wallet_custom_accounts_guest': jsonEncode([
           {
             'id': '1',
             'name': 'EGP Bank',
@@ -1456,7 +1456,7 @@ void main() {
     (tester) async {
       // Stale local cache still has old USD Car (1000) and a deleted wallet (20,000)
       SharedPreferences.setMockInitialValues({
-        'wallet_custom_accounts': jsonEncode([
+        'wallet_custom_accounts_guest': jsonEncode([
           {
             'id': '1',
             'name': 'EGP Bank',
@@ -1550,7 +1550,7 @@ void main() {
     'Wealth screen keeps total equal to list sum when offline fallback uses stale local cache',
     (tester) async {
       SharedPreferences.setMockInitialValues({
-        'wallet_custom_accounts': jsonEncode([
+        'wallet_custom_accounts_guest': jsonEncode([
           {
             'id': '1',
             'name': 'EGP Bank',
@@ -1615,7 +1615,7 @@ void main() {
     (tester) async {
       SharedPreferences.setMockInitialValues({
         'wallet_override_balances': jsonEncode({'1': 40000.0, '2': 500.0}),
-        'wallet_override_names': jsonEncode({'1': 'Stale Override Name'}),
+        'wallet_override_names_guest': jsonEncode({'1': 'Stale Override Name'}),
       });
 
       final controller = AnalyticsController(

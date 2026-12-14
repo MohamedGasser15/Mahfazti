@@ -176,7 +176,7 @@ void main() {
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
-        'wallet_custom_accounts',
+        'wallet_custom_accounts_guest',
         '[${initialAccounts.map((a) => a.toJson()).map((m) => '''
 {
   "id": "${m['id']}",
@@ -473,7 +473,7 @@ void main() {
       // Clear preferences to have ONLY an asset and a gold account
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
-        'wallet_custom_accounts',
+        'wallet_custom_accounts_guest',
         jsonEncode([
           const AccountItem(
             id: 'gold_sole',
@@ -858,7 +858,7 @@ void main() {
       accounts[idx] = accounts[idx].copyWith(hasExplicitPurchasePrice: false);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
-        'wallet_custom_accounts',
+        'wallet_custom_accounts_guest',
         jsonEncode(accounts.map((a) => a.toJson()).toList()),
       );
 
@@ -1084,7 +1084,7 @@ void main() {
       'Business & Fund (local): deleting subsequent AddCapital/TopUp counts initial funding once and blocks deleting initial funding',
       () async {
         SharedPreferences.setMockInitialValues({
-          'wallet_custom_accounts': jsonEncode([
+          'wallet_custom_accounts_guest': jsonEncode([
             const AccountItem(
               id: '50',
               name: 'EGP Bank',
@@ -1216,7 +1216,7 @@ void main() {
       for (final cat in ['car', 'apartment', 'business', 'other']) {
         final assetId = 'asset_$cat';
         SharedPreferences.setMockInitialValues({
-          'wallet_custom_accounts': jsonEncode([
+          'wallet_custom_accounts_guest': jsonEncode([
             const AccountItem(
               id: '10',
               name: 'Main Bank',
@@ -1305,7 +1305,7 @@ void main() {
 
       // Cross-currency TopUp (USD asset from EGP bank at rate 50.0) & exact reversal on deletion
       SharedPreferences.setMockInitialValues({
-        'wallet_custom_accounts': jsonEncode([
+        'wallet_custom_accounts_guest': jsonEncode([
           const AccountItem(
             id: '10',
             name: 'EGP Bank',
@@ -1343,7 +1343,7 @@ void main() {
 
       // Stocks & Crypto isolation in local mode
       SharedPreferences.setMockInitialValues({
-        'wallet_custom_accounts': jsonEncode([
+        'wallet_custom_accounts_guest': jsonEncode([
           const AccountItem(
             id: '10',
             name: 'EGP Bank',
@@ -1378,7 +1378,7 @@ void main() {
 
       // Low-balance withdrawal edge case: market value (60k) < totalInvestedAmount (100k)
       SharedPreferences.setMockInitialValues({
-        'wallet_custom_accounts': jsonEncode([
+        'wallet_custom_accounts_guest': jsonEncode([
           const AccountItem(
             id: '10',
             name: 'EGP Bank',
@@ -1430,7 +1430,7 @@ void main() {
 
     test('Recording order (not transactionDate) governs local asset value and deletion reconstruction', () async {
       SharedPreferences.setMockInitialValues({
-        'wallet_custom_accounts': jsonEncode([
+        'wallet_custom_accounts_guest': jsonEncode([
           const AccountItem(
             id: '10',
             name: 'EGP Bank',

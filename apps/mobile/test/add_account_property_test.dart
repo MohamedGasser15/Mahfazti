@@ -297,7 +297,7 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
 
         SharedPreferences.setMockInitialValues({
-          'wallet_custom_accounts': jsonEncode([
+          'wallet_custom_accounts_guest': jsonEncode([
             const AccountItem(
               id: '10',
               name: 'EGP Wallet',
