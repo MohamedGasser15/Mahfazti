@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:ui' as ui;
 
@@ -6,7 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
 import 'package:my_wallet/core/services/message_service.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
+import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/wallet/data/models/credit_card_models.dart';
@@ -1501,6 +1506,12 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
   CreditCardDetailsModel? _details;
   bool _loading = true;
   String? _error;
+  bool _isOffline = false;
+  DateTime? _lastUpdatedAt;
+  int _loadSeq = 0;
+  String _activeUserScope = WalletCacheService.resolveCurrentUserScope();
+  StreamSubscription<ResourceState<CreditCardDetailsModel>>? _swrSub;
+  StreamSubscription<void>? _syncSub;
 
   late final TextEditingController _nameCtrl = TextEditingController(
     text: _account.name,
@@ -1535,6 +1546,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
   @override
   void initState() {
     super.initState();
+    _syncSub = WalletDataSyncService.onDataChanged.listen((_) {
+      if (mounted) _load(forceRefresh: true);
+    });
     _nameFocus.addListener(() {
       if (!_nameFocus.hasFocus) _commitName();
     });
@@ -1563,6 +1577,8 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
 
   @override
   void dispose() {
+    _swrSub?.cancel();
+    _syncSub?.cancel();
     _nameCtrl.dispose();
     _limitCtrl.dispose();
     _dueDayCtrl.dispose();
@@ -1596,44 +1612,103 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
     }
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final data = await widget.repository.getDetails(widget.cardAccount.id);
-      if (!mounted) return;
-      _account = _account.copyWith(
-        balance: data.creditUsed,
-        creditLimit: data.creditLimit,
-        dueDay: data.dueDay,
-        clearDueDay: data.dueDay == null,
-        billingDay: data.billingDay,
-        clearBillingDay: data.billingDay == null,
-        minPaymentPercentage: data.minPaymentPercentage,
-        clearMinPaymentPercentage: data.minPaymentPercentage == null,
-        defaultPaymentAccountId: data.defaultPaymentAccountId,
-        clearDefaultPaymentAccountId: data.defaultPaymentAccountId == null,
-      );
-      _syncDetailControllers(data);
+  Future<void> _load({bool forceRefresh = false}) async {
+    final currentScope = WalletCacheService.resolveCurrentUserScope();
+    if (currentScope != _activeUserScope) {
+      _activeUserScope = currentScope;
+      _details = null;
+      _lastUpdatedAt = null;
+      _isOffline = false;
+    }
+
+    unawaited(_swrSub?.cancel());
+    final seq = ++_loadSeq;
+    final expectedAccountId = widget.cardAccount.id;
+
+    if (!forceRefresh && _details == null) {
       setState(() {
-        _details = data;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      final msg = e.toString().replaceFirst('Exception: ', '');
-      if (msg.toLowerCase().contains('not a credit card')) {
-        _notifyParent();
-        Navigator.of(context, rootNavigator: true).pop();
-        return;
-      }
-      setState(() {
-        _error = msg;
-        _loading = false;
+        _loading = true;
+        _error = null;
       });
     }
+
+    final completer = Completer<void>();
+    _swrSub = widget.repository
+        .loadDetailsSwr(
+          expectedAccountId,
+          priority: RequestPriority.high,
+          forceRefresh: forceRefresh,
+        )
+        .listen(
+          (state) {
+            if (!mounted ||
+                seq != _loadSeq ||
+                currentScope != WalletCacheService.resolveCurrentUserScope()) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            if (state.hasData && state.data != null) {
+              final data = state.data!;
+              _account = _account.copyWith(
+                balance: data.creditUsed,
+                creditLimit: data.creditLimit,
+                dueDay: data.dueDay,
+                clearDueDay: data.dueDay == null,
+                billingDay: data.billingDay,
+                clearBillingDay: data.billingDay == null,
+                minPaymentPercentage: data.minPaymentPercentage,
+                clearMinPaymentPercentage: data.minPaymentPercentage == null,
+                defaultPaymentAccountId: data.defaultPaymentAccountId,
+                clearDefaultPaymentAccountId:
+                    data.defaultPaymentAccountId == null,
+              );
+              _syncDetailControllers(data);
+              setState(() {
+                _details = data;
+                _loading = false;
+                _error = null;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+              });
+            } else if (!state.isRefreshing) {
+              final msg = (state.error?.toString() ?? '')
+                  .replaceFirst('Exception: ', '');
+              if (msg.toLowerCase().contains('not a credit card')) {
+                _notifyParent();
+                Navigator.of(context, rootNavigator: true).pop();
+                if (!completer.isCompleted) completer.complete();
+                return;
+              }
+              setState(() {
+                _isOffline = state.isOffline;
+                if (_details == null) {
+                  _error = msg;
+                }
+                _loading = false;
+              });
+            }
+            if (!state.isRefreshing && !completer.isCompleted) {
+              completer.complete();
+            }
+          },
+          onError: (Object e) {
+            if (!mounted || seq != _loadSeq) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            setState(() {
+              if (_details == null) {
+                _error = e.toString().replaceFirst('Exception: ', '');
+              }
+              _loading = false;
+            });
+            if (!completer.isCompleted) completer.complete();
+          },
+          onDone: () {
+            if (!completer.isCompleted) completer.complete();
+          },
+        );
+    return completer.future;
   }
 
   void _notifyParent() {
@@ -1641,6 +1716,16 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
   }
 
   Future<void> _persistAccountUpdate(AccountItem next) async {
+    if (_isOffline) {
+      final isAr = Localizations.localeOf(context).languageCode == 'ar';
+      MessageService.showError(
+        context: context,
+        message: isAr
+            ? 'لا يمكن تعديل البطاقة دون اتصال بالإنترنت.'
+            : 'Cannot update credit card while offline.',
+      );
+      return;
+    }
     final prev = _account;
     setState(() => _account = next);
     try {
@@ -2943,9 +3028,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
           final fmt = NumberFormat('#,##0.##', 'en_US');
           final newBalance = (details.totalYouOwe - cardAmt).clamp(
             0.0,
-            details.creditLimit,
+            double.infinity,
           );
-          final newAvailable = (details.availableCredit + cardAmt).clamp(
+          final newAvailable = (details.creditLimit - newBalance).clamp(
             0.0,
             details.creditLimit,
           );
@@ -3000,12 +3085,21 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
             wrapInCard: false,
             primaryLabel: isAr ? 'تأكيد السداد' : 'Confirm Payment',
             onPrimary: () async {
-              if (cardAmt <= 0 || cardAmt > details.totalYouOwe) {
+              if (cardAmt <= 0) {
                 MessageService.showError(
                   context: dlgCtx,
                   message: isAr
-                      ? 'المبلغ يجب أن يكون بين 0 و${details.totalYouOwe}.'
-                      : 'Amount must be between 0 and ${details.totalYouOwe}.',
+                      ? 'اكتب مبلغ سداد أكبر من صفر.'
+                      : 'Enter a payment amount greater than zero.',
+                );
+                return;
+              }
+              if (cardAmt > details.totalYouOwe) {
+                MessageService.showError(
+                  context: dlgCtx,
+                  message: isAr
+                      ? 'المديونية الحالية ${fmt.format(details.totalYouOwe)} ${details.currency} فقط. لا يمكن سداد أكثر منها، والسداد لا يزيد حد البطاقة.'
+                      : 'You currently owe ${fmt.format(details.totalYouOwe)} ${details.currency}. You cannot pay more than that, and a payment does not increase the card limit.',
                 );
                 return;
               }
@@ -4369,6 +4463,46 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
               28,
         ),
         children: [
+        if (_isOffline)
+          Container(
+            key: const ValueKey('credit_card_offline_notice'),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: cardBorderColor),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: 16,
+                  color: isDark ? Colors.amber[300] : Colors.amber[800],
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    () {
+                      final ts = _lastUpdatedAt?.toLocal();
+                      final label = ts != null
+                          ? DateFormat('d MMM, h:mm a', isAr ? 'ar' : 'en')
+                              .format(ts)
+                          : (isAr ? 'غير معروف' : 'Unknown');
+                      return isAr
+                          ? 'وضع عدم الاتصال · آخر تحديث: $label'
+                          : 'Offline · Last updated: $label';
+                    }(),
+                    style: TextStyle(
+                      color: mutedColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         // Centered Card Identity (Exact Portfolio Details Rhythm)
         Center(
           child: Builder(

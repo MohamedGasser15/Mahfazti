@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
@@ -38,6 +39,7 @@ class _FakeWalletRepo extends WalletRepository {
     String? searchQuery,
     DateTime? fromDate,
     DateTime? toDate,
+    RequestPriority priority = RequestPriority.normal,
   }) {
     return onGetTransactions(
       page: page,

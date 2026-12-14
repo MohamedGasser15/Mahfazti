@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/budget_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
@@ -14,6 +15,7 @@ class _BudgetRepository extends WalletRepository {
     int? month,
     int? year,
     int? tzOffsetMinutes,
+    RequestPriority priority = RequestPriority.normal,
   }) async {
     return BudgetDto.defaultSeed(month: month, year: year);
   }

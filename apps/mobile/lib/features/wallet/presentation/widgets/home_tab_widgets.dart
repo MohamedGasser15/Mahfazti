@@ -1747,7 +1747,9 @@ mixin _HomeTabWidgets on _HomeTabState {
                                   children: [
                                     Text(
                                       _selectedAccount.isCreditCard
-                                          ? (isRtl ? 'الدين المستحق' : 'YOU OWE')
+                                          ? (_selectedAccount.computedAvailableCredit != null
+                                              ? (isRtl ? 'الرصيد المتاح' : 'AVAILABLE CREDIT')
+                                              : (isRtl ? 'الدين المستحق' : 'YOU OWE'))
                                           : (isRtl ? 'الرصيد' : 'BALANCE'),
                                       style: TextStyle(
                                         fontSize: 11,
@@ -1784,7 +1786,10 @@ mixin _HomeTabWidgets on _HomeTabState {
                                       )
                                     else
                                       _buildBlurrableNumber(
-                                        _selectedAccount.balance,
+                                        _selectedAccount.isCreditCard
+                                            ? (_selectedAccount.computedAvailableCredit ??
+                                                _selectedAccount.balance)
+                                            : _selectedAccount.balance,
                                         const TextStyle(
                                           fontSize: 18,
                                           fontWeight: FontWeight.w800,
@@ -1878,7 +1883,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Text(
-                                              isRtl ? 'المتاح: ' : 'Available: ',
+                                              isRtl ? 'الدين المستحق: ' : 'You owe: ',
                                               style: TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.w600,
@@ -1889,8 +1894,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                                             ),
                                             Flexible(
                                               child: _buildBlurrableNumber(
-                                                _selectedAccount
-                                                    .computedAvailableCredit!,
+                                                _selectedAccount.balance,
                                                 TextStyle(
                                                   fontSize: 11,
                                                   fontWeight: FontWeight.w700,
@@ -2212,7 +2216,10 @@ mixin _HomeTabWidgets on _HomeTabState {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Row(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+        mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           // Primary action: visually distinct from the secondary quick actions.
@@ -2312,6 +2319,8 @@ mixin _HomeTabWidgets on _HomeTabState {
                   ),
           ),
 
+          const SizedBox(width: 10),
+
           // 2. Voice (🎙️)
           VoiceExpenseButton(
             isDarkMode: isDarkMode,
@@ -2330,6 +2339,8 @@ mixin _HomeTabWidgets on _HomeTabState {
             },
           ),
 
+          const SizedBox(width: 10),
+
           // 3. Receipt Scanner (🧾)
           _buildCircularActionItem(
             icon: AppIcons.scan(isIOS: Platform.isIOS),
@@ -2338,9 +2349,12 @@ mixin _HomeTabWidgets on _HomeTabState {
             onTap: () => _showReceiptScannerModal(isDarkMode, isAr),
           ),
 
+          const SizedBox(width: 10),
+
           // 4. More (••• with Native iOS Popover Menu via CNPopupMenuButton)
           _buildMoreActionButton(isDarkMode),
         ],
+        ),
       ),
     );
   }
@@ -5128,6 +5142,14 @@ mixin _HomeTabWidgets on _HomeTabState {
     final wallets = _walletsCarouselList;
 
     if (wallets.isEmpty) return const SizedBox.shrink();
+    final needsExtraCardHeight = wallets.any((account) =>
+        (account.isPortfolio && account.portfolioValuationStatus == 'partial') ||
+        account.isCertificateMatured ||
+        (account.type.toLowerCase() == 'savings' &&
+            account.linkedCertificatesBalance > 0));
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final carouselHeight = (needsExtraCardHeight ? 116.0 : 104.0) +
+        ((textScale - 1.0).clamp(0.0, 1.0) * 28.0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5193,7 +5215,7 @@ mixin _HomeTabWidgets on _HomeTabState {
         const SizedBox(height: 4),
         // Compact account cards; the active card is lifted by a soft shadow.
         SizedBox(
-          height: 104,
+          height: carouselHeight,
           child: ListView.separated(
             controller: _walletsScrollController,
             clipBehavior: Clip.none,
@@ -5351,7 +5373,8 @@ mixin _HomeTabWidgets on _HomeTabState {
                             children: [
                               Text(
                                 acc.name,
-                                maxLines: isMetalAccount ||
+                                maxLines: acc.isCreditCard ||
+                                        isMetalAccount ||
                                         (acc.isCertificateMatured &&
                                             !acc.certificateMaturityAcknowledged) ||
                                         (acc.type.toLowerCase() == 'savings' &&
@@ -5373,6 +5396,19 @@ mixin _HomeTabWidgets on _HomeTabState {
                                             : Colors.grey[800]),
                                 ),
                               ),
+                              if (acc.isCreditCard &&
+                                  acc.computedAvailableCredit != null)
+                                Text(
+                                  isAr ? 'الرصيد المتاح' : 'Available credit',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: isDarkMode
+                                        ? Colors.white54
+                                        : Colors.black54,
+                                  ),
+                                ),
                               if (isMetalAccount &&
                                   acc.metalWeightGrams != null)
                                 Text(
@@ -5480,7 +5516,9 @@ mixin _HomeTabWidgets on _HomeTabState {
                                       ? Alignment.centerRight
                                       : Alignment.centerLeft,
                                   child: _buildBlurrableNumber(
-                                    acc.balance,
+                                    acc.isCreditCard
+                                        ? (acc.computedAvailableCredit ?? acc.balance)
+                                        : acc.balance,
                                     TextStyle(
                                       fontSize: 15,
                                       fontWeight: FontWeight.w900,
@@ -6541,13 +6579,17 @@ mixin _HomeTabWidgets on _HomeTabState {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                context.l10n.recentTransactions,
-                style: TextStyle(
-                  color: isDarkMode ? Colors.white : Colors.black,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
+              Expanded(
+                child: Text(
+                  context.l10n.recentTransactions,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: isDarkMode ? Colors.white : Colors.black,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
                 ),
               ),
               Material(
@@ -7860,14 +7902,17 @@ mixin _HomeTabWidgets on _HomeTabState {
   //#endregion
   */
 
-  void _presentInsightsSheet(WidgetBuilder builder) {
+  void _presentInsightsSheet(
+    WidgetBuilder builder, {
+    GlassSheetState initialState = GlassSheetState.half,
+  }) {
     _showAdaptiveBottomSheet<void>(
       useOpaqueSurface: true,
       isScrollControlled: true,
       showDragHandle: true,
       dismissible: true,
       enableDrag: true,
-      initialState: GlassSheetState.half,
+      initialState: initialState,
       detents: const {GlassSheetDetent.medium, GlassSheetDetent.large},
       halfSize: 0.69,
       fullSize: 0.93,
@@ -7889,9 +7934,11 @@ mixin _HomeTabWidgets on _HomeTabState {
         );
         if (isGlass) return content;
         final isDarkMode = Theme.of(sheetContext).brightness == Brightness.dark;
+        final maxHeightFactor =
+            initialState == GlassSheetState.full ? 0.93 : 0.88;
         return Container(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(sheetContext).size.height * 0.88,
+            maxHeight: MediaQuery.of(sheetContext).size.height * maxHeightFactor,
           ),
           decoration: BoxDecoration(
             color: isDarkMode ? const Color(0xFF18181B) : Colors.white,
@@ -7920,9 +7967,14 @@ mixin _HomeTabWidgets on _HomeTabState {
       'wealth': (title: context.l10n.wealth, ids: ['accounts', 'investments']),
     };
     final groups = _insightGroupOrder.map((id) => groupById[id]!).toList();
+    final hidden = _insightOrder.where(_hiddenInsights.contains).toList();
+    final openLargeSheet = hidden.length >= 4;
 
-    _presentInsightsSheet((sheetContext) {
-      final hidden = _insightOrder.where(_hiddenInsights.contains).toList();
+    _presentInsightsSheet(
+      initialState: openLargeSheet
+          ? GlassSheetState.full
+          : GlassSheetState.half,
+      (sheetContext) {
       return Builder(
         builder: (scrollContext) {
           final scrollProvider = ScrollControllerProvider.of(scrollContext);
@@ -8082,6 +8134,11 @@ mixin _HomeTabWidgets on _HomeTabState {
                       ),
                     ),
                   ),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: MediaQuery.viewPaddingOf(scrollContext).bottom + 28,
+                ),
+              ),
             ],
           );
 
@@ -8095,7 +8152,9 @@ mixin _HomeTabWidgets on _HomeTabState {
           return SafeArea(
             top: false,
             child: SizedBox(
-              height: MediaQuery.sizeOf(scrollContext).height * 0.93,
+              height:
+                  MediaQuery.sizeOf(scrollContext).height *
+                  (openLargeSheet ? 0.93 : 0.69),
               child: scrollView,
             ),
           );
@@ -8829,7 +8888,7 @@ mixin _HomeTabWidgets on _HomeTabState {
               .toInt()
               .clamp(0, 100)
         : 0;
-    // Top Spending Category calculation (CategoryBudgets or RecentTransactions)
+    // Use the same full-month categories as Spending Breakdown.
     IconData getCatIcon(int catId, String name) {
       final lower = name.toLowerCase();
       if (catId == 1 ||
@@ -8868,49 +8927,26 @@ mixin _HomeTabWidgets on _HomeTabState {
       return Icons.category_rounded;
     }
 
-    final expenseCats = effectiveBudget.categoryBudgets
-        .where((c) => c.spent > 0)
+    final expenseCats = (_moneyFlowSummary?.expensesByCategory ??
+            const <CategorySummary>[])
+        .where((c) => c.total > 0)
         .toList();
-    expenseCats.sort((a, b) => b.spent.compareTo(a.spent));
+    expenseCats.sort((a, b) => b.total.compareTo(a.total));
     final topCat = expenseCats.isNotEmpty ? expenseCats.first : null;
-    double topCatSpent = topCat?.spent ?? 0.0;
-    String finalTopCatName = topCat == null
+    final topCatSpent = topCat?.total ?? 0.0;
+    final finalTopCatName = topCat == null
         ? (context.l10n.noCategoryData)
         : (isAr ? topCat.categoryNameAr : topCat.categoryNameEn);
-    IconData finalTopCatIcon = topCat == null
+    final finalTopCatIcon = topCat == null
         ? Icons.category_rounded
         : getCatIcon(topCat.categoryId, finalTopCatName);
-    final recentCategorySlices = <double>[];
-
-    if (topCat == null && _homeData?.recentTransactions.isNotEmpty == true) {
-      final Map<String, double> catTotals = {};
-      final Map<String, IconData> catIcons = {};
-      for (final tx in _homeData!.recentTransactions) {
-        if (!tx.isDeposit && tx.amount > 0) {
-          final cName = isAr
-              ? (tx.categoryNameAr ??
-                    tx.categoryNameEn ??
-                    (context.l10n.general))
-              : (tx.categoryNameEn ?? tx.categoryNameAr ?? 'General');
-          catTotals[cName] = (catTotals[cName] ?? 0.0) + tx.amount;
-          catIcons[cName] = getCatIcon(tx.categoryId ?? 0, cName);
-        }
-      }
-      if (catTotals.isNotEmpty) {
-        final sorted = catTotals.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
-        recentCategorySlices.addAll(sorted.map((entry) => entry.value));
-        finalTopCatName = sorted.first.key;
-        topCatSpent = sorted.first.value;
-        finalTopCatIcon =
-            catIcons[finalTopCatName] ?? Icons.pie_chart_outline_rounded;
-      }
-    }
-
-    final topCatRatio = totalExpense > 0
-        ? (topCatSpent / totalExpense).clamp(0.0, 1.0)
+    final summaryExpense = _moneyFlowSummary?.totalExpenses ?? 0.0;
+    final topCatRatio = summaryExpense > 0
+        ? (topCatSpent / summaryExpense).clamp(0.0, 1.0)
         : 0.0;
-    final topCatPct = (topCatRatio * 100).toInt();
+    final topCatPct = topCatSpent > 0 && topCatRatio < 0.01
+        ? '<1%'
+        : '${(topCatRatio * 100).round()}%';
 
     // Spendable Financial Accounts only for All Accounts sheet (exclude portfolio & certificate)
     final accountsList = _accounts
@@ -9065,17 +9101,12 @@ mixin _HomeTabWidgets on _HomeTabState {
 
       if (expenseCats.isNotEmpty) {
         for (int i = 0; i < expenseCats.length; i++) {
-          if (expenseCats[i].spent > 0) {
-            topSpendingSlices.add(expenseCats[i].spent);
+          if (expenseCats[i].total > 0) {
+            topSpendingSlices.add(expenseCats[i].total);
             topSpendingColors.add(
               slicePalette[topSpendingColors.length % slicePalette.length],
             );
           }
-        }
-      } else if (recentCategorySlices.isNotEmpty) {
-        topSpendingSlices.addAll(recentCategorySlices);
-        for (var i = 0; i < recentCategorySlices.length; i++) {
-          topSpendingColors.add(slicePalette[i % slicePalette.length]);
         }
       }
 
@@ -9115,7 +9146,10 @@ mixin _HomeTabWidgets on _HomeTabState {
               iconBgColor: iconTint(iconInk),
             ),
             const SizedBox(height: 6),
-            buildCardValue(_formatAmount(topCatSpent)),
+            buildCardValue(_moneyFlowSummary == null
+                ? '—'
+                : _formatAmount(topCatSpent,
+                    currencyCode: _moneyFlowSummary!.baseCurrency)),
             const SizedBox(height: 6),
             Expanded(
               child: Center(
@@ -9125,7 +9159,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                   size: 54,
                   strokeWidth: 7.0,
                   centerChild: Text(
-                    '$topCatPct%',
+                    topCatPct,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w900,

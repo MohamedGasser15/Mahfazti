@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_wallet/core/services/api_service.dart';
+import 'package:my_wallet/core/data/shared_data_layer.dart';
 import 'package:my_wallet/core/services/hide_balance_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/home_tab.dart';
@@ -41,7 +42,23 @@ void main() {
           const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
           (_) async => null,
         );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugin.csdcorp.com/speech_to_text'),
+          (_) async => false,
+        );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('dev.fluttercommunity.plus/connectivity'),
+          (_) async => <String>['wifi'],
+        );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('dev.fluttercommunity.plus/connectivity_status'),
+          (_) async => null,
+        );
     await SharedPrefs.init();
+    SharedDataLayer.instance = SharedDataLayer();
 
     final dio = Dio();
     dio.interceptors.add(
@@ -103,7 +120,9 @@ void main() {
           ),
         );
         await tester.pump();
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
         await tester.pump(const Duration(milliseconds: 500));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
         await tester.pump();
 
         final name = find.text(longName);
@@ -124,6 +143,9 @@ void main() {
             .first;
         expect(tester.getSize(carousel).height, 104);
         expect(tester.widget<Text>(name).maxLines, 2);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 3));
       },
     );
   }

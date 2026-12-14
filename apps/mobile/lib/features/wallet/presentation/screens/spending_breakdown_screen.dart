@@ -6,10 +6,15 @@ import 'package:flutter/material.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:neo_cupertino/neo_cupertino.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
+import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
@@ -546,6 +551,8 @@ class SpendingBreakdownScreen extends StatefulWidget {
   final ValueChanged<WalletTransaction>? onEditTransaction;
   final WalletRepository? walletRepository;
   final AccountRepository? accountRepository;
+  final Future<List<CategoryGroup>> Function()? groupsLoader;
+  final Future<Map<int, String>> Function()? groupMappingsLoader;
   final DateTime? initialDate;
   final DateTime? nowOverride;
   final int? initialAccountId;
@@ -558,6 +565,8 @@ class SpendingBreakdownScreen extends StatefulWidget {
     this.onEditTransaction,
     this.walletRepository,
     this.accountRepository,
+    this.groupsLoader,
+    this.groupMappingsLoader,
     this.initialDate,
     this.nowOverride,
     this.initialAccountId,
@@ -624,11 +633,19 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
   List<SpendingCategoryItem> _categories = [];
   List<CategoryGroup> _groups = [];
   Map<int, String> _categoryGroupMap = {};
+  bool _groupsLoaded = false;
   final Set<String> _expandedGroupIds = {};
   bool _isLoading = true;
   String? _errorMessage;
   int _requestSeq = 0;
-  late String _displayCurrency = widget.currency;
+  StreamSubscription<ResourceState<WalletSummary>>? _summarySub;
+  bool _isOffline = false;
+  DateTime? _lastUpdatedAt;
+  String _activeUserScope = 'guest';
+  late String _displayCurrency = widget.currency.trim().isEmpty
+      ? (SharedPrefs.currency ?? 'EGP')
+      : widget.currency.trim().toUpperCase();
+  late String _requestedCurrency = _displayCurrency;
   bool _hasUnconvertedCurrencies = false;
   List<String> _unconvertedCurrencies = const [];
   final Map<String, _MonthBreakdownSnapshot> _monthCache = {};
@@ -637,13 +654,22 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
   @override
   void initState() {
     super.initState();
+    _activeUserScope = WalletCacheService.resolveCurrentUserScope();
+    SharedPrefs.currencyNotifier.addListener(_onCurrencyChanged);
     SpendingBreakdownScreen.debugScrollController = _scrollController;
     final now = widget.nowOverride ?? DateTime.now();
     _selectedDate = widget.initialDate != null
         ? DateTime(widget.initialDate!.year, widget.initialDate!.month, 1)
         : DateTime(now.year, now.month, 1);
     _selectedAccountId = widget.initialAccountId;
-    _initializeData();
+    if (widget.useAllAccountsWhenNull || widget.initialAccountId != null) {
+      // The Home card supplied the account scope; show its cached summary
+      // without waiting for the account list request.
+      unawaited(_loadData());
+      unawaited(_loadAccounts(selectDefaultMain: false));
+    } else {
+      _initializeData();
+    }
     _loadGroups();
     _syncSubscription = WalletDataSyncService.onDataChanged.listen((_) {
       if (mounted) {
@@ -658,6 +684,23 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
         _loadGroups();
       }
     });
+  }
+
+  void _onCurrencyChanged() {
+    if (!mounted) return;
+    final next = SharedPrefs.currencyNotifier.value.trim().toUpperCase();
+    final normalized = next.isEmpty ? 'EGP' : next;
+    if (normalized == _requestedCurrency) return;
+    setState(() {
+      _requestedCurrency = normalized;
+      _displayCurrency = normalized;
+      _categories = [];
+      _monthCache.clear();
+      _isOffline = false;
+      _lastUpdatedAt = null;
+      _errorMessage = null;
+    });
+    _loadData();
   }
 
   Future<void> _initializeData() async {
@@ -710,21 +753,38 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
 
   Future<void> _loadGroups() async {
     try {
-      final groups = await CategoryGroupService.getGroups();
-      final mappings = await CategoryGroupService.getCategoryGroupMappings();
+      final groupsFuture =
+          (widget.groupsLoader ?? CategoryGroupService.getGroups)();
+      final mappingsFuture =
+          (widget.groupMappingsLoader ?? CategoryGroupService.getCategoryGroupMappings)();
+      final groups = await groupsFuture;
+      final mappings = await mappingsFuture;
       if (mounted) {
         setState(() {
           _groups = groups;
           _categoryGroupMap = mappings;
+          _groupsLoaded = true;
         });
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _groupsLoaded = true);
+    }
   }
 
   Future<void> _loadData({bool forceRefresh = false}) async {
+    final userScope = WalletCacheService.resolveCurrentUserScope();
+    if (userScope != _activeUserScope) {
+      _activeUserScope = userScope;
+      _monthCache.clear();
+      _categories = [];
+      _isOffline = false;
+      _lastUpdatedAt = null;
+    }
     final reqSeq = ++_requestSeq;
     final targetDate = _selectedDate;
-    final key = _monthKey(targetDate);
+    final reqAccount = _selectedAccountId;
+    final reqCurrency = _requestedCurrency;
+    final key = '${userScope}_${reqCurrency}_${_monthKey(targetDate)}';
     final cached = !forceRefresh ? _monthCache[key] : null;
 
     if (cached != null) {
@@ -746,6 +806,9 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
       });
     }
 
+    unawaited(_summarySub?.cancel());
+    if (!mounted) return;
+
     final fromDate = DateTime(targetDate.year, targetDate.month, 1);
     final toDate = DateTime(
       targetDate.year,
@@ -753,120 +816,169 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
       1,
     ).subtract(const Duration(milliseconds: 1));
 
-    try {
-      final summary = await _walletRepository.getSummary(
-        fromDate: fromDate,
-        toDate: toDate,
-        accountId: _selectedAccountId,
-      );
-      if (!mounted || reqSeq != _requestSeq) return;
+    final completer = Completer<void>();
+    _summarySub = _walletRepository
+        .loadSummarySwr(
+          fromDate: fromDate,
+          toDate: toDate,
+          accountId: reqAccount,
+          displayCurrency: reqCurrency,
+          priority: RequestPriority.high,
+          forceRefresh: forceRefresh,
+        )
+        .listen(
+          (state) async {
+            if (!mounted ||
+                reqSeq != _requestSeq ||
+                targetDate != _selectedDate ||
+                reqAccount != _selectedAccountId ||
+                reqCurrency != _requestedCurrency ||
+                userScope != WalletCacheService.resolveCurrentUserScope()) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
 
-      final total = summary.totalExpenses;
-      final items = <SpendingCategoryItem>[];
-      for (final cat in summary.expensesByCategory) {
-        if (cat.categoryId == 0) {
-          try {
-            final placeholder = SpendingCategoryItem(
-              id: '0',
-              categoryId: 0,
-              nameAr: cat.categoryNameAr,
-              nameEn: cat.categoryNameEn,
-              icon: Icons.receipt_long_rounded,
-              color: const Color(0xFF64748B),
-              amount: cat.total,
-              grossAmount: cat.grossTotal,
-              refundAmount: cat.refundTotal,
-              transactionCount: cat.count,
-              percentage: total > 0 ? (cat.total / total) * 100 : 0.0,
-            );
-            final loaded = await _loadTransactionsForItem(
-              placeholder,
-              targetDate,
-            );
-            if (!mounted || reqSeq != _requestSeq) return;
-            final txRows = loaded.transactions
-                .where((tx) => !tx.isRefund && tx.amount > 0)
-                .toList();
-            if (txRows.isNotEmpty) {
-              for (int i = 0; i < txRows.length; i++) {
-                final tx = txRows[i];
-                final meta = CategoryIconHelper.getMeta(0, tx.title);
-                final pct = total > 0 ? (tx.amount / total) * 100 : 0.0;
+            final summary = state.data;
+            if (summary != null) {
+              final total = summary.totalExpenses;
+              final items = <SpendingCategoryItem>[];
+              for (final cat in summary.expensesByCategory) {
+                if (cat.categoryId == 0) {
+                  try {
+                    final placeholder = SpendingCategoryItem(
+                      id: '0',
+                      categoryId: 0,
+                      nameAr: cat.categoryNameAr,
+                      nameEn: cat.categoryNameEn,
+                      icon: Icons.receipt_long_rounded,
+                      color: const Color(0xFF64748B),
+                      amount: cat.total,
+                      grossAmount: cat.grossTotal,
+                      refundAmount: cat.refundTotal,
+                      transactionCount: cat.count,
+                      percentage: total > 0 ? (cat.total / total) * 100 : 0.0,
+                    );
+                    final loaded = !state.isOffline && !state.isCached
+                        ? await _loadTransactionsForItem(
+                            placeholder,
+                            targetDate,
+                          )
+                        : placeholder;
+                    if (!mounted || reqSeq != _requestSeq) {
+                      if (!completer.isCompleted) completer.complete();
+                      return;
+                    }
+                    final txRows = loaded.transactions
+                        .where((tx) => !tx.isRefund && tx.amount > 0)
+                        .toList();
+                    if (txRows.isNotEmpty) {
+                      for (int i = 0; i < txRows.length; i++) {
+                        final tx = txRows[i];
+                        final meta = CategoryIconHelper.getMeta(0, tx.title);
+                        final pct = total > 0 ? (tx.amount / total) * 100 : 0.0;
+                        items.add(
+                          SpendingCategoryItem(
+                            id: 'tx_${tx.transaction?.id ?? i}',
+                            categoryId: 0,
+                            nameAr: tx.title,
+                            nameEn: tx.title,
+                            emoji: '',
+                            icon: meta.icon,
+                            color: meta.color,
+                            amount: tx.amount,
+                            transactionCount: 1,
+                            percentage: pct,
+                            transactions: [tx],
+                          ),
+                        );
+                      }
+                      continue;
+                    }
+                  } catch (_) {}
+                }
+
+                final meta = CategoryIconHelper.getMeta(
+                  cat.categoryId,
+                  cat.categoryNameEn,
+                );
+                final pct = total > 0 ? (cat.total / total) * 100 : 0.0;
+
                 items.add(
                   SpendingCategoryItem(
-                    id: 'tx_${tx.transaction?.id ?? i}',
-                    categoryId: 0,
-                    nameAr: tx.title,
-                    nameEn: tx.title,
+                    id: cat.categoryId.toString(),
+                    categoryId: cat.categoryId,
+                    nameAr: cat.categoryNameAr,
+                    nameEn: cat.categoryNameEn,
                     emoji: '',
                     icon: meta.icon,
                     color: meta.color,
-                    amount: tx.amount,
-                    transactionCount: 1,
+                    amount: cat.total,
+                    grossAmount: cat.grossTotal,
+                    refundAmount: cat.refundTotal,
+                    transactionCount: cat.count,
                     percentage: pct,
-                    transactions: [tx],
                   ),
                 );
               }
-              continue;
+
+              _monthCache[key] = _MonthBreakdownSnapshot(
+                categories: items,
+                baseCurrency: summary.baseCurrency,
+                hasUnconverted: summary.hasUnconvertedCurrencies,
+                unconvertedCurrencies: summary.unconvertedCurrencies,
+              );
+
+              setState(() {
+                _categories = items;
+                _displayCurrency = summary.baseCurrency;
+                _hasUnconvertedCurrencies = summary.hasUnconvertedCurrencies;
+                _unconvertedCurrencies = summary.unconvertedCurrencies;
+                _isLoading = false;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+                _errorMessage = null;
+              });
+            } else if (!state.isRefreshing) {
+              setState(() {
+                _isLoading = false;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+                if (cached == null && _categories.isEmpty) {
+                  _errorMessage = state.error?.toString() ?? 'Failed to load summary';
+                }
+              });
             }
-          } catch (_) {}
-        }
 
-        final meta = CategoryIconHelper.getMeta(
-          cat.categoryId,
-          cat.categoryNameEn,
+            if (!state.isRefreshing && !completer.isCompleted) {
+              completer.complete();
+            }
+          },
+          onError: (Object e) {
+            if (!mounted || reqSeq != _requestSeq) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            setState(() {
+              _isLoading = false;
+              if (cached == null && _categories.isEmpty) {
+                _errorMessage = e.toString();
+              }
+            });
+            if (!completer.isCompleted) completer.complete();
+          },
+          onDone: () {
+            if (!completer.isCompleted) completer.complete();
+          },
         );
-        final pct = total > 0 ? (cat.total / total) * 100 : 0.0;
-
-        items.add(
-          SpendingCategoryItem(
-            id: cat.categoryId.toString(),
-            categoryId: cat.categoryId,
-            nameAr: cat.categoryNameAr,
-            nameEn: cat.categoryNameEn,
-            emoji: '',
-            icon: meta.icon,
-            color: meta.color,
-            amount: cat.total,
-            grossAmount: cat.grossTotal,
-            refundAmount: cat.refundTotal,
-            transactionCount: cat.count,
-            percentage: pct,
-          ),
-        );
-      }
-
-      _monthCache[key] = _MonthBreakdownSnapshot(
-        categories: items,
-        baseCurrency: summary.baseCurrency,
-        hasUnconverted: summary.hasUnconvertedCurrencies,
-        unconvertedCurrencies: summary.unconvertedCurrencies,
-      );
-
-      setState(() {
-        _categories = items;
-        _displayCurrency = summary.baseCurrency;
-        _hasUnconvertedCurrencies = summary.hasUnconvertedCurrencies;
-        _unconvertedCurrencies = summary.unconvertedCurrencies;
-        _isLoading = false;
-        _errorMessage = null;
-      });
-    } catch (e) {
-      if (!mounted || reqSeq != _requestSeq) return;
-      setState(() {
-        _isLoading = false;
-        if (cached == null) {
-          _errorMessage = e.toString();
-        }
-      });
-    }
+    return completer.future;
   }
 
   @override
   void dispose() {
+    SharedPrefs.currencyNotifier.removeListener(_onCurrencyChanged);
     _syncSubscription?.cancel();
     _groupsSubscription?.cancel();
+    _summarySub?.cancel();
     SpendingBreakdownScreen.debugScrollController = null;
     _scrollController.dispose();
     super.dispose();
@@ -1288,19 +1400,65 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
                   child: Center(
                     child: Padding(
                       padding: const EdgeInsets.only(top: 2, bottom: 8),
-                      child: Text(
-                        _selectedAccountId == null
-                            ? context.l10n.allAccounts4
-                            : (_selectedAccountName ?? context.l10n.allAccounts4),
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: textSecondary,
-                        ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _selectedAccountId == null
+                                ? context.l10n.allAccounts4
+                                : (_selectedAccountName ?? context.l10n.allAccounts4),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: textSecondary,
+                            ),
+                          ),
+                          Text(
+                            isAr ? 'الشهر كاملًا' : 'Full month',
+                            style: TextStyle(fontSize: 11, color: textSecondary),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
+
+                if (_isOffline)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                      child: Container(
+                        key: const ValueKey('spending_breakdown_offline_banner'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(
+                            alpha: isDarkMode ? 0.14 : 0.12,
+                          ),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: Colors.amber.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Text(
+                          OfflineSessionService.formatOfflineBanner(
+                            isAr: isAr,
+                            lastUpdatedAt: _lastUpdatedAt,
+                            isPartial: _hasUnconvertedCurrencies,
+                          ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isDarkMode
+                                ? Colors.amber.shade200
+                                : Colors.amber.shade900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
 
                 if (_hasUnconvertedCurrencies)
                   SliverToBoxAdapter(
@@ -1373,15 +1531,23 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
                                   ),
                                 );
                               },
-                              child: CustomPaint(
-                                key: ValueKey<int>(_displayItems.length),
-                                size: const Size(220, 220),
-                                painter: _SpendingDonutChartPainter(
-                                  categories: _displayItems,
-                                  strokeWidth: 32,
-                                  isDarkMode: isDarkMode,
-                                ),
-                              ),
+                              child: !_groupsLoaded && _categories.isNotEmpty
+                                  ? const SizedBox(
+                                      width: 220,
+                                      height: 220,
+                                      child: Center(
+                                        child: CircularProgressIndicator.adaptive(),
+                                      ),
+                                    )
+                                  : CustomPaint(
+                                      key: ValueKey<int>(_displayItems.length),
+                                      size: const Size(220, 220),
+                                      painter: _SpendingDonutChartPainter(
+                                        categories: _displayItems,
+                                        strokeWidth: 32,
+                                        isDarkMode: isDarkMode,
+                                      ),
+                                    ),
                             ),
                             Container(
                               width: 140,
@@ -1443,8 +1609,9 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
                         return FadeTransition(opacity: animation, child: child);
                       },
                       child: KeyedSubtree(
-                        key: ValueKey<int>(_displayItems.length),
-                        child: (_isLoading && _categories.isEmpty)
+                        key: const ValueKey('breakdown-content'),
+                        child: (_isLoading && _categories.isEmpty) ||
+                                (!_groupsLoaded && _categories.isNotEmpty)
                             ? Container(
                                 decoration: BoxDecoration(
                                   color: cardBg,
@@ -1502,33 +1669,61 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
                               )
                             : _displayItems.isEmpty
                             ? Container(
+                                key: const ValueKey('spending_breakdown_empty_state'),
                                 decoration: BoxDecoration(
                                   color: cardBg,
                                   borderRadius: BorderRadius.circular(24),
+                                  border: Border.all(
+                                    color: isDarkMode
+                                        ? Colors.white.withValues(alpha: 0.08)
+                                        : const Color(0xFFE5E7EB),
+                                  ),
                                 ),
                                 padding: const EdgeInsets.fromLTRB(
-                                  20,
-                                  40,
-                                  20,
-                                  48,
+                                  24,
+                                  36,
+                                  24,
+                                  42,
                                 ),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(
-                                      Icons.pie_chart_outline_rounded,
-                                      size: 38,
-                                      color: textSecondary,
+                                    Container(
+                                      width: 64,
+                                      height: 64,
+                                      decoration: BoxDecoration(
+                                        color: isDarkMode
+                                            ? Colors.white.withValues(alpha: 0.07)
+                                            : const Color(0xFFF3F4F6),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Icon(
+                                        Icons.receipt_long_outlined,
+                                        size: 28,
+                                        color: textSecondary,
+                                      ),
                                     ),
-                                    const SizedBox(height: 10),
+                                    const SizedBox(height: 18),
                                     Text(
                                       isAr
-                                          ? 'لا توجد مصروفات في هذا الشهر'
-                                          : 'No expenses in this month',
+                                          ? 'لا توجد مصروفات مسجلة'
+                                          : 'No expenses recorded',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w800,
+                                        color: textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 7),
+                                    Text(
+                                      isAr
+                                          ? 'جرّب اختيار شهر أو حساب آخر لعرض توزيع المصروفات.'
+                                          : 'Choose another month or account to see spending here.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        height: 1.45,
                                         color: textSecondary,
                                       ),
                                     ),
@@ -1736,7 +1931,7 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
                             shape: BoxShape.circle,
                             color: isDarkMode
                                 ? Colors.white.withValues(alpha: 0.08)
-                                : const Color(0xFFE0F2FE),
+                                : const Color(0xFFF3F4F6),
                           ),
                           child: AnimatedRotation(
                             turns: isExpanded ? 0.5 : 0.0,
@@ -1746,7 +1941,7 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
                               size: 13,
                               color: isDarkMode
                                   ? Colors.white70
-                                  : const Color(0xFF0369A1),
+                                  : const Color(0xFF374151),
                             ),
                           ),
                         ),

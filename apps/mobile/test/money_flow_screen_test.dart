@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_wallet/core/data/shared_data_layer.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
@@ -71,6 +72,7 @@ void main() {
         .setMockMethodCallHandler(channel, (_) async => null);
     SharedPreferences.setMockInitialValues({});
     await SharedPrefs.init();
+    SharedDataLayer.instance = SharedDataLayer();
   });
 
   Widget wrap(Widget child) {
@@ -155,6 +157,7 @@ void main() {
         ),
       ),
     );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
     await tester.pumpAndSettle();
 
     expect(find.text('December 2026 · Microbus'), findsOneWidget);

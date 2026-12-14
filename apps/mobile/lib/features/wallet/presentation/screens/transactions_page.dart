@@ -12,7 +12,10 @@ import 'package:neo_cupertino/neo_cupertino.dart';
 
 import 'package:my_wallet/core/constants/app_constants.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
+import 'package:my_wallet/core/services/api_service.dart';
 import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/themes/app_surfaces.dart';
@@ -20,6 +23,7 @@ import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/navigation_service.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
 import 'package:my_wallet/core/widgets/app_shimmer.dart';
@@ -117,7 +121,13 @@ class _TransactionsPageState extends State<TransactionsPage> {
       widget.accountRepository ?? AccountRepository();
   late final CategoryRepository _categoryRepository =
       widget.categoryRepository ?? CategoryRepository();
-  StreamSubscription<void>? _syncSubscription;
+  StreamSubscription<WalletDataMutationEvent>? _syncSubscription;
+  StreamSubscription<ResourceState<TransactionListResponse>>? _swrSub;
+  String _activeUserScope = WalletCacheService.resolveCurrentUserScope();
+  String _displayCurrency =
+      (SharedPrefs.currency ?? SharedPrefs.currencyNotifier.value)
+          .trim()
+          .toUpperCase();
   List<WalletTransaction> _transactions = [];
   List<WalletTransaction> _filteredTransactions = [];
   List<AccountItem> _accounts = [];
@@ -130,8 +140,11 @@ class _TransactionsPageState extends State<TransactionsPage> {
   double? _serverTotalReceived;
   List<String> _unconvertedCurrencies = const [];
   bool _hasSummaryTotals = false;
-  bool _hasBuiltOnce = false;
   bool _isLoadingMore = false;
+  int? _loadingMorePage;
+  bool _isOffline = false;
+  bool _isPartialData = false;
+  DateTime? _lastUpdatedAt;
   int _requestSeq = 0;
   Timer? _searchDebounce;
   final ScrollController _scrollController = ScrollController();
@@ -158,27 +171,113 @@ class _TransactionsPageState extends State<TransactionsPage> {
       _isLoading = false;
     }
 
+    SharedPrefs.currencyNotifier.addListener(_onCurrencyPreferenceChanged);
     _loadAccounts();
     _loadCategories();
-    _loadTransactions(
-      page: 1,
-      forceRefresh: widget.initialTransactions == null,
-    );
-    _syncSubscription = WalletDataSyncService.onDataChanged.listen((_) {
+    if (widget.initialTransactions == null) {
+      _loadTransactions(page: 1);
+    }
+    _syncSubscription = WalletDataSyncService.onMutation.listen((event) {
       if (mounted) {
+        final currentScope = WalletCacheService.resolveCurrentUserScope();
+        final switchedUser = currentScope != _activeUserScope;
+        if (switchedUser) {
+          _resetForUserSwitch(currentScope);
+        } else {
+          _applyTransactionMutationImmediately(event);
+        }
         _loadAccounts();
         _loadCategories();
-        _loadTransactions(page: 1, forceRefresh: true);
+        _loadTransactions(page: 1, forceRefresh: !switchedUser);
       }
     });
     _scrollController.addListener(_onScroll);
     _searchController.addListener(_onSearchChanged);
   }
 
+  bool _matchesTransactionsScope(WalletTransaction tx) {
+    if (_selectedAccountId != 'all') {
+      final accId = int.tryParse(_selectedAccountId);
+      if (accId != null && tx.accountId != accId && tx.toAccountId != accId) {
+        return false;
+      }
+    }
+    if (_selectedType != null &&
+        _selectedType!.isNotEmpty &&
+        tx.type.toLowerCase() != _selectedType!.toLowerCase()) {
+      return false;
+    }
+    if (_selectedCategoryId != null && tx.categoryId != _selectedCategoryId) {
+      return false;
+    }
+    if (_fromDate != null && tx.transactionDate.isBefore(_fromDate!)) {
+      return false;
+    }
+    if (_toDate != null && tx.transactionDate.isAfter(_toDate!)) {
+      return false;
+    }
+    if (_searchQuery.trim().isNotEmpty) {
+      final q = _searchQuery.trim().toLowerCase();
+      final inTitle = tx.title.toLowerCase().contains(q);
+      final inDesc = (tx.description ?? '').toLowerCase().contains(q);
+      if (!inTitle && !inDesc) return false;
+    }
+    return true;
+  }
+
+  void _applyTransactionMutationImmediately(WalletDataMutationEvent event) {
+    if (_transactions.isEmpty && event.kind != WalletMutationKind.created) {
+      return;
+    }
+    final list = List<WalletTransaction>.from(_transactions);
+    var changed = false;
+
+    if (event.kind == WalletMutationKind.deleted &&
+        event.deletedTransactionId != null) {
+      final before = list.length;
+      list.removeWhere((t) => t.id == event.deletedTransactionId);
+      changed = list.length != before;
+    } else if (event.kind == WalletMutationKind.created &&
+        event.transaction != null) {
+      final tx = event.transaction!;
+      list.removeWhere((t) => t.id == tx.id);
+      if (_matchesTransactionsScope(tx)) {
+        list.insert(0, tx);
+        list.sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
+      }
+      changed = true;
+    } else if (event.kind == WalletMutationKind.updated &&
+        event.transaction != null) {
+      final tx = event.transaction!;
+      final idx = list.indexWhere((t) => t.id == tx.id);
+      if (_matchesTransactionsScope(tx)) {
+        if (idx >= 0) {
+          list[idx] = tx;
+        } else {
+          list.insert(0, tx);
+        }
+        list.sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
+        changed = true;
+      } else if (idx >= 0) {
+        list.removeAt(idx);
+        changed = true;
+      }
+    }
+
+    if (changed && mounted) {
+      setState(() {
+        _transactions = list;
+        _applyFilters();
+      });
+    }
+  }
+
   @override
   void dispose() {
+    SharedPrefs.currencyNotifier.removeListener(_onCurrencyPreferenceChanged);
     _searchDebounce?.cancel();
     _syncSubscription?.cancel();
+    unawaited(_swrSub?.cancel());
     _scrollController.dispose();
     _searchFocusNode.dispose();
     _searchController.removeListener(_onSearchChanged);
@@ -186,11 +285,73 @@ class _TransactionsPageState extends State<TransactionsPage> {
     super.dispose();
   }
 
+  void _onCurrencyPreferenceChanged() {
+    if (!mounted) return;
+    final nextCurrency =
+        SharedPrefs.currencyNotifier.value.trim().toUpperCase();
+    if (nextCurrency.isEmpty || nextCurrency == _displayCurrency) return;
+    setState(() {
+      _displayCurrency = nextCurrency;
+    });
+    _loadTransactions(page: 1);
+  }
+
+  void _resetForUserSwitch(String nextScope) {
+    unawaited(_swrSub?.cancel());
+    _requestSeq++;
+    _activeUserScope = nextScope;
+    _transactions = [];
+    _filteredTransactions = [];
+    _accounts = [];
+    _categories = [];
+    _currentPage = 1;
+    _totalPages = 1;
+    _serverTotalSpent = null;
+    _serverTotalReceived = null;
+    _unconvertedCurrencies = const [];
+    _hasSummaryTotals = false;
+    _isLoadingMore = false;
+    _loadingMorePage = null;
+    _isOffline = false;
+    _isPartialData = false;
+    _lastUpdatedAt = null;
+    _errorMessage = null;
+    _isLoading = true;
+  }
+
+  bool _matchesCurrentScope({
+    required String expectedUserScope,
+    required String expectedAccountId,
+    required String? expectedType,
+    required int? expectedCategoryId,
+    required String expectedSearchQuery,
+    required DateTime? expectedFromDate,
+    required DateTime? expectedToDate,
+    required String expectedCurrency,
+  }) {
+    if (expectedUserScope != WalletCacheService.resolveCurrentUserScope()) {
+      return false;
+    }
+    if (expectedAccountId != _selectedAccountId) return false;
+    if (expectedType != _selectedType) return false;
+    if (expectedCategoryId != _selectedCategoryId) return false;
+    if (expectedSearchQuery != _searchQuery) return false;
+    if (expectedFromDate != _fromDate || expectedToDate != _toDate) {
+      return false;
+    }
+    final activeCurrency =
+        (SharedPrefs.currency ?? SharedPrefs.currencyNotifier.value)
+            .trim()
+            .toUpperCase();
+    return expectedCurrency == activeCurrency;
+  }
+
   // ================== Helper Methods ==================
 
   String _formatAmount(double amount) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    final symbol = getCurrencySymbol('EGP', isAr: isAr);
+    final code = _displayCurrency.isEmpty ? 'EGP' : _displayCurrency;
+    final symbol = getCurrencySymbol(code, isAr: isAr);
     return '$symbol ${MoneyFormatter.format(amount)}';
   }
 
@@ -209,11 +370,15 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 
   Future<void> _loadAccounts() async {
+    final expectedUserScope = WalletCacheService.resolveCurrentUserScope();
     try {
       final accounts = await _accountRepository.getAccounts(
         includeArchived: false,
       );
-      if (!mounted) return;
+      if (!mounted ||
+          expectedUserScope != WalletCacheService.resolveCurrentUserScope()) {
+        return;
+      }
       final selectedAcc = _selectedAccountId == 'all'
           ? null
           : accounts
@@ -232,25 +397,17 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 
   Future<void> _loadCategories() async {
+    final expectedUserScope = WalletCacheService.resolveCurrentUserScope();
     try {
       final categories = await _categoryRepository.getAllCategories();
-      if (!mounted) return;
+      if (!mounted ||
+          expectedUserScope != WalletCacheService.resolveCurrentUserScope()) {
+        return;
+      }
       setState(() {
         _categories = categories.where((c) => c.isActive).toList();
       });
     } catch (_) {}
-  }
-
-  String _getCacheKey() {
-    final typeKey = _selectedType ?? 'all';
-    final accountKey = _selectedAccountId;
-    final catKey = _selectedCategoryId?.toString() ?? 'all';
-    final queryKey = _searchQuery.isEmpty
-        ? 'none'
-        : Uri.encodeComponent(_searchQuery);
-    final fromKey = _fromDate != null ? _fromDate!.toIso8601String() : 'none';
-    final toKey = _toDate != null ? _toDate!.toIso8601String() : 'none';
-    return 'acc_${accountKey}_type_${typeKey}_cat_${catKey}_q_${queryKey}_from_${fromKey}_to_${toKey}_page1';
   }
 
   // ================== Data Loading ==================
@@ -266,91 +423,181 @@ class _TransactionsPageState extends State<TransactionsPage> {
       return;
     }
 
+    if (widget.initialTransactions != null && !forceRefresh) {
+      return;
+    }
+
+    final currentUserScope = WalletCacheService.resolveCurrentUserScope();
+    if (currentUserScope != _activeUserScope) {
+      _resetForUserSwitch(currentUserScope);
+    }
+
+    unawaited(_swrSub?.cancel());
     final reqSeq = ++_requestSeq;
     _isLoadingMore = false;
+    _loadingMorePage = null;
 
-    if (widget.initialTransactions == null) {
-      if (_hasBuiltOnce) {
-        setState(() {
-          _serverTotalSpent = null;
-          _serverTotalReceived = null;
-          _unconvertedCurrencies = const [];
-          _hasSummaryTotals = false;
-        });
-      } else {
+    final expectedAccountId = _selectedAccountId;
+    final expectedType = _selectedType;
+    final expectedCategoryId = _selectedCategoryId;
+    final expectedSearchQuery = _searchQuery;
+    final expectedFromDate = _fromDate;
+    final expectedToDate = _toDate;
+    final expectedCurrency =
+        (SharedPrefs.currency ?? SharedPrefs.currencyNotifier.value)
+            .trim()
+            .toUpperCase();
+    _displayCurrency = expectedCurrency;
+
+    if (AppConstants.useMockBackend && !ApiService().hasTestingDio) {
+      setState(() {
+        if (!forceRefresh) {
+          _transactions = [];
+          _filteredTransactions = [];
+        }
         _serverTotalSpent = null;
         _serverTotalReceived = null;
         _unconvertedCurrencies = const [];
         _hasSummaryTotals = false;
-      }
-    }
-
-    if (!forceRefresh && !AppConstants.useMockBackend) {
-      final cacheKey = _getCacheKey();
-      final cached = await WalletCacheService.getTransactions(
-        filterKey: cacheKey,
-      );
-      if (!mounted || reqSeq != _requestSeq) return;
-      if (cached != null) {
-        try {
-          final transactionsJson = cached['transactions'] as List;
-          final transactions = transactionsJson
-              .map((t) => WalletTransaction.fromJson(t))
-              .toList();
-          final totalPages = cached['totalPages'] as int;
-          final currentPage = cached['currentPage'] as int;
-          final cachedSpent = (cached['totalSpent'] as num?)?.toDouble();
-          final cachedReceived = (cached['totalReceived'] as num?)?.toDouble();
-          final hasCachedTotals =
-              cachedSpent != null &&
-              cachedReceived != null &&
-              cached['unconvertedCurrencies'] is List;
-
-          setState(() {
-            _transactions = transactions;
-            _applySearchFilter();
-            _currentPage = currentPage;
-            _totalPages = totalPages;
-            _serverTotalSpent = cachedSpent;
-            _serverTotalReceived = cachedReceived;
-            _unconvertedCurrencies = hasCachedTotals
-                ? (cached['unconvertedCurrencies'] as List)
-                    .map((e) => e.toString())
-                    .toList()
-                : const [];
-            _hasSummaryTotals = hasCachedTotals;
-            _isLoading = false;
-            _errorMessage = null;
-          });
-          _refreshInBackground(reqSeq: reqSeq);
-          return;
-        } catch (e) {
-          debugPrint('Error parsing cached transactions: $e');
+        if (_transactions.isEmpty) {
+          _isLoading = true;
         }
-      }
+        _errorMessage = null;
+      });
+      await _fetchFromMockApi(reqSeq: reqSeq);
+      return;
     }
 
-    if (_transactions.isEmpty) {
+    // When switching scopes (non-forceRefresh), clear previous scope rows/totals
+    // immediately so rows/totals from another filter/account never leak.
+    if (!forceRefresh) {
+      setState(() {
+        _transactions = [];
+        _filteredTransactions = [];
+        _currentPage = 1;
+        _totalPages = 1;
+        _serverTotalSpent = null;
+        _serverTotalReceived = null;
+        _unconvertedCurrencies = const [];
+        _hasSummaryTotals = false;
+        _isOffline = false;
+        _isPartialData = false;
+        _lastUpdatedAt = null;
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    } else if (_transactions.isEmpty) {
       setState(() {
         _isLoading = true;
         _errorMessage = null;
       });
     }
 
-    if (mounted && reqSeq == _requestSeq) {
-      await _fetchFromApi(page: page, reqSeq: reqSeq);
-    }
+    final completer = Completer<void>();
+
+    _swrSub = _walletRepository
+        .loadTransactionsSwr(
+          page: 1,
+          pageSize: 20,
+          type: expectedType,
+          accountId: int.tryParse(expectedAccountId),
+          categoryId: expectedCategoryId,
+          searchQuery: expectedSearchQuery.isEmpty ? null : expectedSearchQuery,
+          fromDate: expectedFromDate,
+          toDate: expectedToDate,
+          displayCurrency: expectedCurrency,
+          priority: RequestPriority.high,
+          forceRefresh: forceRefresh,
+        )
+        .listen(
+          (state) {
+            if (!mounted ||
+                reqSeq != _requestSeq ||
+                !_matchesCurrentScope(
+                  expectedUserScope: currentUserScope,
+                  expectedAccountId: expectedAccountId,
+                  expectedType: expectedType,
+                  expectedCategoryId: expectedCategoryId,
+                  expectedSearchQuery: expectedSearchQuery,
+                  expectedFromDate: expectedFromDate,
+                  expectedToDate: expectedToDate,
+                  expectedCurrency: expectedCurrency,
+                )) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+
+            if (state.hasData) {
+              final response = state.data!;
+              final hasServerTotals =
+                  response.totalSpent != null && response.totalReceived != null;
+              setState(() {
+                _transactions = response.transactions;
+                _applySearchFilter();
+                _currentPage = response.page;
+                _totalPages = response.totalPages;
+                _serverTotalSpent = response.totalSpent;
+                _serverTotalReceived = response.totalReceived;
+                _unconvertedCurrencies = response.unconvertedCurrencies;
+                _hasSummaryTotals = hasServerTotals;
+                _isOffline = state.isOffline;
+                _isPartialData =
+                    state.isPartial ||
+                    !hasServerTotals ||
+                    response.unconvertedCurrencies.isNotEmpty;
+                _lastUpdatedAt = state.updatedAt;
+                _isLoading = false;
+                _errorMessage = null;
+              });
+            } else if (state.isRefreshing) {
+              if (_transactions.isEmpty) {
+                setState(() {
+                  _isLoading = true;
+                  _errorMessage = null;
+                });
+              }
+            } else {
+              final errText = state.error?.toString() ?? '';
+              setState(() {
+                _isLoading = false;
+                _isOffline = state.isOffline;
+                if (_transactions.isEmpty) {
+                  _errorMessage = context.l10n.failedToLoadTransactions(errText);
+                }
+              });
+            }
+
+            if (!state.isRefreshing && !completer.isCompleted) {
+              completer.complete();
+            }
+          },
+          onError: (Object error) {
+            if (!mounted || reqSeq != _requestSeq) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            if (_transactions.isEmpty) {
+              setState(() {
+                _isLoading = false;
+                _errorMessage = context.l10n.failedToLoadTransactions(
+                  error.toString(),
+                );
+              });
+            }
+            if (!completer.isCompleted) completer.complete();
+          },
+          onDone: () {
+            if (!completer.isCompleted) completer.complete();
+          },
+        );
+
+    return completer.future;
   }
 
-  Future<void> _fetchFromApi({
-    int page = 1,
-    bool silent = false,
-    int? reqSeq,
-  }) async {
-    final activeSeq = reqSeq ?? ++_requestSeq;
+  Future<void> _fetchFromMockApi({required int reqSeq}) async {
     try {
       final response = await _walletRepository.getTransactions(
-        page: page,
+        page: 1,
         pageSize: 20,
         type: _selectedType,
         accountId: int.tryParse(_selectedAccountId),
@@ -359,54 +606,23 @@ class _TransactionsPageState extends State<TransactionsPage> {
         fromDate: _fromDate,
         toDate: _toDate,
       );
-
-      if (!mounted || activeSeq != _requestSeq) return;
-
-      if (page == 1 && !AppConstants.useMockBackend) {
-        final cacheKey = _getCacheKey();
-        final cacheData = {
-          'transactions': response.transactions.map((t) => t.toJson()).toList(),
-          'totalPages': response.totalPages,
-          'currentPage': response.page,
-          if (response.totalSpent != null) 'totalSpent': response.totalSpent,
-          if (response.totalReceived != null)
-            'totalReceived': response.totalReceived,
-          'unconvertedCurrencies': response.unconvertedCurrencies,
-        };
-        await WalletCacheService.saveTransactions(
-          cacheData,
-          filterKey: cacheKey,
-        );
-        if (!mounted || activeSeq != _requestSeq) return;
-      }
-
+      if (!mounted || reqSeq != _requestSeq) return;
+      final hasServerTotals =
+          response.totalSpent != null && response.totalReceived != null;
       setState(() {
-        if (page == 1) {
-          _transactions = response.transactions;
-          _applySearchFilter();
-          _currentPage = response.page;
-          _totalPages = response.totalPages;
-          _serverTotalSpent = response.totalSpent;
-          _serverTotalReceived = response.totalReceived;
-          _unconvertedCurrencies = response.unconvertedCurrencies;
-          _hasSummaryTotals = true;
-          _isLoading = false;
-          _errorMessage = null;
-        } else {
-          _transactions.addAll(response.transactions);
-          _applySearchFilter();
-          if (response.totalSpent != null) {
-            _serverTotalSpent = response.totalSpent;
-          }
-          if (response.totalReceived != null) {
-            _serverTotalReceived = response.totalReceived;
-          }
-          _unconvertedCurrencies = response.unconvertedCurrencies;
-          _isLoadingMore = false;
-        }
+        _transactions = response.transactions;
+        _applySearchFilter();
+        _currentPage = response.page;
+        _totalPages = response.totalPages;
+        _serverTotalSpent = response.totalSpent;
+        _serverTotalReceived = response.totalReceived;
+        _unconvertedCurrencies = response.unconvertedCurrencies;
+        _hasSummaryTotals = hasServerTotals;
+        _isLoading = false;
+        _errorMessage = null;
       });
     } catch (e) {
-      if (mounted && activeSeq == _requestSeq && !silent && _transactions.isEmpty) {
+      if (mounted && reqSeq == _requestSeq && _transactions.isEmpty) {
         setState(() {
           _errorMessage = context.l10n.failedToLoadTransactions(e.toString());
           _isLoading = false;
@@ -416,25 +632,54 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 
   Future<void> _fetchMoreTransactions(int page) async {
-    if (_isLoadingMore) return;
+    if (_isLoadingMore || _loadingMorePage == page || _isOffline) return;
     final activeSeq = _requestSeq;
+    final expectedUserScope = WalletCacheService.resolveCurrentUserScope();
+    final expectedAccountId = _selectedAccountId;
+    final expectedType = _selectedType;
+    final expectedCategoryId = _selectedCategoryId;
+    final expectedSearchQuery = _searchQuery;
+    final expectedFromDate = _fromDate;
+    final expectedToDate = _toDate;
+    final expectedCurrency = _displayCurrency;
+
     setState(() {
       _isLoadingMore = true;
+      _loadingMorePage = page;
     });
     try {
       final response = await _walletRepository.getTransactions(
         page: page,
         pageSize: 20,
-        type: _selectedType,
-        accountId: int.tryParse(_selectedAccountId),
-        categoryId: _selectedCategoryId,
-        searchQuery: _searchQuery.isEmpty ? null : _searchQuery,
-        fromDate: _fromDate,
-        toDate: _toDate,
+        type: expectedType,
+        accountId: int.tryParse(expectedAccountId),
+        categoryId: expectedCategoryId,
+        searchQuery: expectedSearchQuery.isEmpty ? null : expectedSearchQuery,
+        fromDate: expectedFromDate,
+        toDate: expectedToDate,
       );
-      if (!mounted || activeSeq != _requestSeq) return;
+      if (!mounted ||
+          activeSeq != _requestSeq ||
+          !_matchesCurrentScope(
+            expectedUserScope: expectedUserScope,
+            expectedAccountId: expectedAccountId,
+            expectedType: expectedType,
+            expectedCategoryId: expectedCategoryId,
+            expectedSearchQuery: expectedSearchQuery,
+            expectedFromDate: expectedFromDate,
+            expectedToDate: expectedToDate,
+            expectedCurrency: expectedCurrency,
+          )) {
+        return;
+      }
+      final existingIds = _transactions.map((t) => t.id).toSet();
+      final nextItems = response.transactions
+          .where((t) => !existingIds.contains(t.id))
+          .toList();
+      final hasServerTotals =
+          response.totalSpent != null && response.totalReceived != null;
       setState(() {
-        _transactions.addAll(response.transactions);
+        _transactions.addAll(nextItems);
         _applySearchFilter();
         _currentPage = response.page;
         _totalPages = response.totalPages;
@@ -444,13 +689,18 @@ class _TransactionsPageState extends State<TransactionsPage> {
         if (response.totalReceived != null) {
           _serverTotalReceived = response.totalReceived;
         }
+        if (hasServerTotals) {
+          _hasSummaryTotals = true;
+        }
         _unconvertedCurrencies = response.unconvertedCurrencies;
         _isLoadingMore = false;
+        _loadingMorePage = null;
       });
     } catch (e) {
       if (mounted && activeSeq == _requestSeq) {
         setState(() {
           _isLoadingMore = false;
+          _loadingMorePage = null;
         });
         MessageService.showError(
           context: context,
@@ -458,12 +708,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
         );
       }
     }
-  }
-
-  Future<void> _refreshInBackground({int? reqSeq}) async {
-    try {
-      await _fetchFromApi(page: 1, silent: true, reqSeq: reqSeq);
-    } catch (_) {}
   }
 
   Future<void> _refreshData() async {
@@ -478,6 +722,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
     if (trimmed == _searchQuery) return;
     setState(() {
       _searchQuery = trimmed;
+      _serverTotalSpent = null;
+      _serverTotalReceived = null;
+      _hasSummaryTotals = false;
       _applySearchFilter();
     });
     _searchDebounce?.cancel();
@@ -498,6 +745,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
     _searchFocusNode.unfocus();
     setState(() {
       _searchQuery = '';
+      _serverTotalSpent = null;
+      _serverTotalReceived = null;
+      _hasSummaryTotals = false;
       _applySearchFilter();
     });
     _loadTransactions(page: 1);
@@ -1026,6 +1276,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
           child: _buildSpentReceivedSummary(isDarkMode, isAr),
         ),
+
+        if (_transactions.isNotEmpty && (_isOffline || _isPartialData))
+          _buildOfflineStatusNotice(isDarkMode),
 
         const SizedBox(height: 2),
       ],
@@ -1731,15 +1984,80 @@ class _TransactionsPageState extends State<TransactionsPage> {
     return filters.isEmpty ? base : '$base · ${filters.join(' · ')}';
   }
 
+  Widget _buildOfflineStatusNotice(bool isDarkMode) {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final updatedAt = _lastUpdatedAt?.toLocal();
+    final formattedTime = updatedAt != null
+        ? DateFormat('d MMM, h:mm a', isAr ? 'ar' : 'en').format(updatedAt)
+        : (isAr ? 'غير معروف' : 'Unknown');
+
+    final parts = <String>[
+      if (_isOffline)
+        isAr
+            ? 'وضع عدم الاتصال · آخر تحديث: $formattedTime'
+            : 'Offline · Last updated: $formattedTime',
+      if (_isPartialData)
+        _unconvertedCurrencies.isNotEmpty
+            ? (isAr
+                ? 'بيانات جزئية (${_unconvertedCurrencies.join(', ')})'
+                : 'Partial data (${_unconvertedCurrencies.join(', ')})')
+            : (isAr ? 'بيانات جزئية' : 'Partial data'),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      child: Container(
+        key: const ValueKey('transactions_offline_status_notice'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: isDarkMode
+              ? const Color(0xFF1F2026)
+              : const Color(0xFFF3F4F6),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isDarkMode
+                ? Colors.white.withValues(alpha: 0.08)
+                : Colors.black.withValues(alpha: 0.06),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              _isOffline
+                  ? Icons.cloud_off_rounded
+                  : Icons.info_outline_rounded,
+              size: 16,
+              color: isDarkMode ? Colors.amber[300] : Colors.amber[800],
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                parts.join(' · '),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: isDarkMode ? Colors.grey[300] : Colors.grey[800],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildSpentReceivedSummary(bool isDarkMode, bool isAr) {
-    _hasBuiltOnce = true;
-    final isSummaryLoading =
-        !_hasSummaryTotals && widget.initialTransactions == null;
+    final hasServerTotals =
+        _hasSummaryTotals &&
+        _serverTotalSpent != null &&
+        _serverTotalReceived != null;
+    final isSummaryUnavailable =
+        !hasServerTotals && widget.initialTransactions == null;
     double totalSpent = _serverTotalSpent ?? 0.0;
     double totalReceived = _serverTotalReceived ?? 0.0;
 
-    if (!isSummaryLoading &&
-        (_serverTotalSpent == null || _serverTotalReceived == null)) {
+    if (widget.initialTransactions != null && !hasServerTotals) {
       totalSpent = 0.0;
       totalReceived = 0.0;
       final selectedAccId = int.tryParse(_selectedAccountId);
@@ -1854,7 +2172,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  isSummaryLoading ? '—' : '-${_formatAmount(totalSpent)}',
+                  isSummaryUnavailable ? '—' : '-${_formatAmount(totalSpent)}',
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -1919,7 +2237,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  isSummaryLoading ? '—' : '+${_formatAmount(totalReceived)}',
+                  isSummaryUnavailable ? '—' : '+${_formatAmount(totalReceived)}',
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
@@ -3009,6 +3327,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
         return;
       }
       if (isGoalTransaction) return;
+      if (_isOffline) {
+        _showOfflineMutationBlockedMessage();
+        return;
+      }
       final edit = widget.onEditTransaction;
       if (edit == null) return;
       await edit(transaction);
@@ -3110,6 +3432,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
                         }
                         break;
                       case 'edit':
+                        if (_isOffline) {
+                          _showOfflineMutationBlockedMessage();
+                          break;
+                        }
                         final edit = widget.onEditTransaction;
                         if (edit == null) return;
                         await edit(transaction);
@@ -3415,7 +3741,21 @@ class _TransactionsPageState extends State<TransactionsPage> {
     return AppEmptyState(message: context.l10n.noTransactions);
   }
 
+  void _showOfflineMutationBlockedMessage() {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    MessageService.showError(
+      context: context,
+      message: isAr
+          ? 'لا يمكن تعديل أو حذف المعاملات دون اتصال بالإنترنت.'
+          : 'Cannot edit or delete transactions while offline.',
+    );
+  }
+
   void _showDeleteDialog(WalletTransaction transaction) {
+    if (_isOffline) {
+      _showOfflineMutationBlockedMessage();
+      return;
+    }
     final isAssetSaleTx = (transaction.tags?.contains('asset_sale') ?? false) ||
         (transaction.tags?.contains('asset_liquidation') ?? false);
     final confirmMsg = isAssetSaleTx
@@ -3439,7 +3779,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
               HapticFeedback.mediumImpact();
               try {
                 await _walletRepository.deleteTransaction(transaction.id);
-                await _refreshData();
                 if (mounted) {
                   MessageService.showSuccess(
                     context: context,
@@ -3491,7 +3830,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
               Navigator.pop(context);
               try {
                 await _walletRepository.deleteTransaction(transaction.id);
-                await _refreshData();
                 if (context.mounted) {
                   MessageService.showSuccess(
                     context: context,

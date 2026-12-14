@@ -5,9 +5,15 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_wallet/core/constants/api_constants.dart';
 import 'package:my_wallet/core/constants/app_constants.dart';
+import 'package:my_wallet/core/data/data_scope.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
+import 'package:my_wallet/core/data/shared_data_layer.dart';
 import 'package:my_wallet/core/services/api_service.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/api_error_handler.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/asset_models.dart';
 import 'package:my_wallet/features/wallet/data/models/metal_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/certificate_repository.dart';
@@ -273,6 +279,160 @@ class WealthHistoryModel {
 
 class AccountRepository {
   final ApiService _apiService = ApiService();
+  final SharedDataLayer _dataLayer;
+
+  AccountRepository({SharedDataLayer? dataLayer})
+    : _dataLayer = dataLayer ?? SharedDataLayer.instance;
+
+  DataScope metalDetailsScope(String accountId, {String? displayCurrency}) {
+    final currency =
+        (displayCurrency ??
+                SharedPrefs.currency ??
+                SharedPrefs.currencyNotifier.value)
+            .trim()
+            .toUpperCase();
+    return DataScope(
+      userScope: WalletCacheService.resolveCurrentUserScope(),
+      resource: 'metal_details',
+      accountId: accountId,
+      displayCurrency: currency,
+    );
+  }
+
+  DataScope assetDetailsScope(String accountId, {String? displayCurrency}) {
+    final currency =
+        (displayCurrency ??
+                SharedPrefs.currency ??
+                SharedPrefs.currencyNotifier.value)
+            .trim()
+            .toUpperCase();
+    return DataScope(
+      userScope: WalletCacheService.resolveCurrentUserScope(),
+      resource: 'asset_details',
+      accountId: accountId,
+      displayCurrency: currency,
+    );
+  }
+
+  Stream<ResourceState<MetalAccountDetailsModel>> loadMetalAccountDetailsSwr(
+    String accountId, {
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.high,
+    bool forceRefresh = false,
+  }) async* {
+    if (_useMock) {
+      yield ResourceState<MetalAccountDetailsModel>.empty(isRefreshing: true);
+      try {
+        final data = await getMetalAccountDetails(accountId);
+        yield ResourceState<MetalAccountDetailsModel>(
+          data: data,
+          freshness: ResourceFreshness.liveFresh,
+          isRefreshing: false,
+          isOffline: false,
+          completeness: CacheCompleteness.complete,
+          updatedAt: DateTime.now().toUtc(),
+        );
+      } catch (e) {
+        yield ResourceState<MetalAccountDetailsModel>.empty(
+          isRefreshing: false,
+          isOffline: NetworkErrorClassifier.isOfflineError(e),
+          error: e,
+        );
+      }
+      return;
+    }
+
+    final scope = metalDetailsScope(accountId, displayCurrency: displayCurrency);
+    yield* _dataLayer
+        .loadAndRefresh<Map<String, dynamic>>(
+          scope: scope,
+          priority: priority,
+          forceRefresh: forceRefresh,
+          fetcher: () => _fetchMetalDetailsRaw(accountId),
+          decoder: (m) => m,
+          encoder: (m) => m,
+        )
+        .map(
+          (state) => ResourceState<MetalAccountDetailsModel>(
+            data: state.data != null
+                ? MetalAccountDetailsModel.fromJson(state.data!)
+                : null,
+            freshness: state.freshness,
+            isRefreshing: state.isRefreshing,
+            isOffline: state.isOffline,
+            completeness: state.completeness,
+            updatedAt: state.updatedAt,
+            error: state.error,
+            missingFields: state.missingFields,
+          ),
+        );
+  }
+
+  Stream<ResourceState<AssetAccountDetailsModel>> loadAssetAccountDetailsSwr(
+    String accountId, {
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.high,
+    bool forceRefresh = false,
+  }) async* {
+    if (_useMock) {
+      yield ResourceState<AssetAccountDetailsModel>.empty(isRefreshing: true);
+      try {
+        final data = await _getLocalAssetDetails(accountId);
+        yield ResourceState<AssetAccountDetailsModel>(
+          data: data,
+          freshness: ResourceFreshness.liveFresh,
+          isRefreshing: false,
+          isOffline: false,
+          completeness: CacheCompleteness.complete,
+          updatedAt: DateTime.now().toUtc(),
+        );
+      } catch (e) {
+        yield ResourceState<AssetAccountDetailsModel>.empty(
+          isRefreshing: false,
+          isOffline: NetworkErrorClassifier.isOfflineError(e),
+          error: e,
+        );
+      }
+      return;
+    }
+
+    final scope = assetDetailsScope(accountId, displayCurrency: displayCurrency);
+    yield* _dataLayer
+        .loadAndRefresh<Map<String, dynamic>>(
+          scope: scope,
+          priority: priority,
+          forceRefresh: forceRefresh,
+          fetcher: () => _fetchAssetDetailsRaw(accountId),
+          decoder: (m) => m,
+          encoder: (m) => m,
+        )
+        .map(
+          (state) => ResourceState<AssetAccountDetailsModel>(
+            data: state.data != null
+                ? AssetAccountDetailsModel.fromJson(state.data!)
+                : null,
+            freshness: state.freshness,
+            isRefreshing: state.isRefreshing,
+            isOffline: state.isOffline,
+            completeness: state.completeness,
+            updatedAt: state.updatedAt,
+            error: state.error,
+            missingFields: state.missingFields,
+          ),
+        );
+  }
+
+  Future<void> _invalidateDetailAfterMutation(
+    String resource,
+    String accountId,
+  ) async {
+    await _dataLayer.invalidation.invalidateAfterDetailMutation(
+      userScope: WalletCacheService.resolveCurrentUserScope(),
+      resource: resource,
+      accountId: accountId,
+    );
+    WalletDataSyncService.notifyDataChanged();
+  }
 
   static const String _customAccountsStorageKey = 'wallet_custom_accounts';
   static const String _accountsOrderStorageKey = 'wallet_accounts_display_order';
@@ -280,17 +440,17 @@ class AccountRepository {
 
   static Future<List<String>> getAccountOrder() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getStringList(_accountsOrderStorageKey) ?? const [];
+    return prefs.getStringList(WalletCacheService.scopedAccountKey(_accountsOrderStorageKey)) ?? const [];
   }
 
   static Future<void> saveAccountOrder(List<String> orderedIds) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_accountsOrderStorageKey, orderedIds);
+    await prefs.setStringList(WalletCacheService.scopedAccountKey(_accountsOrderStorageKey), orderedIds);
   }
 
   static Future<void> clearAccountOrder() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_accountsOrderStorageKey);
+    await prefs.remove(WalletCacheService.scopedAccountKey(_accountsOrderStorageKey));
   }
 
   static Future<List<AccountItem>> applyAccountOrder(
@@ -328,8 +488,9 @@ class AccountRepository {
 
   Future<({List<AccountItem> accounts, bool isFromCache})>
   getAccountsWithSource({bool includeArchived = false}) async {
+    final requestScope = WalletCacheService.resolveCurrentUserScope();
     if (_useMock) {
-      final all = await _loadLocalAccounts();
+      final all = await _loadLocalAccounts(userScope: requestScope);
       final filtered = includeArchived
           ? all
           : all.where((a) => !a.isArchived).toList();
@@ -351,7 +512,7 @@ class AccountRepository {
                 : (raw is Map && raw['accounts'] is List
                       ? raw['accounts']
                       : []));
-      final local = await _loadLocalAccounts();
+      final local = await _loadLocalAccounts(userScope: requestScope);
       final accounts = list.map((e) {
         final item = AccountItem.fromJson(e as Map<String, dynamic>);
         final existing = local.cast<AccountItem?>().firstWhere(
@@ -369,19 +530,19 @@ class AccountRepository {
       }).toList();
 
       if (includeArchived) {
-        await _cacheLocalAccounts(accounts);
+        await _cacheLocalAccounts(accounts, userScope: requestScope);
       } else {
         final preservedArchived = local
             .where((a) => a.isArchived && !accounts.any((act) => act.id == a.id))
             .toList();
-        await _cacheLocalAccounts([...accounts, ...preservedArchived]);
+        await _cacheLocalAccounts([...accounts, ...preservedArchived], userScope: requestScope);
       }
       return (accounts: await applyAccountOrder(accounts), isFromCache: false);
     } on DioException catch (e) {
       debugPrint(
         'Error getting accounts from API: ${e.message}. Using cache fallback.',
       );
-      final local = await _loadLocalAccounts();
+      final local = await _loadLocalAccounts(userScope: requestScope);
       if (local.isNotEmpty) {
         final filtered = includeArchived
             ? local
@@ -394,7 +555,7 @@ class AccountRepository {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {
       debugPrint('Fallback to local accounts: $e');
-      final all = await _loadLocalAccounts();
+      final all = await _loadLocalAccounts(userScope: requestScope);
       final filtered = includeArchived
           ? all
           : all.where((a) => !a.isArchived).toList();
@@ -661,9 +822,10 @@ class AccountRepository {
   }
 
   Future<AccountItem> updateAccount(AccountItem account) async {
+    final requestScope = WalletCacheService.resolveCurrentUserScope();
     final intId = int.tryParse(account.id);
     if (_useMock || intId == null) {
-      final list = await _loadLocalAccounts();
+      final list = await _loadLocalAccounts(userScope: requestScope);
       final wasMain = list.any((item) => item.id == account.id && item.isMain);
       final saved = account.copyWith(isMain: account.isMain || wasMain);
       if (saved.isMain) {
@@ -676,7 +838,7 @@ class AccountRepository {
       final idx = list.indexWhere((a) => a.id == saved.id);
       if (idx >= 0) {
         list[idx] = saved;
-        await _cacheLocalAccounts(list);
+        await _cacheLocalAccounts(list, userScope: requestScope);
       }
       WalletDataSyncService.notifyDataChanged();
       return saved;
@@ -823,7 +985,7 @@ class AccountRepository {
         isMain: fromApi.isMain,
       );
 
-      final list = await _loadLocalAccounts();
+      final list = await _loadLocalAccounts(userScope: requestScope);
       if (updated.isMain) {
         for (var i = 0; i < list.length; i++) {
           if (list[i].id != updated.id) {
@@ -834,12 +996,13 @@ class AccountRepository {
       final idx = list.indexWhere((a) => a.id == account.id);
       if (idx >= 0) {
         list[idx] = updated;
-        await _cacheLocalAccounts(list);
+        await _cacheLocalAccounts(list, userScope: requestScope);
       }
 
       try {
         final prefs = await SharedPreferences.getInstance();
-        final customStr = prefs.getString('wallet_custom_accounts');
+        final accountKey = WalletCacheService.scopedAccountKey(_customAccountsStorageKey, userScope: requestScope);
+        final customStr = prefs.getString(accountKey);
         if (customStr != null) {
           final decoded = jsonDecode(customStr);
           if (decoded is List) {
@@ -858,7 +1021,7 @@ class AccountRepository {
                 }
               }
               await prefs.setString(
-                'wallet_custom_accounts',
+                accountKey,
                 jsonEncode(customList.map((a) => a.toJson()).toList()),
               );
             }
@@ -866,28 +1029,23 @@ class AccountRepository {
         }
       } catch (_) {}
 
-      WalletDataSyncService.notifyDataChanged();
+      await _invalidateDetailAfterMutation(
+        updated.isMetal
+            ? 'metal_details'
+            : updated.isAsset
+            ? 'asset_details'
+            : updated.isCreditCard
+            ? 'credit_card_details'
+            : updated.isCertificate
+            ? 'certificate_details'
+            : 'account_details',
+        updated.id,
+      );
       return updated;
     } on DioException catch (e) {
-      debugPrint('Error updating account via API: ${e.message}. Updating locally.');
-      final list = await _loadLocalAccounts();
-      final idx = list.indexWhere((a) => a.id == account.id);
-      if (idx >= 0) {
-        list[idx] = account;
-        await _cacheLocalAccounts(list);
-      }
-      WalletDataSyncService.notifyDataChanged();
-      return account;
+      throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {
-      debugPrint('Error updating account: $e. Updating locally.');
-      final list = await _loadLocalAccounts();
-      final idx = list.indexWhere((a) => a.id == account.id);
-      if (idx >= 0) {
-        list[idx] = account;
-        await _cacheLocalAccounts(list);
-      }
-      WalletDataSyncService.notifyDataChanged();
-      return account;
+      throw Exception('Failed to update account: $e');
     }
   }
 
@@ -918,7 +1076,7 @@ class AccountRepository {
       list.removeWhere((a) => a.id == id);
       await _cacheLocalAccounts(list);
 
-      WalletDataSyncService.notifyDataChanged();
+      await _invalidateDetailAfterMutation('account_details', id);
       return true;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -967,38 +1125,34 @@ class AccountRepository {
       }
     }
 
+    final scope = metalDetailsScope(accountId);
+    try {
+      final raw = await _dataLayer.fetchCoordinated<Map<String, dynamic>>(
+        dedupKey: scope.dedupKey,
+        priority: RequestPriority.high,
+        fetcher: () => _fetchMetalDetailsRaw(accountId),
+      );
+      return MetalAccountDetailsModel.fromJson(raw);
+    } on DioException catch (e) {
+      throw Exception(ApiErrorHandler.getErrorMessage(e));
+    }
+  }
+
+  Future<Map<String, dynamic>> _fetchMetalDetailsRaw(String accountId) async {
     try {
       final response = await _apiService.get(
         ApiEndpoints.metalDetails(accountId),
         requiresAuth: true,
       );
-      final details = MetalAccountDetailsModel.fromJson(
+      final raw = Map<String, dynamic>.from(
         response.data as Map<String, dynamic>,
       );
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        'metal_details_$accountId',
-        jsonEncode(response.data),
-      );
-      return details;
+      await prefs.setString('metal_details_$accountId', jsonEncode(raw));
+      return raw;
     } on DioException catch (e) {
-      debugPrint('Error getting metal details from API: ${e.message}. Using cache.');
-      final prefs = await SharedPreferences.getInstance();
-      final cachedStr = prefs.getString('metal_details_$accountId');
-      if (cachedStr != null && cachedStr.isNotEmpty) {
-        return MetalAccountDetailsModel.fromJson(
-          jsonDecode(cachedStr) as Map<String, dynamic>,
-        );
-      }
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {
-      final prefs = await SharedPreferences.getInstance();
-      final cachedStr = prefs.getString('metal_details_$accountId');
-      if (cachedStr != null && cachedStr.isNotEmpty) {
-        return MetalAccountDetailsModel.fromJson(
-          jsonDecode(cachedStr) as Map<String, dynamic>,
-        );
-      }
       throw Exception('Failed to load metal details: $e');
     }
   }
@@ -1034,8 +1188,10 @@ class AccountRepository {
       final item = MetalTransactionItem.fromJson(
         response.data as Map<String, dynamic>,
       );
-      await getAccounts();
-      WalletDataSyncService.notifyDataChanged();
+      try {
+        await getAccounts();
+      } catch (_) {}
+      await _invalidateDetailAfterMutation('metal_details', accountId);
       return item;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -1055,8 +1211,10 @@ class AccountRepository {
         ApiEndpoints.metalTransactionDelete(accountId, transactionId),
         requiresAuth: true,
       );
-      await getAccounts();
-      WalletDataSyncService.notifyDataChanged();
+      try {
+        await getAccounts();
+      } catch (_) {}
+      await _invalidateDetailAfterMutation('metal_details', accountId);
       return true;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -1080,8 +1238,10 @@ class AccountRepository {
         data,
         requiresAuth: true,
       );
-      await getAccounts();
-      WalletDataSyncService.notifyDataChanged();
+      try {
+        await getAccounts();
+      } catch (_) {}
+      await _invalidateDetailAfterMutation('metal_details', accountId);
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {
@@ -1124,39 +1284,31 @@ class AccountRepository {
       return _getLocalAssetDetails(accountId);
     }
 
+    final scope = assetDetailsScope(accountId);
+    final raw = await _dataLayer.fetchCoordinated<Map<String, dynamic>>(
+      dedupKey: scope.dedupKey,
+      priority: RequestPriority.high,
+      fetcher: () => _fetchAssetDetailsRaw(accountId),
+    );
+    return AssetAccountDetailsModel.fromJson(raw);
+  }
+
+  Future<Map<String, dynamic>> _fetchAssetDetailsRaw(String accountId) async {
     try {
       final response = await _apiService.get(
         ApiEndpoints.assetDetails(accountId),
         requiresAuth: true,
       );
-      final details = AssetAccountDetailsModel.fromJson(
+      final raw = Map<String, dynamic>.from(
         response.data as Map<String, dynamic>,
       );
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        'asset_details_$accountId',
-        jsonEncode(response.data),
-      );
-      return details;
+      await prefs.setString('asset_details_$accountId', jsonEncode(raw));
+      return raw;
     } on DioException catch (e) {
-      debugPrint('Error getting asset details from API: ${e.message}. Using cache.');
-      final prefs = await SharedPreferences.getInstance();
-      final cachedStr = prefs.getString('asset_details_$accountId');
-      if (cachedStr != null && cachedStr.isNotEmpty) {
-        return AssetAccountDetailsModel.fromJson(
-          jsonDecode(cachedStr) as Map<String, dynamic>,
-        );
-      }
-      return _getLocalAssetDetails(accountId);
+      throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {
-      final prefs = await SharedPreferences.getInstance();
-      final cachedStr = prefs.getString('asset_details_$accountId');
-      if (cachedStr != null && cachedStr.isNotEmpty) {
-        return AssetAccountDetailsModel.fromJson(
-          jsonDecode(cachedStr) as Map<String, dynamic>,
-        );
-      }
-      return _getLocalAssetDetails(accountId);
+      throw Exception('Failed to load asset details: $e');
     }
   }
 
@@ -1234,8 +1386,10 @@ class AccountRepository {
       final item = AssetTransactionItem.fromJson(
         response.data as Map<String, dynamic>,
       );
-      await getAccounts();
-      WalletDataSyncService.notifyDataChanged();
+      try {
+        await getAccounts();
+      } catch (_) {}
+      await _invalidateDetailAfterMutation('asset_details', accountId);
       return item;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -1254,8 +1408,10 @@ class AccountRepository {
         ApiEndpoints.assetTransactionDelete(accountId, transactionId),
         requiresAuth: true,
       );
-      await getAccounts();
-      WalletDataSyncService.notifyDataChanged();
+      try {
+        await getAccounts();
+      } catch (_) {}
+      await _invalidateDetailAfterMutation('asset_details', accountId);
       return true;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -1299,8 +1455,10 @@ class AccountRepository {
         },
         requiresAuth: true,
       );
-      await getAccounts();
-      WalletDataSyncService.notifyDataChanged();
+      try {
+        await getAccounts();
+      } catch (_) {}
+      await _invalidateDetailAfterMutation('asset_details', accountId);
       return true;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -2196,10 +2354,10 @@ class AccountRepository {
     return true;
   }
 
-  Future<List<AccountItem>> _loadLocalAccounts() async {
+  Future<List<AccountItem>> _loadLocalAccounts({String? userScope}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final str = prefs.getString(_customAccountsStorageKey);
+      final str = prefs.getString(WalletCacheService.scopedAccountKey(_customAccountsStorageKey, userScope: userScope));
       if (str == null || str.isEmpty) return [];
       final List list = jsonDecode(str);
       var accounts = list
@@ -2216,7 +2374,7 @@ class AccountRepository {
                   : account,
             )
             .toList();
-        await _cacheLocalAccounts(accounts);
+        await _cacheLocalAccounts(accounts, userScope: userScope);
       }
       return accounts;
     } catch (_) {
@@ -2224,11 +2382,11 @@ class AccountRepository {
     }
   }
 
-  Future<void> _cacheLocalAccounts(List<AccountItem> accounts) async {
+  Future<void> _cacheLocalAccounts(List<AccountItem> accounts, {String? userScope}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
-        _customAccountsStorageKey,
+        WalletCacheService.scopedAccountKey(_customAccountsStorageKey, userScope: userScope),
         jsonEncode(accounts.map((a) => a.toJson()).toList()),
       );
     } catch (_) {}

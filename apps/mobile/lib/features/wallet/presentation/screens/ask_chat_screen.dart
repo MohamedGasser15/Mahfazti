@@ -43,6 +43,7 @@ class _AskChatScreenState extends State<AskChatScreen> {
 
   final List<AskMessage> _messages = [];
   late String _assistantName = _readAssistantName();
+  late final String _userScope = AskHistoryStore.currentUserScope;
   String? _activeConversationId;
 
   String _readAssistantName() {
@@ -79,7 +80,7 @@ class _AskChatScreenState extends State<AskChatScreen> {
     } else if (widget.conversationId != null) {
       _loadRemoteMessages(widget.conversationId!);
     } else if (widget.initialPrompt == null) {
-      // Reopen last active conversation if user is returning to chat
+      // Reopen last active conversation for the current user if returning to chat
       final active = AskHistoryStore.getActiveConversation();
       if (active != null && active.messages.isNotEmpty) {
         _activeConversationId = active.id;
@@ -87,6 +88,27 @@ class _AskChatScreenState extends State<AskChatScreen> {
         if (active.id != null && active.messages.length <= 1) {
           _loadRemoteMessages(active.id!);
         }
+      } else {
+        AskHistoryStore.loadLocalCache(expectedUserScope: _userScope).then((_) {
+          if (!mounted ||
+              _userScope != AskHistoryStore.currentUserScope ||
+              _messages.isNotEmpty) {
+            return;
+          }
+          final loadedActive = AskHistoryStore.getActiveConversation();
+          if (loadedActive != null && loadedActive.messages.isNotEmpty) {
+            setState(() {
+              _activeConversationId = loadedActive.id;
+              _messages.addAll(loadedActive.messages);
+              if (!_messages.last.isUser) {
+                _showFollowUps = true;
+              }
+            });
+            if (loadedActive.id != null && loadedActive.messages.length <= 1) {
+              _loadRemoteMessages(loadedActive.id!);
+            }
+          }
+        });
       }
     }
 
@@ -139,6 +161,7 @@ class _AskChatScreenState extends State<AskChatScreen> {
           : (_isAr ? 'محادثة' : 'Chat'),
       validMessages,
       id: _activeConversationId,
+      userScope: _userScope,
     );
   }
 
@@ -578,19 +601,31 @@ class _AskChatScreenState extends State<AskChatScreen> {
             ),
           const SizedBox(width: 8),
           Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _openNameSheet,
-              child: Text(
-                _assistantName,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                  color: textPrimary,
+            child: Tooltip(
+              message: context.l10n.nameYourAssistant,
+              child: GestureDetector(
+                key: const Key('chat_rename_assistant_button'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _openNameSheet,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _assistantName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                          color: textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Icon(Icons.edit_rounded, size: 14, color: textMuted),
+                  ],
                 ),
               ),
             ),

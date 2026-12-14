@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
@@ -43,6 +47,38 @@ class _FakeDailyAccountRepo extends AccountRepository {
 
 class _FakeDailyWalletRepo extends WalletRepository {
   @override
+  Stream<ResourceState<TransactionListResponse>> loadTransactionsSwr({
+    int page = 1,
+    int pageSize = 20,
+    DateTime? fromDate,
+    DateTime? toDate,
+    String? type,
+    int? categoryId,
+    int? accountId,
+    String? searchQuery,
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.high,
+    bool forceRefresh = false,
+  }) async* {
+    yield ResourceState<TransactionListResponse>(
+      data: await getTransactions(
+        page: page,
+        pageSize: pageSize,
+        fromDate: fromDate,
+        toDate: toDate,
+        type: type,
+        categoryId: categoryId,
+        accountId: accountId,
+        searchQuery: searchQuery,
+        priority: priority,
+      ),
+      freshness: ResourceFreshness.liveFresh,
+      isRefreshing: false,
+      isOffline: false,
+    );
+  }
+
+  @override
   Future<TransactionListResponse> getTransactions({
     int page = 1,
     int pageSize = 20,
@@ -52,6 +88,7 @@ class _FakeDailyWalletRepo extends WalletRepository {
     int? categoryId,
     int? accountId,
     String? searchQuery,
+    RequestPriority priority = RequestPriority.normal,
   }) async {
     final month = fromDate?.month;
     final txs = <WalletTransaction>[];
@@ -71,6 +108,7 @@ class _FakeDailyWalletRepo extends WalletRepository {
           amount: 1400,
           transactionDate: DateTime(2026, 12, 2, 14),
           type: 'Withdrawal',
+          categoryId: 1,
           accountId: 10,
         ),
         WalletTransaction(
@@ -118,6 +156,59 @@ class _FakeDailyWalletRepo extends WalletRepository {
   }
 }
 
+class _CachedDelayedDailyWalletRepo extends _FakeDailyWalletRepo {
+  final Completer<void> refreshGate = Completer<void>();
+
+  @override
+  Future<List<WalletTransaction>?> readCachedTransactionWindow({
+    required DateTime fromDate,
+    required DateTime toDate,
+    int? accountId,
+    String? displayCurrency,
+    int pageSize = 50,
+  }) async => fromDate.month == 12
+      ? [
+          WalletTransaction(
+            id: 301,
+            title: 'Cached groceries',
+            amount: 750,
+            transactionDate: DateTime(2026, 12, 2),
+            type: 'Withdrawal',
+          ),
+        ]
+      : <WalletTransaction>[];
+
+  @override
+  Stream<ResourceState<TransactionListResponse>> loadTransactionsSwr({
+    int page = 1,
+    int pageSize = 20,
+    DateTime? fromDate,
+    DateTime? toDate,
+    String? type,
+    int? categoryId,
+    int? accountId,
+    String? searchQuery,
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.high,
+    bool forceRefresh = false,
+  }) async* {
+    await refreshGate.future;
+    yield* super.loadTransactionsSwr(
+      page: page,
+      pageSize: pageSize,
+      fromDate: fromDate,
+      toDate: toDate,
+      type: type,
+      categoryId: categoryId,
+      accountId: accountId,
+      searchQuery: searchQuery,
+      displayCurrency: displayCurrency,
+      priority: priority,
+      forceRefresh: forceRefresh,
+    );
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -127,6 +218,34 @@ void main() {
         .setMockMethodCallHandler(channel, (_) async => null);
     SharedPreferences.setMockInitialValues({});
     await SharedPrefs.init();
+  });
+
+  testWidgets('Home opens daily spending from cached rows before refresh finishes',
+      (tester) async {
+    final repo = _CachedDelayedDailyWalletRepo();
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('en'),
+      supportedLocales: const [Locale('ar'), Locale('en')],
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      home: DailySpendingScreen(
+        walletRepository: repo,
+        accountRepository: _FakeDailyAccountRepo(),
+        initialAllAccounts: true,
+        initialDate: DateTime(2026, 12, 1),
+        nowOverride: DateTime(2026, 12, 5),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(find.text('EGP 750'), findsWidgets);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    repo.refreshGate.complete();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('DailySpendingScreen renders Pace stats, comparison against prior cycles, and interactive day bar tooltip', (tester) async {
@@ -334,5 +453,44 @@ void main() {
       )),
       0,
     );
+  });
+
+  test('Refunds across days net within category and excluded asset sales stay out', () {
+    final totals = DailySpendingMath.dailyNetTotals(
+      [
+        WalletTransaction(
+          id: 201,
+          title: 'Groceries',
+          amount: 300,
+          transactionDate: DateTime(2026, 12, 2),
+          type: 'Withdrawal',
+          categoryId: 1,
+          categoryType: 'Expense',
+        ),
+        WalletTransaction(
+          id: 202,
+          title: 'Groceries refund',
+          amount: 50,
+          transactionDate: DateTime(2026, 12, 3),
+          type: 'Deposit',
+          categoryId: 1,
+          categoryType: 'Expense',
+        ),
+        WalletTransaction(
+          id: 203,
+          title: 'Asset sale',
+          amount: 1000,
+          transactionDate: DateTime(2026, 12, 3),
+          type: 'Withdrawal',
+          tags: 'asset_sale',
+          categoryId: 2,
+        ),
+      ],
+      month: DateTime(2026, 12, 1),
+      throughDay: 3,
+    );
+
+    expect(totals, [0, 250, 0]);
+    expect(DailySpendingMath.sum(totals), 250);
   });
 }

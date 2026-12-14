@@ -27,7 +27,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final all = [account, ...?others];
     await prefs.setString(
-      'wallet_custom_accounts',
+      'wallet_custom_accounts_guest',
       jsonEncode(all.map((a) => a.toJson()).toList()),
     );
   }

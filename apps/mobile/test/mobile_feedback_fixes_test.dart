@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/shared_data_layer.dart';
 import 'package:my_wallet/core/services/api_service.dart';
 import 'package:my_wallet/core/services/social_auth_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
@@ -47,6 +49,7 @@ class _FakeTransactionsWalletRepo extends WalletRepository {
     int? categoryId,
     int? accountId,
     String? searchQuery,
+    RequestPriority priority = RequestPriority.normal,
   }) async {
     lastRequestedAccountId = accountId;
     lastRequestedCategoryId = categoryId;
@@ -209,6 +212,7 @@ void main() {
         .setMockMethodCallHandler(channel, (_) async => null);
     SharedPreferences.setMockInitialValues({});
     await SharedPrefs.init();
+    SharedDataLayer.instance = SharedDataLayer();
   });
 
   test(
@@ -907,13 +911,19 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      for (var i = 0; i < 8; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
 
       expect(find.text('Page 2 booking'), findsNothing);
 
       await tester.enterText(find.byType(TextField), 'Alexandria');
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 550));
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
 
       expect(adapter.lastOptions?.queryParameters['searchQuery'], 'Alexandria');
       expect(find.text('Page 2 booking'), findsOneWidget);

@@ -872,6 +872,17 @@ namespace Mahfazti.Core.Services
             foreach (var entry in pendingAccounts.Values)
             {
                 EnsureCreditCardDebtValid(entry.Account, entry.PendingBalance);
+                if (effectiveAccountId == entry.Account.Id &&
+                    (effectiveType.Equals("Withdrawal", StringComparison.OrdinalIgnoreCase) ||
+                     effectiveType.Equals("Expense", StringComparison.OrdinalIgnoreCase)) &&
+                    IsCreditCardAccount(entry.Account) &&
+                    entry.Account.CreditLimit.HasValue &&
+                    entry.PendingBalance > entry.Account.CreditLimit.Value &&
+                    entry.PendingBalance > entry.Account.Balance)
+                {
+                    throw new InvalidOperationException(
+                        $"Credit card purchase exceeds available credit ({Math.Max(0m, entry.Account.CreditLimit.Value - entry.Account.Balance):0.##} {entry.Account.Currency}).");
+                }
             }
 
             var category = dto.CategoryId.HasValue
@@ -1651,6 +1662,12 @@ namespace Mahfazti.Core.Services
         {
             var nextBalance = CalculateNextBalance(account, standardDelta);
             EnsureCreditCardDebtValid(account, nextBalance);
+            if (IsCreditCardAccount(account) && standardDelta < 0m &&
+                account.CreditLimit.HasValue && nextBalance > account.CreditLimit.Value)
+            {
+                throw new InvalidOperationException(
+                    $"Credit card purchase exceeds available credit ({Math.Max(0m, account.CreditLimit.Value - account.Balance):0.##} {account.Currency}).");
+            }
             account.Balance = nextBalance;
         }
 

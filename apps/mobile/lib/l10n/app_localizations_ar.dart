@@ -4291,13 +4291,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get holdAConversationToDeleteIt => 'اضغط مطولًا على محادثة لحذفها.';
 
   @override
-  String get nameYourAssistant => 'اسمّي مساعدك';
+  String get nameYourAssistant => 'سمّي مساعدك';
 
   @override
-  String get callItWhateverYouWantIt => 'سمّيه أي حاجة، وهو هيتجاوب عليها.';
+  String get callItWhateverYouWantIt =>
+      'اختار الاسم اللي تحبه، وهيرد عليك بيه.';
 
   @override
-  String get leaveItEmptyToGoBack => 'سيبه فاضي عشان ترجع لـ Mahfazti AI.';
+  String get leaveItEmptyToGoBack => 'سيبه فاضي لو حابب ترجع لاسم Mahfazti AI.';
 
   @override
   String get ask => 'اسأل';

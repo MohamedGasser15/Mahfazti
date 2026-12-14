@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/l10n/app_localizations.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/ask_chat_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/ask_history_screen.dart';
@@ -53,6 +56,55 @@ void main() {
 
     expect(find.textContaining('Mahfazti'), findsWidgets);
     expect(find.byType(TextField), findsOneWidget);
+  });
+
+  testWidgets('assistant can be renamed from Ask and the name is saved',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetViewInsets();
+    });
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+      (_) async => null,
+    );
+    await SharedPrefs.init();
+
+    await tester.pumpWidget(const MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: AskTab(),
+    ));
+    await tester.tap(find.byKey(const Key('ask_rename_assistant_button')));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Name your assistant'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField).last).focusNode!.hasFocus,
+        isTrue);
+
+    await tester.enterText(find.byType(TextField).last, 'Milo');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.getBottomLeft(find.text('Save')).dy, lessThan(564));
+    await tester.tap(find.text('Save'));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(SharedPrefs.assistantName, 'Milo');
+    expect(find.textContaining("I'm Milo"), findsOneWidget);
+
+    tester.view.resetViewInsets();
+    await tester.tap(find.byKey(const Key('ask_rename_assistant_button')));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.enterText(find.byType(TextField).last, 'Another name');
+    await tester.tap(find.byKey(const Key('ask_name_sheet_close')));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(SharedPrefs.assistantName, 'Milo');
   });
 
   testWidgets('history page shows beautiful empty state when no conversations',

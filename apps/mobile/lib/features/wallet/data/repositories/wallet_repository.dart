@@ -1,11 +1,18 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:my_wallet/core/constants/api_constants.dart';
 import 'package:my_wallet/core/constants/app_constants.dart';
+import 'package:my_wallet/core/data/data_scope.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
+import 'package:my_wallet/core/data/shared_data_layer.dart';
 import 'package:my_wallet/core/services/api_service.dart';
 import 'package:my_wallet/core/services/mock_backend_engine.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/api_error_handler.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/budget_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/category_group_service.dart';
 import 'package:my_wallet/features/wallet/data/models/voice_expense_model.dart';
@@ -13,6 +20,381 @@ import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 
 class WalletRepository {
   final ApiService _apiService = ApiService();
+  final SharedDataLayer _dataLayer;
+
+  WalletRepository({SharedDataLayer? dataLayer})
+    : _dataLayer = dataLayer ?? SharedDataLayer.instance;
+
+  String get _currentUserScope => WalletCacheService.resolveCurrentUserScope();
+
+  String get _currentDisplayCurrency =>
+      (SharedPrefs.currency ?? SharedPrefs.currencyNotifier.value)
+          .trim()
+          .toUpperCase();
+
+  DataScope homeScope({
+    int? accountId,
+    DateTime? fromDate,
+    DateTime? toDate,
+    String? displayCurrency,
+  }) {
+    final periodKey = (fromDate != null || toDate != null)
+        ? 'range_${fromDate?.toUtc().microsecondsSinceEpoch ?? 0}_${toDate?.toUtc().microsecondsSinceEpoch ?? 999999999999999999}'
+        : 'current';
+    return DataScope(
+      userScope: _currentUserScope,
+      resource: 'home',
+      accountId: accountId?.toString() ?? 'all',
+      periodKey: periodKey,
+      displayCurrency: displayCurrency ?? _currentDisplayCurrency,
+    );
+  }
+
+  DataScope transactionsScope({
+    int page = 1,
+    int pageSize = 20,
+    DateTime? fromDate,
+    DateTime? toDate,
+    String? type,
+    int? categoryId,
+    int? accountId,
+    String? searchQuery,
+    String? displayCurrency,
+  }) {
+    final periodKey = (fromDate != null || toDate != null)
+        ? 'range_${fromDate?.toUtc().microsecondsSinceEpoch ?? 0}_${toDate?.toUtc().microsecondsSinceEpoch ?? 999999999999999999}'
+        : 'all';
+    return DataScope(
+      userScope: _currentUserScope,
+      resource: 'transactions',
+      accountId: accountId?.toString() ?? 'all',
+      periodKey: periodKey,
+      displayCurrency: displayCurrency ?? _currentDisplayCurrency,
+      filters: {
+        'page': page,
+        'pageSize': pageSize,
+        if (type != null && type.isNotEmpty) 'type': type,
+        if (categoryId != null) 'categoryId': categoryId,
+        if (searchQuery != null && searchQuery.trim().isNotEmpty)
+          'searchQuery': searchQuery.trim(),
+      },
+    );
+  }
+
+  DataScope budgetScope({
+    int? month,
+    int? year,
+    int? tzOffsetMinutes,
+    String? displayCurrency,
+  }) {
+    final now = DateTime.now();
+    final targetYear = year ?? now.year;
+    final targetMonth = month ?? now.month;
+    return DataScope(
+      userScope: _currentUserScope,
+      resource: 'budget',
+      periodKey: '${targetYear}_${targetMonth.toString().padLeft(2, '0')}',
+      displayCurrency: displayCurrency ?? _currentDisplayCurrency,
+      filters: {
+        if (tzOffsetMinutes != null) 'tzOffsetMinutes': tzOffsetMinutes,
+      },
+    );
+  }
+
+  DataScope summaryScope({
+    required DateTime fromDate,
+    required DateTime toDate,
+    int? accountId,
+    String? displayCurrency,
+  }) {
+    return DataScope(
+      userScope: _currentUserScope,
+      resource: 'summary',
+      accountId: accountId?.toString() ?? 'all',
+      periodKey:
+          '${fromDate.year}-${fromDate.month.toString().padLeft(2, '0')}-${fromDate.day.toString().padLeft(2, '0')}'
+          '_${toDate.year}-${toDate.month.toString().padLeft(2, '0')}-${toDate.day.toString().padLeft(2, '0')}',
+      displayCurrency: displayCurrency ?? _currentDisplayCurrency,
+    );
+  }
+
+  Stream<ResourceState<WalletHomeData>> loadHomeDataSwr({
+    int? accountId,
+    DateTime? fromDate,
+    DateTime? toDate,
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.critical,
+    bool forceRefresh = false,
+  }) {
+    if (runtimeType != WalletRepository) {
+      return _wrapFakeSwr(
+        () => getHomeData(
+          accountId: accountId,
+          fromDate: fromDate,
+          toDate: toDate,
+          displayCurrency: displayCurrency,
+          priority: priority,
+        ),
+      );
+    }
+    final scope = homeScope(
+      accountId: accountId,
+      fromDate: fromDate,
+      toDate: toDate,
+      displayCurrency: displayCurrency,
+    );
+    return _dataLayer.loadAndRefresh<WalletHomeData>(
+      scope: scope,
+      priority: priority,
+      forceRefresh: forceRefresh,
+      fetcher: () => _fetchHomeDataFromApi(
+        accountId: accountId,
+        fromDate: fromDate,
+        toDate: toDate,
+      ),
+      decoder: WalletHomeData.fromJson,
+      encoder: (data) => data.toJson(),
+      completenessResolver: (data) => data.balance.isConversionComplete
+          ? CacheCompleteness.complete
+          : CacheCompleteness.partial,
+      missingFieldsResolver: (data) => data.balance.unconvertedCurrencies,
+    );
+  }
+
+  Stream<ResourceState<TransactionListResponse>> loadTransactionsSwr({
+    int page = 1,
+    int pageSize = 20,
+    DateTime? fromDate,
+    DateTime? toDate,
+    String? type,
+    int? categoryId,
+    int? accountId,
+    String? searchQuery,
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.high,
+    bool forceRefresh = false,
+  }) {
+    if (runtimeType != WalletRepository) {
+      return _wrapFakeSwr(
+        () => getTransactions(
+          page: page,
+          pageSize: pageSize,
+          fromDate: fromDate,
+          toDate: toDate,
+          type: type,
+          categoryId: categoryId,
+          accountId: accountId,
+          searchQuery: searchQuery,
+          priority: priority,
+        ),
+      );
+    }
+    final scope = transactionsScope(
+      page: page,
+      pageSize: pageSize,
+      fromDate: fromDate,
+      toDate: toDate,
+      type: type,
+      categoryId: categoryId,
+      accountId: accountId,
+      searchQuery: searchQuery,
+      displayCurrency: displayCurrency,
+    );
+    return _dataLayer.loadAndRefresh<TransactionListResponse>(
+      scope: scope,
+      priority: priority,
+      forceRefresh: forceRefresh,
+      fetcher: () => _fetchTransactionsFromApi(
+        page: page,
+        pageSize: pageSize,
+        fromDate: fromDate,
+        toDate: toDate,
+        type: type,
+        categoryId: categoryId,
+        accountId: accountId,
+        searchQuery: searchQuery,
+      ),
+      decoder: TransactionListResponse.fromJson,
+      encoder: (data) => {
+        'transactions': data.transactions.map((t) => t.toJson()).toList(),
+        'totalCount': data.totalCount,
+        'page': data.page,
+        'pageSize': data.pageSize,
+        'totalPages': data.totalPages,
+        if (data.totalSpent != null) 'totalSpent': data.totalSpent,
+        if (data.totalReceived != null) 'totalReceived': data.totalReceived,
+        'unconvertedCurrencies': data.unconvertedCurrencies,
+      },
+      completenessResolver: (data) =>
+          (data.unconvertedCurrencies.isNotEmpty ||
+              data.totalSpent == null ||
+              data.totalReceived == null)
+          ? CacheCompleteness.partial
+          : CacheCompleteness.complete,
+      missingFieldsResolver: (data) => data.unconvertedCurrencies,
+    );
+  }
+
+  /// Returns a complete cached transaction window, or null when a page is
+  /// missing. Callers must not present a partial page as a full-period total.
+  Future<List<WalletTransaction>?> readCachedTransactionWindow({
+    required DateTime fromDate,
+    required DateTime toDate,
+    int? accountId,
+    String? displayCurrency,
+    int pageSize = 50,
+  }) async {
+    final transactions = <WalletTransaction>[];
+    var page = 1;
+    var totalPages = 1;
+    int? expectedCount;
+    do {
+      final state = await _dataLayer.readLocal<TransactionListResponse>(
+        transactionsScope(
+          page: page,
+          pageSize: pageSize,
+          fromDate: fromDate,
+          toDate: toDate,
+          accountId: accountId,
+          displayCurrency: displayCurrency,
+        ),
+        TransactionListResponse.fromJson,
+      );
+      final data = state.data;
+      if (data == null) return null;
+      if (data.page != page ||
+          data.pageSize != pageSize ||
+          (expectedCount != null && data.totalCount != expectedCount) ||
+          (page > 1 && data.totalPages != totalPages)) {
+        return null;
+      }
+      expectedCount ??= data.totalCount;
+      transactions.addAll(data.transactions);
+      totalPages = data.totalPages;
+      page++;
+    } while (page <= totalPages);
+    return transactions;
+  }
+
+  Stream<ResourceState<BudgetDto>> loadBudgetSwr({
+    int? month,
+    int? year,
+    int? tzOffsetMinutes,
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.normal,
+    bool forceRefresh = false,
+  }) {
+    if (runtimeType != WalletRepository) {
+      return _wrapFakeSwr(
+        () => getBudget(
+          month: month,
+          year: year,
+          tzOffsetMinutes: tzOffsetMinutes,
+          priority: priority,
+        ),
+      );
+    }
+    final scope = budgetScope(
+      month: month,
+      year: year,
+      tzOffsetMinutes: tzOffsetMinutes,
+      displayCurrency: displayCurrency,
+    );
+    return _dataLayer.loadAndRefresh<BudgetDto>(
+      scope: scope,
+      priority: priority,
+      forceRefresh: forceRefresh,
+      fetcher: () => _fetchBudgetFromApi(
+        month: month,
+        year: year,
+        tzOffsetMinutes: tzOffsetMinutes,
+      ),
+      decoder: BudgetDto.fromJson,
+      encoder: (data) => data.toJson(),
+    );
+  }
+
+  Stream<ResourceState<WalletSummary>> loadSummarySwr({
+    required DateTime fromDate,
+    required DateTime toDate,
+    int? accountId,
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.normal,
+    bool forceRefresh = false,
+  }) {
+    if (runtimeType != WalletRepository) {
+      return _wrapFakeSwr(
+        () => getSummary(
+          fromDate: fromDate,
+          toDate: toDate,
+          accountId: accountId,
+        ),
+      );
+    }
+    final scope = summaryScope(
+      fromDate: fromDate,
+      toDate: toDate,
+      accountId: accountId,
+      displayCurrency: displayCurrency,
+    );
+    return _dataLayer.loadAndRefresh<WalletSummary>(
+      scope: scope,
+      priority: priority,
+      forceRefresh: forceRefresh,
+      fetcher: () => getSummary(
+        fromDate: fromDate,
+        toDate: toDate,
+        accountId: accountId,
+      ),
+      decoder: WalletSummary.fromJson,
+      encoder: (data) => data.toJson(),
+    );
+  }
+
+  Stream<ResourceState<T>> _wrapFakeSwr<T>(Future<T> Function() fn) {
+    late final StreamController<ResourceState<T>> controller;
+    var cancelled = false;
+    controller = StreamController<ResourceState<T>>(
+      onListen: () async {
+        if (!cancelled) {
+          controller.add(ResourceState<T>.empty(isRefreshing: true));
+        }
+        try {
+          final data = await fn();
+          if (!cancelled && !controller.isClosed) {
+            controller.add(
+              ResourceState<T>(
+                data: data,
+                freshness: ResourceFreshness.liveFresh,
+                isRefreshing: false,
+                isOffline: false,
+              ),
+            );
+          }
+        } catch (e) {
+          if (!cancelled && !controller.isClosed) {
+            controller.add(
+              ResourceState<T>(
+                data: null,
+                freshness: ResourceFreshness.none,
+                isRefreshing: false,
+                isOffline: NetworkErrorClassifier.isOfflineError(e),
+                error: e,
+              ),
+            );
+          }
+        } finally {
+          if (!controller.isClosed) {
+            await controller.close();
+          }
+        }
+      },
+      onCancel: () {
+        cancelled = true;
+      },
+    );
+    return controller.stream;
+  }
 
   bool get _useMock =>
       (AppConstants.useMockBackend || AppConstants.isTestingEnvironment) &&
@@ -22,34 +404,59 @@ class WalletRepository {
     int? accountId,
     DateTime? fromDate,
     DateTime? toDate,
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.critical,
   }) async {
     if (_useMock) {
       return MockBackendEngine.instance.getHomeData();
     }
 
-    try {
-      final queryParams = <String, dynamic>{};
-      if (accountId != null) {
-        queryParams['accountId'] = accountId;
-      }
-      if (fromDate != null) {
-        queryParams['fromDate'] = fromDate.toUtc().toIso8601String();
-      }
-      if (toDate != null) {
-        queryParams['toDate'] = toDate.toUtc().toIso8601String();
-      }
+    final scope = homeScope(
+      accountId: accountId,
+      fromDate: fromDate,
+      toDate: toDate,
+      displayCurrency: displayCurrency,
+    );
 
-      final response = await _apiService.get(
-        ApiEndpoints.walletHome,
-        queryParams: queryParams.isNotEmpty ? queryParams : null,
-        requiresAuth: true,
+    try {
+      return await _dataLayer.fetchCoordinated<WalletHomeData>(
+        dedupKey: scope.dedupKey,
+        priority: priority,
+        fetcher: () => _fetchHomeDataFromApi(
+          accountId: accountId,
+          fromDate: fromDate,
+          toDate: toDate,
+        ),
       );
-      return WalletHomeData.fromJson(response.data);
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {
       throw Exception('Failed to load home data: $e');
     }
+  }
+
+  Future<WalletHomeData> _fetchHomeDataFromApi({
+    int? accountId,
+    DateTime? fromDate,
+    DateTime? toDate,
+  }) async {
+    final queryParams = <String, dynamic>{};
+    if (accountId != null) {
+      queryParams['accountId'] = accountId;
+    }
+    if (fromDate != null) {
+      queryParams['fromDate'] = fromDate.toUtc().toIso8601String();
+    }
+    if (toDate != null) {
+      queryParams['toDate'] = toDate.toUtc().toIso8601String();
+    }
+
+    final response = await _apiService.get(
+      ApiEndpoints.walletHome,
+      queryParams: queryParams.isNotEmpty ? queryParams : null,
+      requiresAuth: true,
+    );
+    return WalletHomeData.fromJson(response.data);
   }
 
   Future<WalletBalance> getBalance() async {
@@ -79,6 +486,7 @@ class WalletRepository {
     int? categoryId,
     int? accountId,
     String? searchQuery,
+    RequestPriority priority = RequestPriority.high,
   }) async {
     if (_useMock) {
       return MockBackendEngine.instance.getTransactions(
@@ -92,40 +500,77 @@ class WalletRepository {
       );
     }
 
+    final scope = transactionsScope(
+      page: page,
+      pageSize: pageSize,
+      fromDate: fromDate,
+      toDate: toDate,
+      type: type,
+      categoryId: categoryId,
+      accountId: accountId,
+      searchQuery: searchQuery,
+    );
+
     try {
-      final queryParams = <String, dynamic>{'page': page, 'pageSize': pageSize};
-
-      if (fromDate != null) {
-        queryParams['fromDate'] = fromDate.toIso8601String();
-      }
-      if (toDate != null) {
-        queryParams['toDate'] = toDate.toIso8601String();
-      }
-      if (type != null && type.isNotEmpty) {
-        queryParams['type'] = type;
-      }
-      if (categoryId != null) {
-        queryParams['categoryId'] = categoryId;
-      }
-      if (accountId != null) {
-        queryParams['accountId'] = accountId;
-      }
-      if (searchQuery != null && searchQuery.trim().isNotEmpty) {
-        queryParams['searchQuery'] = searchQuery.trim();
-      }
-
-      final response = await _apiService.get(
-        ApiEndpoints.walletTransactions,
-        queryParams: queryParams,
-        requiresAuth: true,
+      return await _dataLayer.fetchCoordinated<TransactionListResponse>(
+        dedupKey: scope.dedupKey,
+        priority: priority,
+        fetcher: () => _fetchTransactionsFromApi(
+          page: page,
+          pageSize: pageSize,
+          fromDate: fromDate,
+          toDate: toDate,
+          type: type,
+          categoryId: categoryId,
+          accountId: accountId,
+          searchQuery: searchQuery,
+        ),
       );
-
-      return TransactionListResponse.fromJson(response.data);
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {
       throw Exception('Failed to load transactions: $e');
     }
+  }
+
+  Future<TransactionListResponse> _fetchTransactionsFromApi({
+    required int page,
+    required int pageSize,
+    DateTime? fromDate,
+    DateTime? toDate,
+    String? type,
+    int? categoryId,
+    int? accountId,
+    String? searchQuery,
+  }) async {
+    final queryParams = <String, dynamic>{'page': page, 'pageSize': pageSize};
+
+    if (fromDate != null) {
+      queryParams['fromDate'] = fromDate.toIso8601String();
+    }
+    if (toDate != null) {
+      queryParams['toDate'] = toDate.toIso8601String();
+    }
+    if (type != null && type.isNotEmpty) {
+      queryParams['type'] = type;
+    }
+    if (categoryId != null) {
+      queryParams['categoryId'] = categoryId;
+    }
+    if (accountId != null) {
+      queryParams['accountId'] = accountId;
+    }
+    if (searchQuery != null && searchQuery.trim().isNotEmpty) {
+      queryParams['searchQuery'] = searchQuery.trim();
+    }
+
+    final response = await _apiService.get(
+      ApiEndpoints.walletTransactions,
+      queryParams: queryParams,
+      requiresAuth: true,
+    );
+
+    return TransactionListResponse.fromJson(response.data);
   }
 
   Future<WalletTransaction> addTransaction({
@@ -159,7 +604,19 @@ class WalletRepository {
         transactionDate: transactionDate,
         isRecurring: isRecurring,
       );
-      await WalletCacheService.invalidateScopedBudget();
+      await WalletCacheService.invalidateScopedBudget(userScope: _currentUserScope);
+      await _dataLayer.invalidation.invalidateAfterTransactionMutation(
+        userScope: _currentUserScope,
+        accountId: accountId ?? created.accountId,
+        toAccountId: toAccountId ?? created.toAccountId,
+        transactionDate: transactionDate ?? created.transactionDate,
+      );
+      WalletDataSyncService.notifyTransactionMutation(
+        WalletDataMutationEvent(
+          kind: WalletMutationKind.created,
+          transaction: created,
+        ),
+      );
       return created;
     }
 
@@ -217,8 +674,19 @@ class WalletRepository {
       );
 
       final created = WalletTransaction.fromJson(response.data);
-      await WalletCacheService.invalidateScopedBudget();
-      WalletDataSyncService.notifyDataChanged();
+      await WalletCacheService.invalidateScopedBudget(userScope: _currentUserScope);
+      await _dataLayer.invalidation.invalidateAfterTransactionMutation(
+        userScope: _currentUserScope,
+        accountId: accountId ?? created.accountId,
+        toAccountId: toAccountId ?? created.toAccountId,
+        transactionDate: transactionDate ?? created.transactionDate,
+      );
+      WalletDataSyncService.notifyTransactionMutation(
+        WalletDataMutationEvent(
+          kind: WalletMutationKind.created,
+          transaction: created,
+        ),
+      );
       return created;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -247,6 +715,9 @@ class WalletRepository {
     bool isRecurring = false,
     String? recurringInterval,
     DateTime? recurringEndDate,
+    int? previousAccountId,
+    int? previousToAccountId,
+    DateTime? previousTransactionDate,
   }) async {
     if (_useMock) {
       final updated = await MockBackendEngine.instance.updateTransaction(
@@ -260,7 +731,27 @@ class WalletRepository {
         currency: currency,
         transactionDate: transactionDate,
       );
-      await WalletCacheService.invalidateScopedBudget();
+      await WalletCacheService.invalidateScopedBudget(userScope: _currentUserScope);
+      await _dataLayer.invalidation.invalidateAfterTransactionMutation(
+        userScope: _currentUserScope,
+        accountId: accountId ?? updated.accountId,
+        toAccountId: toAccountId ?? updated.toAccountId,
+        transactionDate: transactionDate ?? updated.transactionDate,
+        previousAccountId: previousAccountId,
+        previousToAccountId: previousToAccountId,
+        previousTransactionDate: previousTransactionDate,
+        allAccountsAndPeriods:
+            previousAccountId == null && previousTransactionDate == null,
+      );
+      WalletDataSyncService.notifyTransactionMutation(
+        WalletDataMutationEvent(
+          kind: WalletMutationKind.updated,
+          transaction: updated,
+          previousAccountId: previousAccountId,
+          previousToAccountId: previousToAccountId,
+          previousDate: previousTransactionDate,
+        ),
+      );
       return updated;
     }
 
@@ -320,8 +811,27 @@ class WalletRepository {
       );
 
       final updated = WalletTransaction.fromJson(response.data);
-      await WalletCacheService.invalidateScopedBudget();
-      WalletDataSyncService.notifyDataChanged();
+      await WalletCacheService.invalidateScopedBudget(userScope: _currentUserScope);
+      await _dataLayer.invalidation.invalidateAfterTransactionMutation(
+        userScope: _currentUserScope,
+        accountId: accountId ?? updated.accountId,
+        toAccountId: toAccountId ?? updated.toAccountId,
+        transactionDate: transactionDate ?? updated.transactionDate,
+        previousAccountId: previousAccountId,
+        previousToAccountId: previousToAccountId,
+        previousTransactionDate: previousTransactionDate,
+        allAccountsAndPeriods:
+            previousAccountId == null && previousTransactionDate == null,
+      );
+      WalletDataSyncService.notifyTransactionMutation(
+        WalletDataMutationEvent(
+          kind: WalletMutationKind.updated,
+          transaction: updated,
+          previousAccountId: previousAccountId,
+          previousToAccountId: previousToAccountId,
+          previousDate: previousTransactionDate,
+        ),
+      );
       return updated;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -356,6 +866,18 @@ class WalletRepository {
         requiresAuth: true,
       );
 
+      await _dataLayer.invalidation.invalidateAfterTransactionMutation(
+        userScope: _currentUserScope,
+        accountId: fromAccountId,
+        toAccountId: toAccountId,
+      );
+      WalletDataSyncService.notifyTransactionMutation(
+        WalletDataMutationEvent(
+          kind: WalletMutationKind.transfer,
+          previousAccountId: fromAccountId,
+          previousToAccountId: toAccountId,
+        ),
+      );
       return true;
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -384,7 +906,17 @@ class WalletRepository {
   Future<bool> deleteTransaction(int transactionId) async {
     if (_useMock) {
       await MockBackendEngine.instance.deleteTransaction(transactionId);
-      await WalletCacheService.invalidateScopedBudget();
+      await WalletCacheService.invalidateScopedBudget(userScope: _currentUserScope);
+      await _dataLayer.invalidation.invalidateAfterTransactionMutation(
+        userScope: _currentUserScope,
+        allAccountsAndPeriods: true,
+      );
+      WalletDataSyncService.notifyTransactionMutation(
+        WalletDataMutationEvent(
+          kind: WalletMutationKind.deleted,
+          deletedTransactionId: transactionId,
+        ),
+      );
       return true;
     }
 
@@ -394,17 +926,44 @@ class WalletRepository {
         requiresAuth: true,
       );
       if (response.statusCode == 204 || response.statusCode == 200) {
-        await WalletCacheService.invalidateScopedBudget();
-        WalletDataSyncService.notifyDataChanged();
+        await WalletCacheService.invalidateScopedBudget(userScope: _currentUserScope);
+        await _dataLayer.invalidation.invalidateAfterTransactionMutation(
+          userScope: _currentUserScope,
+          allAccountsAndPeriods: true,
+        );
+        WalletDataSyncService.notifyTransactionMutation(
+          WalletDataMutationEvent(
+            kind: WalletMutationKind.deleted,
+            deletedTransactionId: transactionId,
+          ),
+        );
         return true;
       }
-      await WalletCacheService.invalidateScopedBudget();
-      WalletDataSyncService.notifyDataChanged();
+      await WalletCacheService.invalidateScopedBudget(userScope: _currentUserScope);
+      await _dataLayer.invalidation.invalidateAfterTransactionMutation(
+        userScope: _currentUserScope,
+        allAccountsAndPeriods: true,
+      );
+      WalletDataSyncService.notifyTransactionMutation(
+        WalletDataMutationEvent(
+          kind: WalletMutationKind.deleted,
+          deletedTransactionId: transactionId,
+        ),
+      );
       return true;
     } on DioException catch (e) {
       if (e.response?.statusCode == 204 || e.response?.statusCode == 200) {
-        await WalletCacheService.invalidateScopedBudget();
-        WalletDataSyncService.notifyDataChanged();
+        await WalletCacheService.invalidateScopedBudget(userScope: _currentUserScope);
+        await _dataLayer.invalidation.invalidateAfterTransactionMutation(
+          userScope: _currentUserScope,
+          allAccountsAndPeriods: true,
+        );
+        WalletDataSyncService.notifyTransactionMutation(
+          WalletDataMutationEvent(
+            kind: WalletMutationKind.deleted,
+            deletedTransactionId: transactionId,
+          ),
+        );
         return true;
       }
       throw Exception(ApiErrorHandler.getErrorMessage(e));
@@ -417,30 +976,53 @@ class WalletRepository {
     int? month,
     int? year,
     int? tzOffsetMinutes,
+    RequestPriority priority = RequestPriority.normal,
   }) async {
     if (_useMock) {
       return MockBackendEngine.instance.getBudget();
     }
 
-    try {
-      final queryParams = <String, dynamic>{
-        'tzOffsetMinutes':
-            tzOffsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes,
-      };
-      if (month != null) queryParams['month'] = month;
-      if (year != null) queryParams['year'] = year;
+    final scope = budgetScope(
+      month: month,
+      year: year,
+      tzOffsetMinutes: tzOffsetMinutes,
+    );
 
-      final response = await _apiService.get(
-        ApiEndpoints.budget,
-        queryParams: queryParams,
-        requiresAuth: true,
+    try {
+      return await _dataLayer.fetchCoordinated<BudgetDto>(
+        dedupKey: scope.dedupKey,
+        priority: priority,
+        fetcher: () => _fetchBudgetFromApi(
+          month: month,
+          year: year,
+          tzOffsetMinutes: tzOffsetMinutes,
+        ),
       );
-      return BudgetDto.fromJson(response.data);
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {
       throw Exception('Failed to load budget: $e');
     }
+  }
+
+  Future<BudgetDto> _fetchBudgetFromApi({
+    int? month,
+    int? year,
+    int? tzOffsetMinutes,
+  }) async {
+    final queryParams = <String, dynamic>{
+      'tzOffsetMinutes':
+          tzOffsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes,
+    };
+    if (month != null) queryParams['month'] = month;
+    if (year != null) queryParams['year'] = year;
+
+    final response = await _apiService.get(
+      ApiEndpoints.budget,
+      queryParams: queryParams,
+      requiresAuth: true,
+    );
+    return BudgetDto.fromJson(response.data);
   }
 
   Future<void> updateMonthlyBudget(
@@ -463,6 +1045,12 @@ class WalletRepository {
         'tzOffsetMinutes':
             tzOffsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes,
       }, requiresAuth: true);
+      await _dataLayer.invalidation.invalidateAfterBudgetMutation(
+        userScope: _currentUserScope,
+        year: year,
+        month: month,
+        allMonths: scope != BudgetApplyScope.thisMonth,
+      );
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {
@@ -495,6 +1083,12 @@ class WalletRepository {
         'tzOffsetMinutes':
             tzOffsetMinutes ?? DateTime.now().timeZoneOffset.inMinutes,
       }, requiresAuth: true);
+      await _dataLayer.invalidation.invalidateAfterBudgetMutation(
+        userScope: _currentUserScope,
+        year: year,
+        month: month,
+        allMonths: scope != BudgetApplyScope.thisMonth,
+      );
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));
     } catch (e) {

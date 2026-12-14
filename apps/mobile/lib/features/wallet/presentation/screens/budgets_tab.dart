@@ -8,6 +8,9 @@ import 'package:my_wallet/core/widgets/app_adaptive_text_field.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
@@ -57,8 +60,11 @@ class _BudgetsTabState extends State<BudgetsTab>
   _BudgetCategoryFilter _categoryFilter = _BudgetCategoryFilter.all;
   StreamSubscription<void>? _syncSubscription;
   StreamSubscription<void>? _groupsSubscription;
+  StreamSubscription<ResourceState<BudgetDto>>? _budgetSwrSub;
   bool _isLoading = true;
   bool _isBackgroundRefreshing = false;
+  bool _isBudgetOffline = false;
+  DateTime? _budgetLastUpdatedAt;
   bool _isSaving = false;
   String? _loadError;
   String _currencyCode = 'EGP';
@@ -66,7 +72,6 @@ class _BudgetsTabState extends State<BudgetsTab>
   String _activeUserScope = 'guest';
   late int _selectedMonth = DateTime.now().month;
   late int _selectedYear = DateTime.now().year;
-  int _activeStartDay = 1;
   int _budgetRequestId = 0;
   BudgetDto? _budgetData;
   List<CategoryGroup> _groups = [];
@@ -133,13 +138,23 @@ class _BudgetsTabState extends State<BudgetsTab>
     SharedPrefs.currencyNotifier.removeListener(_onCurrencyPreferenceChanged);
     _syncSubscription?.cancel();
     _groupsSubscription?.cancel();
+    _budgetSwrSub?.cancel();
     super.dispose();
   }
 
   void _onCurrencyPreferenceChanged() {
-    if (mounted) {
-      setState(() => _currencyCode = SharedPrefs.currencyNotifier.value);
-    }
+    if (!mounted) return;
+    final nextCode = SharedPrefs.currencyNotifier.value.trim().toUpperCase();
+    final normalized = nextCode.isEmpty ? 'EGP' : nextCode;
+    if (normalized == _currencyCode) return;
+    setState(() {
+      _currencyCode = normalized;
+      _budgetData = null;
+      _isBudgetOffline = false;
+      _budgetLastUpdatedAt = null;
+      _loadError = null;
+    });
+    unawaited(_loadBudget());
   }
 
   Future<void> _loadInitialData() async {
@@ -193,140 +208,148 @@ class _BudgetsTabState extends State<BudgetsTab>
 
   Future<void> _loadBudget({bool forceRefresh = false}) async {
     final userScope = WalletCacheService.resolveCurrentUserScope();
+    final reqMonth = _selectedMonth;
+    final reqYear = _selectedYear;
+    final reqCurrency = _currencyCode;
     if (userScope != _activeUserScope) {
       _activeUserScope = userScope;
       if (mounted) {
         setState(() {
           _budgetData = null;
+          _isBudgetOffline = false;
+          _budgetLastUpdatedAt = null;
           _loadError = null;
         });
       }
     }
 
-    if (!forceRefresh) {
-      try {
-        final cached = await WalletCacheService.getScopedBudget(
-          userScope: userScope,
-          year: _selectedYear,
-          month: _selectedMonth,
-          startDay: _activeStartDay,
-          currency: _currencyCode,
-        );
-        if (cached != null) {
-          final cachedBudget = BudgetDto.fromJson(cached);
-          if (cachedBudget.month == _selectedMonth &&
-              cachedBudget.year == _selectedYear) {
-            if (mounted) {
+    final reqId = ++_budgetRequestId;
+    await _budgetSwrSub?.cancel();
+    if (!mounted) return;
+
+    final completer = Completer<void>();
+    _budgetSwrSub = _repository
+        .loadBudgetSwr(
+          month: reqMonth,
+          year: reqYear,
+          displayCurrency: reqCurrency,
+          priority: RequestPriority.high,
+          forceRefresh: forceRefresh,
+        )
+        .listen(
+          (state) {
+            if (!mounted ||
+                reqId != _budgetRequestId ||
+                reqMonth != _selectedMonth ||
+                reqYear != _selectedYear ||
+                reqCurrency != _currencyCode ||
+                userScope != WalletCacheService.resolveCurrentUserScope()) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+
+            final budget = state.data;
+            if (budget != null &&
+                budget.month == reqMonth &&
+                budget.year == reqYear) {
+              final mergedMap = Map<int, String>.from(_categoryGroupMap);
+              for (final cat in budget.categoryBudgets) {
+                if (cat.groupId != null && cat.groupId!.isNotEmpty) {
+                  mergedMap[cat.categoryId] = cat.groupId!;
+                } else {
+                  mergedMap.remove(cat.categoryId);
+                }
+              }
+              var nextGroups = _groups;
+              if (budget.groupBudgets.isNotEmpty) {
+                final existingIds = _groups.map((g) => g.id).toSet();
+                final extraGroups = budget.groupBudgets
+                    .where((gb) => !existingIds.contains(gb.groupId))
+                    .map(
+                      (gb) => CategoryGroup(
+                        id: gb.groupId,
+                        name: gb.groupName,
+                        colorValue: gb.colorValue,
+                        iconIndex: gb.iconIndex,
+                        createdAt: DateTime.now(),
+                      ),
+                    )
+                    .toList();
+                if (extraGroups.isNotEmpty) {
+                  nextGroups = [..._groups, ...extraGroups];
+                }
+              }
+
               setState(() {
-                _budgetData = cachedBudget;
+                _budgetData = budget;
+                _categoryGroupMap = mergedMap;
+                _groups = nextGroups;
                 _isLoading = false;
-                _isBackgroundRefreshing = true;
-                _loadError = null;
+                _isBackgroundRefreshing = state.isRefreshing;
+                _isBudgetOffline = state.isOffline;
+                _budgetLastUpdatedAt = state.updatedAt;
+                _loadError = state.error != null && !state.isOffline
+                    ? state.error.toString()
+                    : null;
+              });
+
+              if (!state.isCached && !state.isOffline) {
+                unawaited(
+                  WalletCacheService.saveScopedBudget(
+                    userScope: userScope,
+                    year: reqYear,
+                    month: reqMonth,
+                    startDay: budget.billingCycleStartDay,
+                    currency: reqCurrency,
+                    data: budget.toJson(),
+                  ).catchError((_) {}),
+                );
+              }
+            } else {
+              setState(() {
+                _isLoading = state.isRefreshing && !state.hasData;
+                _isBackgroundRefreshing = state.isRefreshing;
+                _isBudgetOffline = state.isOffline;
+                _budgetLastUpdatedAt = state.updatedAt;
+                _loadError = state.error != null
+                    ? (state.isOffline
+                          ? OfflineSessionService.formatOfflineMutationError(
+                              Localizations.localeOf(context).languageCode ==
+                                  'ar',
+                            )
+                          : state.error.toString())
+                    : null;
               });
             }
-            unawaited(_fetchBudgetFromApi(silent: true));
-            return;
-          }
-        }
-      } catch (e) {
-        debugPrint('Error reading cached budget: $e');
-      }
-    }
 
-    await _fetchBudgetFromApi(silent: _budgetData != null);
+            if (!state.isRefreshing && !completer.isCompleted) {
+              completer.complete();
+            }
+          },
+          onError: (Object e) {
+            if (!mounted ||
+                reqId != _budgetRequestId ||
+                reqMonth != _selectedMonth ||
+                reqYear != _selectedYear) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            setState(() {
+              _isLoading = false;
+              _isBackgroundRefreshing = false;
+              _loadError = e.toString().replaceFirst('Exception: ', '');
+            });
+            if (!completer.isCompleted) completer.complete();
+          },
+          onDone: () {
+            if (!completer.isCompleted) completer.complete();
+          },
+        );
+    return completer.future;
   }
 
-  Future<void> _fetchBudgetFromApi({bool silent = false}) async {
-    final reqId = ++_budgetRequestId;
-    final reqMonth = _selectedMonth;
-    final reqYear = _selectedYear;
-    final userScope = WalletCacheService.resolveCurrentUserScope();
-    _activeUserScope = userScope;
-
-    if (mounted) {
-      setState(() {
-        if (!silent && _budgetData == null) {
-          _isLoading = true;
-        } else {
-          _isBackgroundRefreshing = true;
-        }
-        _loadError = null;
-      });
-    }
-
-    try {
-      final budget = await _repository.getBudget(
-        month: reqMonth,
-        year: reqYear,
-      );
-      if (!mounted ||
-          reqId != _budgetRequestId ||
-          reqMonth != _selectedMonth ||
-          reqYear != _selectedYear ||
-          userScope != WalletCacheService.resolveCurrentUserScope()) {
-        return;
-      }
-
-      setState(() {
-        _budgetData = budget;
-        _activeStartDay = budget.billingCycleStartDay;
-        // Merge server-sourced category->group memberships so Budget & Category Manage stay in sync
-        final mergedMap = Map<int, String>.from(_categoryGroupMap);
-        for (final cat in budget.categoryBudgets) {
-          if (cat.groupId != null && cat.groupId!.isNotEmpty) {
-            mergedMap[cat.categoryId] = cat.groupId!;
-          } else {
-            mergedMap.remove(cat.categoryId);
-          }
-        }
-        _categoryGroupMap = mergedMap;
-        // Ensure any server group not yet in local _groups list is also represented
-        if (budget.groupBudgets.isNotEmpty) {
-          final existingIds = _groups.map((g) => g.id).toSet();
-          final extraGroups = budget.groupBudgets
-              .where((gb) => !existingIds.contains(gb.groupId))
-              .map(
-                (gb) => CategoryGroup(
-                  id: gb.groupId,
-                  name: gb.groupName,
-                  colorValue: gb.colorValue,
-                  iconIndex: gb.iconIndex,
-                  createdAt: DateTime.now(),
-                ),
-              )
-              .toList();
-          if (extraGroups.isNotEmpty) {
-            _groups = [..._groups, ...extraGroups];
-          }
-        }
-        _isLoading = false;
-        _isBackgroundRefreshing = false;
-        _loadError = null;
-      });
-
-      await WalletCacheService.saveScopedBudget(
-        userScope: userScope,
-        year: reqYear,
-        month: reqMonth,
-        startDay: budget.billingCycleStartDay,
-        currency: _currencyCode,
-        data: budget.toJson(),
-      );
-    } catch (e) {
-      if (!mounted ||
-          reqId != _budgetRequestId ||
-          reqMonth != _selectedMonth ||
-          reqYear != _selectedYear) {
-        return;
-      }
-      final msg = e.toString().replaceFirst('Exception: ', '');
-      setState(() {
-        _isLoading = false;
-        _isBackgroundRefreshing = false;
-        _loadError = msg;
-      });
-    }
-  }
+  Future<void> _fetchBudgetFromApi({bool silent = false}) =>
+      _loadBudget(forceRefresh: true);
 
   Widget _buildUnifiedSheetHeader({
     required BuildContext sheetContext,
@@ -880,6 +903,17 @@ class _BudgetsTabState extends State<BudgetsTab>
         explicitScope ??
         await _askApplyScope(isDarkMode: isDarkMode, isAr: isAr);
     if (scope == null) return false;
+    if (_isBudgetOffline) {
+      if (mounted) {
+        MessageService.showError(
+          context: context,
+          message: OfflineSessionService.formatOfflineMutationError(
+            Localizations.localeOf(context).languageCode == 'ar',
+          ),
+        );
+      }
+      return false;
+    }
 
     final targetMonth = _selectedMonth;
     final targetYear = _selectedYear;
@@ -1092,6 +1126,15 @@ class _BudgetsTabState extends State<BudgetsTab>
         explicitScope ??
         await _askApplyScope(isDarkMode: isDarkMode, isAr: isAr);
     if (scope == null) return false;
+    if (_isBudgetOffline) {
+      if (mounted) {
+        MessageService.showError(
+          context: context,
+          message: OfflineSessionService.formatOfflineMutationError(isAr),
+        );
+      }
+      return false;
+    }
 
     final targetMonth = _selectedMonth;
     final targetYear = _selectedYear;
@@ -1177,6 +1220,17 @@ class _BudgetsTabState extends State<BudgetsTab>
         explicitScope ??
         await _askApplyScope(isDarkMode: isDarkMode, isAr: isAr);
     if (scope == null) return false;
+    if (_isBudgetOffline) {
+      if (mounted) {
+        MessageService.showError(
+          context: context,
+          message: OfflineSessionService.formatOfflineMutationError(
+            Localizations.localeOf(context).languageCode == 'ar',
+          ),
+        );
+      }
+      return false;
+    }
 
     final targetMonth = _selectedMonth;
     final targetYear = _selectedYear;
@@ -3091,6 +3145,12 @@ class _BudgetsTabState extends State<BudgetsTab>
     Color borderColor, {
     bool scrollable = true,
   }) {
+    if (_budgetData == null && _loadError != null) {
+      return Padding(
+        padding: const EdgeInsets.all(20),
+        child: _buildErrorBanner(isDarkMode, isAr, borderColor),
+      );
+    }
     final data = _budgetData ?? BudgetDto.defaultSeed();
     final monthlyBudget = data.monthlyBudget;
     final hasMonthlyBudget = data.isMonthlyBudgetSet && monthlyBudget > 0;
@@ -3172,6 +3232,35 @@ class _BudgetsTabState extends State<BudgetsTab>
                   ],
                 ),
               ),
+            ],
+            if (_isBudgetOffline && _budgetData != null) ...[
+              Container(
+                key: const ValueKey('budget_offline_banner'),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.amber.withValues(alpha: isDarkMode ? 0.14 : 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.amber.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Text(
+                  OfflineSessionService.formatOfflineBanner(
+                    isAr: isAr,
+                    lastUpdatedAt: _budgetLastUpdatedAt,
+                  ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: isDarkMode ? Colors.amber.shade200 : Colors.amber.shade900,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
             ],
             if (_loadError != null) ...[
               _buildErrorBanner(isDarkMode, isAr, borderColor),

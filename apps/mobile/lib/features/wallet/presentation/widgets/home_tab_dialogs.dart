@@ -1286,6 +1286,49 @@ mixin _HomeTabDialogs on _HomeTabState {
     final nameFocusNode = FocusNode();
     var draft = acc;
     final pageContext = context;
+    final parsedAccountId = int.tryParse(acc.id);
+    var accountTxs = <WalletTransaction>[];
+    var txLoading = parsedAccountId != null;
+    var txOffline = false;
+    DateTime? txUpdatedAt;
+    StreamSubscription<ResourceState<TransactionListResponse>>? txSub;
+    StateSetter? modalSetState;
+
+    void startAccountTxSubscription() {
+      if (parsedAccountId == null) return;
+      txSub?.cancel();
+      txSub = _walletRepository
+          .loadTransactionsSwr(
+            accountId: parsedAccountId,
+            page: 1,
+            pageSize: 5,
+            priority: RequestPriority.high,
+          )
+          .listen((state) {
+            final apply = modalSetState;
+            if (apply == null) return;
+            if (state.hasData && state.data != null) {
+              apply(() {
+                accountTxs = state.data!.transactions;
+                txLoading = false;
+                txOffline = state.isOffline;
+                txUpdatedAt = state.updatedAt;
+              });
+            } else if (!state.isRefreshing) {
+              apply(() {
+                txLoading = false;
+                txOffline = state.isOffline;
+              });
+            }
+          });
+    }
+
+    startAccountTxSubscription();
+    WalletDataSyncService.onDataChanged.listen((_) {
+      if (modalSetState != null) {
+        startAccountTxSubscription();
+      }
+    });
 
     _showAdaptiveBottomSheet<void>(
       isScrollControlled: true,
@@ -1305,6 +1348,8 @@ mixin _HomeTabDialogs on _HomeTabState {
       builder: (sheetContext, isGlass, sheetController) {
         return StatefulBuilder(
           builder: (context, setModalState) {
+            modalSetState = setModalState;
+            final isAccountOffline = txOffline || _isOffline;
             final foreground = isDarkMode ? Colors.white : Colors.black;
             final secondary = isDarkMode
                 ? const Color(0xFFA1A1AA)
@@ -1338,11 +1383,22 @@ mixin _HomeTabDialogs on _HomeTabState {
             }
 
             Future<void> updateDraftAndPersist(AccountItem newDraft) async {
+              if (isAccountOffline) {
+                MessageService.showError(
+                  context: pageContext,
+                  message: isAr
+                      ? 'لا يمكن تعديل الحساب دون اتصال بالإنترنت.'
+                      : 'Cannot edit account while offline.',
+                );
+                return;
+              }
+              final prevDraft = draft;
               setModalState(() => draft = newDraft);
               try {
                 await _updateAccountDetails(newDraft);
               } catch (error) {
                 if (sheetContext.mounted) {
+                  setModalState(() => draft = prevDraft);
                   MessageService.showError(
                     context: pageContext,
                     message: error.toString(),
@@ -1945,6 +2001,15 @@ mixin _HomeTabDialogs on _HomeTabState {
             }
 
             Future<void> deleteAccount() async {
+              if (isAccountOffline) {
+                MessageService.showError(
+                  context: pageContext,
+                  message: isAr
+                      ? 'لا يمكن حذف الحساب دون اتصال بالإنترنت.'
+                      : 'Cannot delete account while offline.',
+                );
+                return;
+              }
               if (draft.isMain) {
                 MessageService.showError(
                   context: pageContext,
@@ -2166,6 +2231,15 @@ mixin _HomeTabDialogs on _HomeTabState {
             }
 
             Future<void> updateAvailableCreditQuick() async {
+              if (isAccountOffline) {
+                MessageService.showError(
+                  context: pageContext,
+                  message: isAr
+                      ? 'لا يمكن تحديث الرصيد دون اتصال بالإنترنت.'
+                      : 'Cannot update available credit while offline.',
+                );
+                return;
+              }
               final limit = draft.creditLimit ?? 0;
               if (limit <= 0) {
                 await editCreditLimit();
@@ -2701,6 +2775,56 @@ mixin _HomeTabDialogs on _HomeTabState {
                           children: [
                             const SizedBox(height: 6),
 
+                            if (isAccountOffline) ...[
+                              Container(
+                                key: const ValueKey('account_details_offline_notice'),
+                                margin: const EdgeInsets.only(bottom: 12),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: surface,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: divider, width: 0.6),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.cloud_off_rounded,
+                                      size: 16,
+                                      color: isDarkMode
+                                          ? Colors.amber[300]
+                                          : Colors.amber[800],
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        () {
+                                          final ts = (txUpdatedAt ?? _lastUpdatedAt)
+                                              ?.toLocal();
+                                          final label = ts != null
+                                              ? DateFormat(
+                                                  'd MMM, h:mm a',
+                                                  isAr ? 'ar' : 'en',
+                                                ).format(ts)
+                                              : (isAr ? 'غير معروف' : 'Unknown');
+                                          return isAr
+                                              ? 'وضع عدم الاتصال · آخر تحديث: $label'
+                                              : 'Offline · Last updated: $label';
+                                        }(),
+                                        style: TextStyle(
+                                          color: secondary,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+
                             // Balance Card
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -2800,6 +2924,56 @@ mixin _HomeTabDialogs on _HomeTabState {
                             sectionTitle(context.l10n.manage),
                             group(manageRows),
                             const SizedBox(height: 22),
+
+                            if (parsedAccountId != null) ...[
+                              sectionTitle(
+                                isAr ? 'آخر الحركات' : 'Recent Activity',
+                              ),
+                              group(
+                                txLoading && accountTxs.isEmpty
+                                    ? [
+                                        Padding(
+                                          padding: const EdgeInsets.all(16),
+                                          child: Center(
+                                            child: Text(
+                                              isAr ? 'جاري التحميل...' : 'Loading...',
+                                              style: TextStyle(color: secondary),
+                                            ),
+                                          ),
+                                        ),
+                                      ]
+                                    : accountTxs.isEmpty
+                                    ? [
+                                        Padding(
+                                          padding: const EdgeInsets.all(16),
+                                          child: Center(
+                                            child: Text(
+                                              isAccountOffline
+                                                  ? (isAr
+                                                        ? 'لا توجد حركات محفوظة دون اتصال'
+                                                        : 'No cached transactions offline')
+                                                  : (isAr
+                                                        ? 'لا توجد حركات بعد'
+                                                        : 'No transactions yet'),
+                                              style: TextStyle(color: secondary),
+                                            ),
+                                          ),
+                                        ),
+                                      ]
+                                    : accountTxs
+                                          .take(5)
+                                          .map(
+                                            (tx) => row(
+                                              tx.title,
+                                              textValue(
+                                                '${tx.type.toLowerCase() == 'deposit' || tx.type.toLowerCase() == 'income' ? '+' : '-'}${MoneyFormatter.format(tx.amount)} ${tx.currency}',
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
+                              ),
+                              const SizedBox(height: 22),
+                            ],
 
                             // Details Section
                             sectionTitle(context.l10n.details),
@@ -3906,8 +4080,26 @@ class _UnifiedAddTransactionSheetState
       widget.accountsOverride ??
       (widget.homeState?._accounts.where((a) => !a.isAll).toList() ?? const []);
 
-  List<Category> get _allCategories =>
-      widget.homeState?._categories ?? _standaloneCategories;
+  List<Category> get _allCategories {
+    final homeCats = widget.homeState?._categories;
+    final base = (homeCats != null && homeCats.isNotEmpty)
+        ? homeCats
+        : _standaloneCategories;
+    final editing = widget.editing;
+    if (editing?.categoryId != null &&
+        !base.any((c) => c.id == editing!.categoryId)) {
+      return [
+        Category(
+          id: editing!.categoryId!,
+          nameAr: editing.categoryNameAr ?? 'تصنيف #${editing.categoryId}',
+          nameEn: editing.categoryNameEn ?? 'Category #${editing.categoryId}',
+          type: editing.type.toLowerCase() == 'deposit' ? 'Income' : 'Expense',
+        ),
+        ...base,
+      ];
+    }
+    return base;
+  }
 
   @override
   void initState() {
@@ -3934,12 +4126,18 @@ class _UnifiedAddTransactionSheetState
               ? homeSelectedAccountId
               : defaultWalletId);
 
-    if (widget.homeState == null) {
-      CategoryRepository().getAllCategories().then((cats) {
-        if (mounted) {
+    if (widget.homeState == null || widget.homeState!._categories.isEmpty) {
+      final repo = CategoryRepository();
+      repo.getCachedCategories().then((cats) {
+        if (mounted && cats != null) {
           setState(() => _standaloneCategories = cats);
         }
       });
+      repo.getAllCategories().then((cats) {
+        if (mounted) {
+          setState(() => _standaloneCategories = cats);
+        }
+      }).catchError((Object _) {});
     }
 
     fromAccountId =
@@ -4587,21 +4785,63 @@ class _UnifiedAddTransactionSheetState
         );
         if (walletMatch.isNotEmpty) {
           final chosenWallet = walletMatch.first;
-          if (amount > _effectiveWalletBalance(chosenWallet)) {
+          final availableCredit = chosenWallet.creditLimit == null
+              ? null
+              : math.max(
+                  0.0,
+                  chosenWallet.creditLimit! -
+                      _effectiveWalletBalance(chosenWallet),
+                );
+          if (chosenWallet.isCreditCard &&
+              availableCredit != null &&
+              amount > availableCredit) {
+            final isAr = Localizations.localeOf(context).languageCode == 'ar';
+            final available = MoneyFormatter.format(availableCredit);
+            MessageService.showErrorAlert(
+              context: context,
+              message: isAr
+                  ? 'المتاح للصرف من البطاقة $available ${chosenWallet.currency} فقط. اختر مبلغًا أقل أو سدّد جزءًا من المديونية أولًا.'
+                  : 'Only $available ${chosenWallet.currency} is available to spend on this card. Enter a smaller amount or pay down the card first.',
+            );
+            return;
+          }
+          if (!chosenWallet.isCreditCard &&
+              amount > _effectiveWalletBalance(chosenWallet)) {
             await showInsufficientBalanceAlert(chosenWallet, amount);
             return;
           }
         }
       }
 
-      setState(() => isSubmitting = true);
-      bool shouldPop = false;
-
       final editingTx = widget.editing;
       final accId = int.tryParse(selectedAccountId);
       final selectedAcc = availableAccounts
           .where((a) => a.id == selectedAccountId)
           .firstOrNull;
+      if (isIncome &&
+          editingTx == null &&
+          selectedAcc?.isCreditCard == true &&
+          amount > selectedAcc!.balance) {
+        MessageService.showErrorAlert(
+          context: context,
+          message: Localizations.localeOf(context).languageCode == 'ar'
+              ? 'المديونية الحالية على البطاقة ${MoneyFormatter.format(selectedAcc.balance)} ${selectedAcc.currency}. لا يمكنك سداد أكثر منها، والسداد لا يرفع حد البطاقة. استخدم «سداد البطاقة» لتسجيل السداد.'
+              : 'This card currently owes ${MoneyFormatter.format(selectedAcc.balance)} ${selectedAcc.currency}. You cannot pay more than the amount owed, and a payment does not raise the card limit. Use Pay card to record the payment.',
+        );
+        return;
+      }
+      if (widget.homeState?._isOffline == true) {
+        if (!context.mounted) return;
+        MessageService.showErrorAlert(
+          context: context,
+          message: OfflineSessionService.formatOfflineMutationError(
+            Localizations.localeOf(context).languageCode == 'ar',
+          ),
+        );
+        return;
+      }
+      setState(() => isSubmitting = true);
+      bool shouldPop = false;
       try {
         if (editingTx != null) {
           final repaymentCardAmt = editingTx.isCreditCardRepayment
@@ -4629,6 +4869,9 @@ class _UnifiedAddTransactionSheetState
             transactionDate: selectedDate,
             isRecurring: editingTx.isRecurring,
             recurringInterval: editingTx.recurringInterval,
+            previousAccountId: editingTx.accountId,
+            previousToAccountId: editingTx.toAccountId,
+            previousTransactionDate: editingTx.transactionDate,
           );
         } else {
           await widget.homeState!._walletRepository.addTransaction(
@@ -4647,7 +4890,6 @@ class _UnifiedAddTransactionSheetState
           );
         }
         shouldPop = true;
-        await widget.homeState!._loadHomeData();
         if (!context.mounted) return;
         MessageService.showSuccess(
           context: context,
@@ -4688,21 +4930,28 @@ class _UnifiedAddTransactionSheetState
             return;
           }
 
+          if (widget.homeState?._isOffline == true) {
+            if (context.mounted) {
+              MessageService.showError(
+                context: context,
+                message: OfflineSessionService.formatOfflineMutationError(isAr),
+              );
+            }
+            return;
+          }
+
           Category newCat;
           try {
             final repo = CategoryRepository();
             newCat = await repo.createCategory(trimmedName, trimmedName);
-          } catch (_) {
-            final maxId = _allCategories.fold<int>(
-              0,
-              (m, c) => c.id > m ? c.id : m,
-            );
-            newCat = Category(
-              id: maxId + 1,
-              nameAr: trimmedName,
-              nameEn: trimmedName,
-              createdAt: DateTime.now(),
-            );
+          } catch (e) {
+            if (context.mounted) {
+              MessageService.showError(
+                context: context,
+                message: e.toString().replaceFirst('Exception: ', ''),
+              );
+            }
+            return;
           }
 
           if (groupId != null) {
@@ -8096,9 +8345,15 @@ class _UnifiedAddTransactionSheetState
                                                               ? context
                                                                     .l10n
                                                                     .noMatchingCategoriesFound
-                                                              : context
-                                                                    .l10n
-                                                                    .noCategoriesAvailable2,
+                                                              : (_allCategories.isEmpty &&
+                                                                        (widget.homeState?._isOffline ??
+                                                                            false)
+                                                                    ? (isAr
+                                                                          ? 'لا توجد تصنيفات محفوظة دون اتصال'
+                                                                          : 'No saved categories available offline')
+                                                                    : context
+                                                                          .l10n
+                                                                          .noCategoriesAvailable2),
                                                           style: TextStyle(
                                                             fontSize: 14,
                                                             fontWeight:

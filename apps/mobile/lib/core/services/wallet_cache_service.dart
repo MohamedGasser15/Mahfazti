@@ -17,6 +17,32 @@ class WalletCacheService {
 
   static String _scopedKey(String key) => '${key}_${resolveCurrentUserScope()}';
 
+  /// Account UI cache is private to the authenticated user, including names,
+  /// icons, balances, and display order. Never read the old unscoped keys.
+  static String scopedAccountKey(String key, {String? userScope}) =>
+      '${key}_${_sanitizeScope(userScope ?? resolveCurrentUserScope())}';
+
+  static Future<void> clearAccountLocalCache(String userScope) async {
+    final prefs = await SharedPreferences.getInstance();
+    const prefixes = <String>[
+      'wallet_custom_accounts',
+      'wallet_override_balances',
+      'wallet_override_names',
+      'wallet_override_icons',
+      'wallet_accounts_display_order',
+      'user_subscriptions_list',
+    ];
+    final keys = prefixes.expand(
+      (key) => [
+        key, // Remove unsafe legacy data as well.
+        scopedAccountKey(key, userScope: userScope),
+      ],
+    );
+    for (final key in keys) {
+      await prefs.remove(key);
+    }
+  }
+
   // Keep mutation invalidation ahead of the refresh that follows it.
   static Future<void> _queueWealthWrite(Future<void> Function() write) {
     final result = _wealthWriteTail.then((_) => write());

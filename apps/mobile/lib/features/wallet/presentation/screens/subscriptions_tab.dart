@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
@@ -8,6 +9,8 @@ import 'package:intl/intl.dart' hide TextDirection;
 import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:my_wallet/core/services/message_service.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
+import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
@@ -176,7 +179,8 @@ class SubscriptionsTab extends StatefulWidget {
 
 class _SubscriptionsTabState extends State<SubscriptionsTab> {
   final RecurringBillRepository _billRepository = RecurringBillRepository();
-  static const String _storageKey = 'user_subscriptions_list';
+  static String get _storageKey =>
+      WalletCacheService.scopedAccountKey('user_subscriptions_list');
   List<SubscriptionItem> _subscriptions = [];
   List<CreditCardUpcomingItemModel> _creditCardUpcoming = [];
   List<CertificateUpcomingItemModel> _certificateUpcoming = [];
@@ -185,6 +189,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
   bool _isLoading = true;
   bool _showYearly = false;
   String _currencyCode = 'EGP';
+  StreamSubscription<void>? _syncSub;
 
   SubscriptionServicePreset? _matchServicePreset(String title) {
     final normalized = title.trim().toLowerCase();
@@ -217,11 +222,15 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
   void initState() {
     super.initState();
     SharedPrefs.currencyNotifier.addListener(_onCurrencyPreferenceChanged);
+    _syncSub = WalletDataSyncService.onDataChanged.listen((_) {
+      if (mounted) _loadData();
+    });
     _loadData();
   }
 
   @override
   void dispose() {
+    _syncSub?.cancel();
     SharedPrefs.currencyNotifier.removeListener(_onCurrencyPreferenceChanged);
     super.dispose();
   }

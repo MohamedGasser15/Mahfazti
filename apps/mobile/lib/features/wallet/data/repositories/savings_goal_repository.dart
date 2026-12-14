@@ -1,12 +1,50 @@
 import 'package:dio/dio.dart';
 import 'package:my_wallet/core/constants/api_constants.dart';
+import 'package:my_wallet/core/data/data_scope.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
+import 'package:my_wallet/core/data/shared_data_layer.dart';
 import 'package:my_wallet/core/services/api_service.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/api_error_handler.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/data/models/savings_goal_models.dart';
 
 class SavingsGoalRepository {
   final ApiService _apiService = ApiService();
+
+  DataScope goalsScope({String? displayCurrency}) => DataScope(
+        userScope: WalletCacheService.resolveCurrentUserScope(),
+        resource: 'savings_goals',
+        displayCurrency:
+            displayCurrency ??
+            (SharedPrefs.currency ?? SharedPrefs.currencyNotifier.value),
+      );
+
+  Stream<ResourceState<List<SavingsGoalModel>>> loadGoalsSwr({
+    String? displayCurrency,
+    RequestPriority priority = RequestPriority.normal,
+    bool forceRefresh = false,
+  }) {
+    final scope = goalsScope(displayCurrency: displayCurrency);
+    return SharedDataLayer.instance.loadAndRefresh<List<SavingsGoalModel>>(
+      scope: scope,
+      priority: priority,
+      forceRefresh: forceRefresh,
+      fetcher: getGoals,
+      decoder: (json) {
+        final raw = json['goals'] as List<dynamic>? ?? const [];
+        return raw
+            .whereType<Map<String, dynamic>>()
+            .map(SavingsGoalModel.fromJson)
+            .toList();
+      },
+      encoder: (goals) => {
+        'goals': goals.map((g) => g.toJson()).toList(),
+      },
+    );
+  }
 
   Future<List<SavingsGoalModel>> getGoals() async {
     try {

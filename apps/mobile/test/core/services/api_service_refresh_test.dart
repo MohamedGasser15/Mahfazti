@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_wallet/core/constants/api_constants.dart';
+import 'package:my_wallet/core/constants/app_constants.dart';
 import 'package:my_wallet/core/services/api_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,10 +30,12 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final secureStorage = <String, String>{};
+  final secureWrites = <String>[];
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     secureStorage.clear();
+    secureWrites.clear();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
@@ -41,6 +44,7 @@ void main() {
               case 'read':
                 return secureStorage[methodCall.arguments['key']];
               case 'write':
+                secureWrites.add(methodCall.arguments['key'] as String);
                 secureStorage[methodCall.arguments['key']] =
                     methodCall.arguments['value'];
                 return null;
@@ -58,6 +62,7 @@ void main() {
     await SharedPrefs.init();
     await SharedPrefs.setAuthToken('old_access_token');
     await SharedPrefs.setRefreshToken('valid_refresh_token');
+    secureWrites.clear();
   });
 
   group('ApiService Concurrent 401 Refresh', () {
@@ -140,6 +145,10 @@ void main() {
         // Verify tokens updated in SharedPrefs
         expect(SharedPrefs.authToken, 'new_refreshed_token');
         expect(SharedPrefs.refreshToken, 'new_rotated_refresh_token');
+        expect(secureWrites, [
+          AppConstants.refreshTokenKey,
+          AppConstants.authTokenKey,
+        ]);
       },
     );
 

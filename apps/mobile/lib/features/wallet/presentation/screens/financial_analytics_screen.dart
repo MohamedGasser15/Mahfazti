@@ -9,6 +9,9 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
 import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
@@ -78,7 +81,15 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
   WalletHomeData? _homeData;
   WalletSummary? _summary;
   bool _isLoading = true;
+  bool _isOffline = false;
+  DateTime? _lastUpdatedAt;
+  String? _loadError;
+  int _requestSeq = 0;
+  String _activeUserScope = 'guest';
   StreamSubscription<void>? _syncSub;
+  StreamSubscription<ResourceState<WalletHomeData>>? _homeSub;
+  StreamSubscription<ResourceState<WalletSummary>>? _summarySub;
+  StreamSubscription<ResourceState<BudgetDto>>? _budgetSub;
 
   // Groups
   List<CategoryGroup> _groups = [];
@@ -88,11 +99,12 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
   @override
   void initState() {
     super.initState();
+    _activeUserScope = WalletCacheService.resolveCurrentUserScope();
     SharedPrefs.currencyNotifier.addListener(_onCurrencyPreferenceChanged);
     _loadData();
     _syncSub = WalletDataSyncService.onDataChanged.listen((_) {
       if (mounted) {
-        _loadData();
+        _loadData(forceRefresh: true);
       }
     });
   }
@@ -107,120 +119,217 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
   void dispose() {
     SharedPrefs.currencyNotifier.removeListener(_onCurrencyPreferenceChanged);
     _syncSub?.cancel();
+    _homeSub?.cancel();
+    _summarySub?.cancel();
+    _budgetSub?.cancel();
     _scrollController.dispose();
     super.dispose();
   }
 
   void _onCurrencyPreferenceChanged() {
-    if (mounted) {
-      setState(() => _currencyCode = SharedPrefs.currencyNotifier.value);
-    }
+    if (!mounted) return;
+    final next = SharedPrefs.currencyNotifier.value.trim().toUpperCase();
+    final normalized = next.isEmpty ? 'EGP' : next;
+    if (normalized == _currencyCode) return;
+    setState(() {
+      _currencyCode = normalized;
+      _homeData = null;
+      _summary = null;
+      _budgetData = null;
+      _isOffline = false;
+      _lastUpdatedAt = null;
+      _loadError = null;
+    });
+    unawaited(_loadData());
   }
 
-  Future<void> _loadData() async {
-    final currency = SharedPrefs.currency ?? 'EGP';
-    if (_currencyCode != currency && mounted) {
-      setState(() => _currencyCode = currency);
+  Future<void> _loadData({bool forceRefresh = false}) async {
+    final userScope = WalletCacheService.resolveCurrentUserScope();
+    if (userScope != _activeUserScope) {
+      _activeUserScope = userScope;
+      _homeData = null;
+      _summary = null;
+      _budgetData = null;
+      _isOffline = false;
+      _lastUpdatedAt = null;
+      _loadError = null;
+    }
+    final currency = (SharedPrefs.currency ?? 'EGP').trim().toUpperCase();
+    final effectiveCurrency = currency.isEmpty ? 'EGP' : currency;
+    if (_currencyCode != effectiveCurrency && mounted) {
+      setState(() {
+        _currencyCode = effectiveCurrency;
+        _homeData = null;
+        _summary = null;
+        _budgetData = null;
+        _isOffline = false;
+        _lastUpdatedAt = null;
+        _loadError = null;
+      });
     }
 
-    try {
-      final accountId = int.tryParse(_selectedAccountId);
+    final reqSeq = ++_requestSeq;
+    final reqStart = _startDate;
+    final reqEnd = _endDate;
+    final reqAccount = _selectedAccountId;
+    final accountId = int.tryParse(reqAccount);
 
-      // 1. Load real HomeData filtered by date range and account
-      final homeData = await _walletRepository.getHomeData(
-        accountId: accountId,
-        fromDate: _startDate,
-        toDate: _endDate,
-      );
+    await _homeSub?.cancel();
+    await _summarySub?.cancel();
+    await _budgetSub?.cancel();
+    if (!mounted) return;
 
-      // 2. Load real wallet summary (income, expense, category breakdowns)
-      WalletSummary? summary;
+    setState(() {
+      _isLoading = _homeData == null;
+      _loadError = null;
+    });
+
+    final prefs = await SharedPreferences.getInstance();
+    final customStr = prefs.getString(
+      WalletCacheService.scopedAccountKey('wallet_custom_accounts'),
+    );
+    final List<AccountItem> customAccs = [];
+    if (customStr != null) {
       try {
-        summary = await _walletRepository.getSummary(
-          fromDate: _startDate,
-          toDate: _endDate,
-          accountId: accountId,
-        );
-      } catch (_) {}
-
-      // 3. Load budget for selected month & year
-      BudgetDto? budget;
-      try {
-        final b = await _walletRepository.getBudget(
-          month: _startDate.month,
-          year: _startDate.year,
-        );
-        if (b.monthlyBudget > 0) {
-          budget = b;
+        final list = jsonDecode(customStr) as List<dynamic>;
+        for (final item in list) {
+          if (item is Map<String, dynamic>) {
+            customAccs.add(AccountItem.fromJson(item));
+          }
         }
       } catch (_) {}
+    }
 
-      // 4. Load custom accounts from user preferences
-      final prefs = await SharedPreferences.getInstance();
-      final customStr = prefs.getString('wallet_custom_accounts');
-      final List<AccountItem> customAccs = [];
-      if (customStr != null) {
-        try {
-          final list = jsonDecode(customStr) as List<dynamic>;
-          for (final item in list) {
-            if (item is Map<String, dynamic>) {
-              customAccs.add(AccountItem.fromJson(item));
-            }
-          }
-        } catch (_) {}
+    final groups = await CategoryGroupService.getGroups();
+    final mappings = await CategoryGroupService.getCategoryGroupMappings();
+    if (!mounted || reqSeq != _requestSeq) return;
+
+    void applyHome(ResourceState<WalletHomeData> state) {
+      if (!mounted ||
+          reqSeq != _requestSeq ||
+          reqStart != _startDate ||
+          reqEnd != _endDate ||
+          reqAccount != _selectedAccountId ||
+          effectiveCurrency != _currencyCode ||
+          userScope != WalletCacheService.resolveCurrentUserScope()) {
+        return;
       }
 
-      final balance = homeData.balance.totalBalance;
-      final income = homeData.balance.totalDeposits;
-      final expense = homeData.balance.totalWithdrawals;
-      if (!mounted) return;
-      final allAccountsLabel = context.l10n.allAccounts3;
-      final mainAccountLabel = context.l10n.mainAccount;
+      final homeData = state.data;
+      if (homeData != null) {
+        final balance = homeData.balance.totalBalance;
+        final income = homeData.balance.totalDeposits;
+        final expense = homeData.balance.totalWithdrawals;
+        final allAccountsLabel = context.l10n.allAccounts3;
+        final mainAccountLabel = context.l10n.mainAccount;
 
-      // Real accounts only: 'all' + 'main' + custom accounts
-      final accountsList = <AccountItem>[
-        AccountItem(
-          id: 'all',
-          name: allAccountsLabel,
-          type: 'all',
-          balance: balance,
-          income: income,
-          expense: expense,
-          icon: Icons.account_balance_wallet_rounded,
-          isAll: true,
-          currency: currency,
-        ),
-        AccountItem(
-          id: 'main',
-          name: mainAccountLabel,
-          type: 'main',
-          balance: balance,
-          income: income,
-          expense: expense,
-          icon: Icons.account_balance_rounded,
-          currency: currency,
-        ),
-        ...customAccs,
-      ];
+        final accountsList = <AccountItem>[
+          AccountItem(
+            id: 'all',
+            name: allAccountsLabel,
+            type: 'all',
+            balance: balance,
+            income: income,
+            expense: expense,
+            icon: Icons.account_balance_wallet_rounded,
+            isAll: true,
+            currency: effectiveCurrency,
+          ),
+          AccountItem(
+            id: 'main',
+            name: mainAccountLabel,
+            type: 'main',
+            balance: balance,
+            income: income,
+            expense: expense,
+            icon: Icons.account_balance_rounded,
+            currency: effectiveCurrency,
+          ),
+          ...customAccs,
+        ];
 
-      // 5. Load category groups
-      final groups = await CategoryGroupService.getGroups();
-      final mappings = await CategoryGroupService.getCategoryGroupMappings();
-
-      if (mounted) {
         setState(() {
           _homeData = homeData;
-          _summary = summary;
-          _budgetData = budget;
           _accounts = accountsList;
           _groups = groups;
           _categoryGroupMap = mappings;
           _isLoading = false;
+          _isOffline = state.isOffline;
+          _lastUpdatedAt = state.updatedAt;
+          _loadError = null;
+        });
+      } else if (!state.isRefreshing) {
+        setState(() {
+          _isLoading = false;
+          _isOffline = state.isOffline;
+          _lastUpdatedAt = state.updatedAt;
+          if (_homeData == null) {
+            _loadError = state.error?.toString() ?? 'Failed to load analytics';
+          }
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
     }
+
+    _homeSub = _walletRepository
+        .loadHomeDataSwr(
+          accountId: accountId,
+          fromDate: reqStart,
+          toDate: reqEnd,
+          displayCurrency: effectiveCurrency,
+          priority: RequestPriority.critical,
+          forceRefresh: forceRefresh,
+        )
+        .listen(applyHome);
+
+    _summarySub = _walletRepository
+        .loadSummarySwr(
+          fromDate: reqStart,
+          toDate: reqEnd,
+          accountId: accountId,
+          displayCurrency: effectiveCurrency,
+          priority: RequestPriority.high,
+          forceRefresh: forceRefresh,
+        )
+        .listen((state) {
+          if (!mounted ||
+              reqSeq != _requestSeq ||
+              reqStart != _startDate ||
+              reqEnd != _endDate ||
+              reqAccount != _selectedAccountId ||
+              effectiveCurrency != _currencyCode ||
+              userScope != WalletCacheService.resolveCurrentUserScope()) {
+            return;
+          }
+          if (state.data != null) {
+            setState(() {
+              _summary = state.data;
+              if (state.isOffline) _isOffline = true;
+              _lastUpdatedAt ??= state.updatedAt;
+            });
+          }
+        });
+
+    _budgetSub = _walletRepository
+        .loadBudgetSwr(
+          month: reqStart.month,
+          year: reqStart.year,
+          displayCurrency: effectiveCurrency,
+          priority: RequestPriority.normal,
+          forceRefresh: forceRefresh,
+        )
+        .listen((state) {
+          if (!mounted ||
+              reqSeq != _requestSeq ||
+              reqStart != _startDate ||
+              effectiveCurrency != _currencyCode ||
+              userScope != WalletCacheService.resolveCurrentUserScope()) {
+            return;
+          }
+          final b = state.data;
+          if (b != null) {
+            setState(() => _budgetData = b);
+          }
+        });
   }
 
   // Active Account helper
@@ -433,6 +542,60 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // 1. Large Animated Hero Title (Settings style)
+                  if (_isOffline || (_summary?.hasUnconvertedCurrencies ?? false)) ...[
+                    Container(
+                      key: const ValueKey('financial_analytics_offline_banner'),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(
+                          alpha: isDarkMode ? 0.14 : 0.12,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.amber.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        OfflineSessionService.formatOfflineBanner(
+                          isAr: isAr,
+                          lastUpdatedAt: _lastUpdatedAt,
+                          isPartial: _summary?.hasUnconvertedCurrencies ?? false,
+                        ),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: isDarkMode
+                              ? Colors.amber.shade200
+                              : Colors.amber.shade900,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_loadError != null && _homeData == null) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 40),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _loadError!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.grey[500]),
+                            ),
+                            TextButton(
+                              onPressed: () => _loadData(forceRefresh: true),
+                              child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                   AnimatedBuilder(
                     animation: _scrollController,
                     builder: (context, child) {

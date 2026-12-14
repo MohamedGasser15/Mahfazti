@@ -4,12 +4,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_wallet/core/constants/api_constants.dart';
 import 'package:my_wallet/core/constants/app_constants.dart';
 import 'package:my_wallet/core/services/api_service.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/subscriptions_tab.dart';
 
 class RecurringBillRepository {
   final ApiService _apiService = ApiService();
-  static const String _storageKey = 'user_subscriptions_list';
+  static const String _legacyStorageKey = 'user_subscriptions_list';
+  static String get _storageKey =>
+      WalletCacheService.scopedAccountKey(_legacyStorageKey);
 
   bool get _useMock =>
       (AppConstants.useMockBackend || AppConstants.isTestingEnvironment) &&
@@ -116,6 +119,9 @@ class RecurringBillRepository {
   Future<List<SubscriptionItem>> _loadLocal() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (prefs.containsKey(_legacyStorageKey)) {
+        await prefs.remove(_legacyStorageKey);
+      }
       final raw = prefs.getString(_storageKey);
       if (raw == null) return [];
       final List list = jsonDecode(raw);
@@ -130,6 +136,9 @@ class RecurringBillRepository {
   Future<void> _saveLocal(List<SubscriptionItem> items) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (prefs.containsKey(_legacyStorageKey)) {
+        await prefs.remove(_legacyStorageKey);
+      }
       await prefs.setString(
         _storageKey,
         jsonEncode(items.map((e) => e.toJson()).toList()),

@@ -453,6 +453,18 @@ class WalletSummary extends Equatable {
     );
   }
 
+  Map<String, dynamic> toJson() => {
+    'totalIncome': totalIncome,
+    'totalExpenses': totalExpenses,
+    'netSavings': netSavings,
+    'expensesByCategory': expensesByCategory.map((e) => e.toJson()).toList(),
+    'incomeByCategory': incomeByCategory.map((e) => e.toJson()).toList(),
+    'transactionCount': transactionCount,
+    'baseCurrency': baseCurrency,
+    'conversionStatus': conversionStatus,
+    'unconvertedCurrencies': unconvertedCurrencies,
+  };
+
   @override
   List<Object?> get props => [
     totalIncome,
@@ -497,6 +509,16 @@ class CategorySummary extends Equatable {
       count: json['count'],
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'categoryId': categoryId,
+    'categoryNameAr': categoryNameAr,
+    'categoryNameEn': categoryNameEn,
+    'total': total,
+    if (grossTotal != null) 'grossTotal': grossTotal,
+    if (refundTotal != null) 'refundTotal': refundTotal,
+    'count': count,
+  };
 
   @override
   List<Object?> get props => [

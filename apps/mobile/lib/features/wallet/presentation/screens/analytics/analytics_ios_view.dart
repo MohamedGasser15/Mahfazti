@@ -607,9 +607,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    isAr
-                        ? 'تعذّر التحديث — عرض آخر بيانات محفوظة'
-                        : 'Refresh failed — showing saved data',
+                    _controller.formatWealthOfflineNotice(isAr),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,

@@ -13,7 +13,11 @@ import 'package:intl/intl.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:my_wallet/core/constants/app_constants.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
+import 'package:my_wallet/core/services/api_service.dart';
 import 'package:my_wallet/core/services/hide_balance_service.dart';
 import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/services/push_notification_service.dart';
@@ -861,8 +865,17 @@ abstract class _HomeTabState extends State<HomeTab>
 
   //#region Private Fields
   final WalletRepository _walletRepository = WalletRepository();
-  StreamSubscription<void>? _syncSubscription;
+  StreamSubscription<WalletDataMutationEvent>? _syncSubscription;
+  StreamSubscription<ResourceState<WalletHomeData>>? _homeSwrSub;
+  StreamSubscription<ResourceState<BudgetDto>>? _budgetSwrSub;
+  int _homeLoadSeq = 0;
+  int _accountOverridesLoadSeq = 0;
+  String _activeUserScope = WalletCacheService.resolveCurrentUserScope();
   bool _isLoading = true;
+  bool _isOffline = false;
+  bool _isPartialData = false;
+  List<String> _unconvertedCurrencies = const [];
+  DateTime? _lastUpdatedAt;
   bool _isOpeningAllTransactions = false;
   WalletHomeData? _homeData;
   BudgetDto? _budgetData = BudgetDto.defaultSeed();
@@ -950,14 +963,79 @@ abstract class _HomeTabState extends State<HomeTab>
           PushNotificationService.consumePendingNotificationData();
           _handleNotificationTap(data);
         });
-    _syncSubscription = WalletDataSyncService.onDataChanged.listen((_) {
+    _syncSubscription = WalletDataSyncService.onMutation.listen((event) {
       if (mounted) {
+        final currentScope = WalletCacheService.resolveCurrentUserScope();
+        final switchedUser = currentScope != _activeUserScope;
+        if (switchedUser) {
+          setState(() => _resetForUserSwitch(currentScope));
+        } else {
+          _applyTransactionMutationImmediately(event);
+        }
         _invalidateAssetSummary();
         _loadAccountOverrides();
-        _loadHomeData(forceRefresh: true);
+        _loadHomeData(forceRefresh: !switchedUser);
         _loadCategories();
       }
     });
+    WalletDataSyncService.ensureConnectivityObserverStarted();
+  }
+
+  bool _matchesHomeAccountScope(WalletTransaction tx) {
+    if (_selectedAccountId == 'all') return true;
+    final accId = int.tryParse(_selectedAccountId);
+    if (accId == null) return true;
+    return tx.accountId == accId || tx.toAccountId == accId;
+  }
+
+  void _applyTransactionMutationImmediately(WalletDataMutationEvent event) {
+    final current = _homeData;
+    if (current == null) return;
+
+    final list = List<WalletTransaction>.from(current.recentTransactions);
+    var changed = false;
+
+    if (event.kind == WalletMutationKind.deleted &&
+        event.deletedTransactionId != null) {
+      final beforeLen = list.length;
+      list.removeWhere((t) => t.id == event.deletedTransactionId);
+      changed = list.length != beforeLen;
+    } else if (event.kind == WalletMutationKind.created &&
+        event.transaction != null) {
+      final tx = event.transaction!;
+      list.removeWhere((t) => t.id == tx.id);
+      if (_matchesHomeAccountScope(tx)) {
+        list.insert(0, tx);
+        list.sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
+      }
+      changed = true;
+    } else if (event.kind == WalletMutationKind.updated &&
+        event.transaction != null) {
+      final tx = event.transaction!;
+      final idx = list.indexWhere((t) => t.id == tx.id);
+      if (_matchesHomeAccountScope(tx)) {
+        if (idx >= 0) {
+          list[idx] = tx;
+        } else {
+          list.insert(0, tx);
+        }
+        list.sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
+        changed = true;
+      } else if (idx >= 0) {
+        list.removeAt(idx);
+        changed = true;
+      }
+    }
+
+    if (changed && mounted) {
+      setState(() {
+        _homeData = WalletHomeData(
+          balance: current.balance,
+          recentTransactions: list,
+          totalTransactionCount: current.totalTransactionCount,
+        );
+      });
+    }
   }
 
   @override
@@ -968,6 +1046,8 @@ abstract class _HomeTabState extends State<HomeTab>
     SharedPrefs.currencyNotifier.removeListener(_onCurrencyPreferenceChanged);
     _notificationTapSubscription?.cancel();
     _syncSubscription?.cancel();
+    _homeSwrSub?.cancel();
+    _budgetSwrSub?.cancel();
     _mainScrollController.dispose();
     _getStartedPageController.dispose();
     _walletsScrollController.dispose();
@@ -975,9 +1055,82 @@ abstract class _HomeTabState extends State<HomeTab>
   }
 
   void _onCurrencyPreferenceChanged() {
-    if (mounted) {
-      setState(() => _currencyCode = SharedPrefs.currencyNotifier.value);
+    if (!mounted) return;
+    final nextCurrency = SharedPrefs.currencyNotifier.value
+        .trim()
+        .toUpperCase();
+    if (nextCurrency == (_currencyCode ?? '').trim().toUpperCase()) return;
+    setState(() {
+      _currencyCode = nextCurrency;
+      _homeData = null;
+      _budgetData = BudgetDto.defaultSeed();
+      _heroPeriodSpent = 0;
+      _heroTodaySpent = 0;
+      _lastUpdatedAt = null;
+      _isOffline = false;
+      _isPartialData = false;
+      _unconvertedCurrencies = const [];
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    _loadHomeData();
+  }
+
+  void _resetForUserSwitch(String nextScope) {
+    _homeSwrSub?.cancel();
+    _budgetSwrSub?.cancel();
+    _homeLoadSeq++;
+    _accountOverridesLoadSeq++;
+    _heroSpendRequestId++;
+    _dailyPaceRequestId++;
+    _moneyFlowRequestId++;
+    _activeUserScope = nextScope;
+    _selectedAccountId = 'all';
+    _customAccounts.clear();
+    _accountBalancesOverrides.clear();
+    _accountNamesOverrides.clear();
+    _accountIconsOverrides.clear();
+    _foreignRatesToBase.clear();
+    _hasCustomAccountOrder = false;
+    _categories = [];
+    _subscriptions = [];
+    _invalidateAssetSummary();
+    _homeData = null;
+    _budgetData = BudgetDto.defaultSeed();
+    _heroPeriodSpent = 0;
+    _heroTodaySpent = 0;
+    _dailyPaceTransactions = [];
+    _dailyPaceUsualDaily = null;
+    _hasDailyPaceLoaded = false;
+    _moneyFlowSummary = null;
+    _prevMoneyFlowSummary = null;
+    _hasMoneyFlowLoaded = false;
+    _lastUpdatedAt = null;
+    _isOffline = false;
+    _isPartialData = false;
+    _unconvertedCurrencies = const [];
+    _errorMessage = null;
+    _isLoading = true;
+  }
+
+  bool _matchesHomeScope({
+    required String expectedUserScope,
+    required String expectedAccountId,
+    required DateTime expectedStartDate,
+    required DateTime expectedEndDate,
+    required String expectedCurrency,
+  }) {
+    if (expectedUserScope != WalletCacheService.resolveCurrentUserScope()) {
+      return false;
     }
+    if (expectedAccountId != _selectedAccountId) return false;
+    if (expectedStartDate != _startDate || expectedEndDate != _endDate) {
+      return false;
+    }
+    final activeCurrency = (_currencyCode ?? SharedPrefs.currencyNotifier.value)
+        .trim()
+        .toUpperCase();
+    return expectedCurrency == activeCurrency;
   }
 
   Future<void> _handleNotificationTap(Map<String, dynamic> data) async {
@@ -1011,9 +1164,26 @@ abstract class _HomeTabState extends State<HomeTab>
 
   //#region Accounts Data Getter & Overrides
   Future<void> _loadAccountOverrides() async {
+    final expectedScope = WalletCacheService.resolveCurrentUserScope();
+    final loadSeq = ++_accountOverridesLoadSeq;
+    bool isCurrent() =>
+        mounted &&
+        loadSeq == _accountOverridesLoadSeq &&
+        expectedScope == _activeUserScope &&
+        expectedScope == WalletCacheService.resolveCurrentUserScope();
+    final previousSelectedAccountId = _selectedAccountId;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final balancesStr = prefs.getString('wallet_override_balances');
+      if (!isCurrent()) return;
+      _accountBalancesOverrides.clear();
+      _accountNamesOverrides.clear();
+      _accountIconsOverrides.clear();
+      final balancesStr = prefs.getString(
+        WalletCacheService.scopedAccountKey(
+          'wallet_override_balances',
+          userScope: expectedScope,
+        ),
+      );
       if (balancesStr != null) {
         final decoded = jsonDecode(balancesStr) as Map<String, dynamic>;
         _accountBalancesOverrides.clear();
@@ -1022,7 +1192,12 @@ abstract class _HomeTabState extends State<HomeTab>
         });
       }
 
-      final namesStr = prefs.getString('wallet_override_names');
+      final namesStr = prefs.getString(
+        WalletCacheService.scopedAccountKey(
+          'wallet_override_names',
+          userScope: expectedScope,
+        ),
+      );
       if (namesStr != null) {
         final decoded = jsonDecode(namesStr) as Map<String, dynamic>;
         _accountNamesOverrides.clear();
@@ -1031,7 +1206,12 @@ abstract class _HomeTabState extends State<HomeTab>
         });
       }
 
-      final iconsStr = prefs.getString('wallet_override_icons');
+      final iconsStr = prefs.getString(
+        WalletCacheService.scopedAccountKey(
+          'wallet_override_icons',
+          userScope: expectedScope,
+        ),
+      );
       if (iconsStr != null) {
         final decoded = jsonDecode(iconsStr) as Map<String, dynamic>;
         _accountIconsOverrides.clear();
@@ -1041,9 +1221,15 @@ abstract class _HomeTabState extends State<HomeTab>
       }
 
       final savedOrder = await AccountRepository.getAccountOrder();
+      if (!isCurrent()) return;
       _hasCustomAccountOrder = savedOrder.isNotEmpty;
 
-      final customStr = prefs.getString('wallet_custom_accounts');
+      final customStr = prefs.getString(
+        WalletCacheService.scopedAccountKey(
+          'wallet_custom_accounts',
+          userScope: expectedScope,
+        ),
+      );
       if (customStr != null) {
         final list = jsonDecode(customStr) as List<dynamic>;
         _customAccounts.clear();
@@ -1056,18 +1242,24 @@ abstract class _HomeTabState extends State<HomeTab>
           final ordered = await AccountRepository.applyAccountOrder(
             _customAccounts.toList(),
           );
+          if (!isCurrent()) return;
           _customAccounts
             ..clear()
             ..addAll(ordered);
         }
       }
 
+      // Render this user's cached cards before waiting for account APIs.
+      if (isCurrent()) setState(() {});
+
       // Sync with Accounts & Savings Goals APIs
       try {
         final apiAccounts = await AccountRepository().getAccounts();
+        if (!isCurrent()) return;
         List<AccountItem> mergedAccounts;
         try {
           final apiGoals = await SavingsGoalRepository().getGoals();
+          if (!isCurrent()) return;
           mergedAccounts = mergeAccountsAndSavingsGoals(apiAccounts, apiGoals);
         } catch (_) {
           mergedAccounts = mergeAccountsAndCachedSavingsGoals(
@@ -1075,6 +1267,7 @@ abstract class _HomeTabState extends State<HomeTab>
             _customAccounts,
           );
         }
+        if (!isCurrent()) return;
         _customAccounts.clear();
         _customAccounts.addAll(mergedAccounts);
         await _saveAccountOverrides();
@@ -1147,9 +1340,11 @@ abstract class _HomeTabState extends State<HomeTab>
         await prefs.setInt('wallet_insights_layout_version', 6);
       }
 
-      if (mounted) {
+      if (isCurrent()) {
         setState(() {});
-        _refreshHeroSpend();
+        if (_selectedAccountId != previousSelectedAccountId) {
+          _refreshHeroSpend();
+        }
       }
     } catch (e) {
       debugPrint('Error loading account overrides: $e');
@@ -1182,22 +1377,43 @@ abstract class _HomeTabState extends State<HomeTab>
 
   Future<void> _saveAccountOverrides() async {
     try {
+      final scope = WalletCacheService.resolveCurrentUserScope();
+      if (scope != _activeUserScope) return;
+      final balances = jsonEncode(_accountBalancesOverrides);
+      final names = jsonEncode(_accountNamesOverrides);
+      final icons = jsonEncode(_accountIconsOverrides);
+      final accounts = jsonEncode(
+        _customAccounts.map((a) => a.toJson()).toList(),
+      );
       final prefs = await SharedPreferences.getInstance();
+      if (scope != WalletCacheService.resolveCurrentUserScope()) return;
       await prefs.setString(
-        'wallet_override_balances',
-        jsonEncode(_accountBalancesOverrides),
+        WalletCacheService.scopedAccountKey(
+          'wallet_override_balances',
+          userScope: scope,
+        ),
+        balances,
       );
       await prefs.setString(
-        'wallet_override_names',
-        jsonEncode(_accountNamesOverrides),
+        WalletCacheService.scopedAccountKey(
+          'wallet_override_names',
+          userScope: scope,
+        ),
+        names,
       );
       await prefs.setString(
-        'wallet_override_icons',
-        jsonEncode(_accountIconsOverrides),
+        WalletCacheService.scopedAccountKey(
+          'wallet_override_icons',
+          userScope: scope,
+        ),
+        icons,
       );
       await prefs.setString(
-        'wallet_custom_accounts',
-        jsonEncode(_customAccounts.map((a) => a.toJson()).toList()),
+        WalletCacheService.scopedAccountKey(
+          'wallet_custom_accounts',
+          userScope: scope,
+        ),
+        accounts,
       );
     } catch (e) {
       debugPrint('Error saving account overrides: $e');
@@ -1206,21 +1422,17 @@ abstract class _HomeTabState extends State<HomeTab>
 
   Future<void> _updateAccountBalance(String id, double newBalance) async {
     final customIndex = _customAccounts.indexWhere((a) => a.id == id);
-    AccountItem? updated;
-    setState(() {
-      _accountBalancesOverrides[id] = newBalance;
-      if (customIndex != -1) {
-        final changed = _customAccounts[customIndex].copyWith(
-          balance: newBalance,
-        );
-        updated = changed;
-        _customAccounts[customIndex] = changed;
-      }
-    });
-    _saveAccountOverrides();
-    if (updated != null) {
-      await AccountRepository().updateAccount(updated!);
+    if (customIndex == -1) {
+      throw StateError('Account is unavailable for editing');
     }
+    final updated = _customAccounts[customIndex].copyWith(balance: newBalance);
+    final saved = await AccountRepository().updateAccount(updated);
+    if (!mounted) return;
+    setState(() {
+      _accountBalancesOverrides[id] = saved.balance;
+      _customAccounts[customIndex] = saved;
+    });
+    await _saveAccountOverrides();
   }
 
   Future<void> _updateAccountDetails(AccountItem account) async {
@@ -1287,6 +1499,7 @@ abstract class _HomeTabState extends State<HomeTab>
       );
 
   Future<void> _refreshForeignExchangeRates() async {
+    final expectedScope = WalletCacheService.resolveCurrentUserScope();
     final base = (_currencyCode ?? 'EGP').trim().toUpperCase();
     final foreignCurrencies = _customAccounts
         .where((a) => !a.isAll && !a.isArchived)
@@ -1300,6 +1513,10 @@ abstract class _HomeTabState extends State<HomeTab>
     for (final curr in foreignCurrencies) {
       try {
         final rate = await repo.getExchangeRate(curr, base);
+        if (!mounted ||
+            expectedScope != WalletCacheService.resolveCurrentUserScope()) {
+          return;
+        }
         if (rate != null && rate > 0 && _foreignRatesToBase[curr] != rate) {
           _foreignRatesToBase[curr] = rate;
           changed = true;
@@ -1706,19 +1923,12 @@ abstract class _HomeTabState extends State<HomeTab>
     // 3. Cash or All Accounts or Generic
     final isCash = item.type == 'cash' || normType == 'cash';
     final isAll = item.isAll;
+    final defaultMainIcon = AppIcons.wallet(isIOS: Platform.isIOS);
     final fallbackIcon = isAll
         ? Icons.account_balance_wallet_rounded
-        : (isCash ? Icons.payments_rounded : item.icon);
+        : (item.isMain || isCash ? defaultMainIcon : item.icon);
 
-    return buildFallback(
-      fallbackIcon,
-      bg: isCash
-          ? (isDarkMode ? const Color(0xFF1E3A34) : const Color(0xFFE0F2F1))
-          : null,
-      fg: isCash
-          ? (isDarkMode ? const Color(0xFF80CBC4) : const Color(0xFF00796B))
-          : null,
-    );
+    return buildFallback(fallbackIcon);
   }
 
   void _syncWalletsCarouselToSelected() {
@@ -1777,53 +1987,78 @@ abstract class _HomeTabState extends State<HomeTab>
         _hasMoneyFlowLoaded = false;
       });
     }
-    final selectedId = _selectedAccountId == 'all'
+    final expectedUserScope = WalletCacheService.resolveCurrentUserScope();
+    final expectedAccountId = _selectedAccountId;
+    final expectedStartDate = _startDate;
+    final expectedEndDate = _endDate;
+    final expectedCurrency =
+        (_currencyCode ?? SharedPrefs.currencyNotifier.value)
+            .trim()
+            .toUpperCase();
+    final selectedId = expectedAccountId == 'all'
         ? null
-        : int.tryParse(_selectedAccountId);
+        : int.tryParse(expectedAccountId);
     final prevStart = DateTime(_startDate.year, _startDate.month - 1, 1);
     final prevEnd = DateTime(
       _startDate.year,
       _startDate.month,
       1,
     ).subtract(const Duration(milliseconds: 1));
-    try {
-      final currFuture = _walletRepository.getSummary(
-        fromDate: _startDate,
-        toDate: _endDate,
+    bool isCurrentScope() => mounted &&
+        reqId == _moneyFlowRequestId &&
+        _matchesHomeScope(
+            expectedUserScope: expectedUserScope,
+            expectedAccountId: expectedAccountId,
+            expectedStartDate: expectedStartDate,
+            expectedEndDate: expectedEndDate,
+            expectedCurrency: expectedCurrency,
+          );
+
+    Future<void> loadCurrent() async {
+      await for (final state in _walletRepository.loadSummarySwr(
+        fromDate: expectedStartDate,
+        toDate: expectedEndDate,
         accountId: selectedId,
-      );
-      final prevFuture = _walletRepository.getSummary(
+        displayCurrency: expectedCurrency,
+        priority: RequestPriority.high,
+      )) {
+        if (state.data != null && isCurrentScope()) {
+          setState(() => _moneyFlowSummary = state.data);
+        }
+      }
+    }
+
+    Future<void> loadPrevious() async {
+      await for (final state in _walletRepository.loadSummarySwr(
         fromDate: prevStart,
         toDate: prevEnd,
         accountId: selectedId,
-      );
-      final recurringFuture = RecurringIncomeRepository()
-          .getOverview(
-            accountId: selectedId,
-            month: _startDate.month,
-            year: _startDate.year,
-          )
-          .catchError((_) => const RecurringIncomeOverview(
-                expectedEachMonth: 0,
-                receivedThisCycle: 0,
-                spentThisCycle: 0,
-              ));
-      final currSummary = await currFuture;
-      final prevSummary = await prevFuture;
-      final recurringOverview = await recurringFuture;
-      if (!mounted || reqId != _moneyFlowRequestId) return;
-      setState(() {
-        _moneyFlowSummary = currSummary;
-        _prevMoneyFlowSummary = prevSummary;
-        _recurringIncomeOverview = recurringOverview;
-        _hasMoneyFlowLoaded = true;
-      });
-    } catch (_) {
-      if (!mounted || reqId != _moneyFlowRequestId) return;
-      setState(() {
-        _hasMoneyFlowLoaded = true;
-      });
+        displayCurrency: expectedCurrency,
+        priority: RequestPriority.low,
+      )) {
+        if (state.data != null && isCurrentScope()) {
+          setState(() => _prevMoneyFlowSummary = state.data);
+        }
+      }
     }
+
+    Future<void> loadRecurring() async {
+      final overview = await RecurringIncomeRepository().getOverview(
+        accountId: selectedId,
+        month: expectedStartDate.month,
+        year: expectedStartDate.year,
+      );
+      if (isCurrentScope()) {
+        setState(() => _recurringIncomeOverview = overview);
+      }
+    }
+
+    await Future.wait([
+      loadCurrent().catchError((_) {}),
+      loadPrevious().catchError((_) {}),
+      loadRecurring().catchError((_) {}),
+    ]);
+    if (isCurrentScope()) setState(() => _hasMoneyFlowLoaded = true);
   }
 
   bool get _heroPeriodIncludesToday {
@@ -1835,48 +2070,61 @@ abstract class _HomeTabState extends State<HomeTab>
   }
 
   Future<void> _refreshHeroSpend() async {
-    _refreshDailyPaceData();
-    _refreshMoneyFlowSummary();
-    final requestId = ++_heroSpendRequestId;
-    final selectedId = _selectedAccountId == 'all'
-        ? null
-        : int.tryParse(_selectedAccountId);
-    final includesToday = _heroPeriodIncludesToday;
-    final periodRequest = _walletRepository.getHomeData(
-      accountId: selectedId,
-      fromDate: _startDate,
-      toDate: _endDate,
-    );
+    await _loadHomeData(resetScopeDataIfUncached: true);
+  }
 
-    Future<WalletHomeData>? todayRequest;
-    if (includesToday) {
-      final now = DateTime.now();
-      final todayStart = DateTime(now.year, now.month, now.day);
-      final todayEnd = todayStart
-          .add(const Duration(days: 1))
-          .subtract(const Duration(microseconds: 1));
-      todayRequest = _walletRepository.getHomeData(
+  Future<void> _refreshTodaySpend({
+    required int expectedSeq,
+    required String expectedUserScope,
+    required String expectedAccountId,
+    required DateTime expectedStartDate,
+    required DateTime expectedEndDate,
+    required String expectedCurrency,
+  }) async {
+    final requestId = ++_heroSpendRequestId;
+    if (!_heroPeriodIncludesToday) {
+      if (mounted &&
+          _matchesHomeScope(
+            expectedUserScope: expectedUserScope,
+            expectedAccountId: expectedAccountId,
+            expectedStartDate: expectedStartDate,
+            expectedEndDate: expectedEndDate,
+            expectedCurrency: expectedCurrency,
+          )) {
+        setState(() => _heroTodaySpent = 0);
+      }
+      return;
+    }
+
+    final selectedId = expectedAccountId == 'all'
+        ? null
+        : int.tryParse(expectedAccountId);
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final todayEnd = todayStart
+        .add(const Duration(days: 1))
+        .subtract(const Duration(microseconds: 1));
+
+    try {
+      final todayData = await _walletRepository.getHomeData(
         accountId: selectedId,
         fromDate: todayStart,
         toDate: todayEnd,
+        displayCurrency: expectedCurrency,
+        priority: RequestPriority.high,
       );
-    }
-
-    try {
-      final periodData = await periodRequest;
-      if (!mounted || requestId != _heroSpendRequestId) return;
-      setState(() {
-        _heroPeriodSpent = periodData.balance.totalWithdrawals;
-        if (!includesToday) _heroTodaySpent = 0;
-      });
-    } catch (_) {
-      // Keep the last successful period total while offline.
-    }
-
-    if (todayRequest == null) return;
-    try {
-      final todayData = await todayRequest;
-      if (!mounted || requestId != _heroSpendRequestId) return;
+      if (!mounted ||
+          requestId != _heroSpendRequestId ||
+          expectedSeq != _homeLoadSeq ||
+          !_matchesHomeScope(
+            expectedUserScope: expectedUserScope,
+            expectedAccountId: expectedAccountId,
+            expectedStartDate: expectedStartDate,
+            expectedEndDate: expectedEndDate,
+            expectedCurrency: expectedCurrency,
+          )) {
+        return;
+      }
       setState(() => _heroTodaySpent = todayData.balance.totalWithdrawals);
     } catch (_) {
       // Keep the last successful today's total while offline.
@@ -1887,18 +2135,25 @@ abstract class _HomeTabState extends State<HomeTab>
     required DateTime fromDate,
     required DateTime toDate,
     required int? accountId,
+    required String displayCurrency,
   }) async {
     final collected = <WalletTransaction>[];
     int page = 1;
     int totalPages = 1;
     do {
-      final res = await _walletRepository.getTransactions(
+      TransactionListResponse? res;
+      await for (final state in _walletRepository.loadTransactionsSwr(
         page: page,
         pageSize: 50,
         accountId: accountId,
         fromDate: fromDate,
         toDate: toDate,
-      );
+        displayCurrency: displayCurrency,
+        priority: RequestPriority.low,
+      )) {
+        if (state.data != null) res = state.data;
+      }
+      if (res == null) throw StateError('Pace transactions unavailable');
       collected.addAll(res.transactions);
       totalPages = res.totalPages;
       page++;
@@ -1908,14 +2163,22 @@ abstract class _HomeTabState extends State<HomeTab>
 
   Future<void> _refreshDailyPaceData() async {
     final reqId = ++_dailyPaceRequestId;
+    final expectedUserScope = WalletCacheService.resolveCurrentUserScope();
+    final expectedAccountId = _selectedAccountId;
+    final expectedStartDate = _startDate;
+    final expectedEndDate = _endDate;
+    final expectedCurrency =
+        (_currencyCode ?? SharedPrefs.currencyNotifier.value)
+            .trim()
+            .toUpperCase();
     setState(() {
       _hasDailyPaceLoaded = false;
       _dailyPaceTransactions = [];
       _dailyPaceUsualDaily = null;
     });
-    final selectedId = _selectedAccountId == 'all'
+    final selectedId = expectedAccountId == 'all'
         ? null
-        : int.tryParse(_selectedAccountId);
+        : int.tryParse(expectedAccountId);
 
     final effectiveEnd = DateTime.now();
     final endDay = DateTime(
@@ -1961,26 +2224,18 @@ abstract class _HomeTabState extends State<HomeTab>
       999,
     );
 
-    try {
-      final results = await Future.wait([
-        _fetchPaceWindowTransactions(
-          fromDate: monthStart,
-          toDate: sevenDaysEnd,
-          accountId: selectedId,
-        ),
-        _fetchPaceWindowTransactions(
-          fromDate: prev1Month,
-          toDate: prev1End,
-          accountId: selectedId,
-        ),
-        _fetchPaceWindowTransactions(
-          fromDate: prev2Month,
-          toDate: prev2End,
-          accountId: selectedId,
-        ),
-      ]);
-      if (!mounted || reqId != _dailyPaceRequestId) return;
-
+    void applyPaceData(List<List<WalletTransaction>> results) {
+      if (!mounted ||
+          reqId != _dailyPaceRequestId ||
+          !_matchesHomeScope(
+            expectedUserScope: expectedUserScope,
+            expectedAccountId: expectedAccountId,
+            expectedStartDate: expectedStartDate,
+            expectedEndDate: expectedEndDate,
+            expectedCurrency: expectedCurrency,
+          )) {
+        return;
+      }
       final p1 = DailySpendingMath.sum(DailySpendingMath.dailyNetTotals(
         results[1],
         month: prev1Month,
@@ -1997,15 +2252,64 @@ abstract class _HomeTabState extends State<HomeTab>
       final usualByNow = priorTotals.isNotEmpty
           ? priorTotals.fold(0.0, (s, v) => s + v) / priorTotals.length
           : 0.0;
-      final usualDaily = (currentDay > 0 && usualByNow > 0)
-          ? usualByNow / currentDay
-          : null;
-
       setState(() {
         _dailyPaceTransactions = results[0];
-        _dailyPaceUsualDaily = usualDaily;
+        _dailyPaceUsualDaily = currentDay > 0 && usualByNow > 0
+            ? usualByNow / currentDay
+            : null;
         _hasDailyPaceLoaded = true;
       });
+    }
+
+    try {
+      final cached = await Future.wait([
+        _walletRepository.readCachedTransactionWindow(
+          fromDate: monthStart,
+          toDate: sevenDaysEnd,
+          accountId: selectedId,
+          displayCurrency: expectedCurrency,
+        ),
+        _walletRepository.readCachedTransactionWindow(
+          fromDate: prev1Month,
+          toDate: prev1End,
+          accountId: selectedId,
+          displayCurrency: expectedCurrency,
+        ),
+        _walletRepository.readCachedTransactionWindow(
+          fromDate: prev2Month,
+          toDate: prev2End,
+          accountId: selectedId,
+          displayCurrency: expectedCurrency,
+        ),
+      ]);
+      if (cached[0] != null) {
+        applyPaceData([
+          cached[0]!,
+          cached[1] ?? <WalletTransaction>[],
+          cached[2] ?? <WalletTransaction>[],
+        ]);
+      }
+      final results = await Future.wait([
+        _fetchPaceWindowTransactions(
+          fromDate: monthStart,
+          toDate: sevenDaysEnd,
+          accountId: selectedId,
+          displayCurrency: expectedCurrency,
+        ),
+        _fetchPaceWindowTransactions(
+          fromDate: prev1Month,
+          toDate: prev1End,
+          accountId: selectedId,
+          displayCurrency: expectedCurrency,
+        ).catchError((_) => <WalletTransaction>[]),
+        _fetchPaceWindowTransactions(
+          fromDate: prev2Month,
+          toDate: prev2End,
+          accountId: selectedId,
+          displayCurrency: expectedCurrency,
+        ).catchError((_) => <WalletTransaction>[]),
+      ]);
+      applyPaceData(results);
     } catch (_) {}
   }
 
@@ -2049,9 +2353,21 @@ abstract class _HomeTabState extends State<HomeTab>
   }
 
   Future<void> _loadCategories() async {
+    final expectedScope = WalletCacheService.resolveCurrentUserScope();
     try {
       final repo = CategoryRepository();
-      _categories = await repo.getAllCategories();
+      final cached = await repo.getCachedCategories();
+      if (mounted &&
+          cached != null &&
+          expectedScope == WalletCacheService.resolveCurrentUserScope()) {
+        _categories = cached;
+      }
+      final categories = await repo.getAllCategories();
+      if (!mounted ||
+          expectedScope != WalletCacheService.resolveCurrentUserScope()) {
+        return;
+      }
+      _categories = categories;
     } catch (e) {
       final errorMsg = ApiErrorHandler.getErrorMessage(e);
       debugPrint('Error loading categories: $errorMsg');
@@ -2074,58 +2390,236 @@ abstract class _HomeTabState extends State<HomeTab>
     }
   }
 
-  Future<void> _loadHomeData({bool forceRefresh = false}) async {
-    final now = DateTime.now();
-    final isCurrentMonth =
-        _startDate.year == now.year &&
-        _startDate.month == now.month &&
-        _startDate.day == 1 &&
-        _endDate.year == now.year &&
-        _endDate.month == now.month;
-
-    if (!forceRefresh && isCurrentMonth && !AppConstants.useMockBackend) {
-      final cached = await WalletCacheService.getHome();
-      final cachedBudget = await WalletCacheService.getBudget();
-      await _loadUpcomingSubscription();
-      if (cached != null) {
-        try {
-          final cachedData = WalletHomeData.fromJson(cached);
-          final parsedBudget = cachedBudget != null
-              ? BudgetDto.fromJson(cachedBudget)
-              : null;
-          setState(() {
-            _homeData = cachedData;
-            _budgetData =
-                (parsedBudget != null && parsedBudget.monthlyBudget > 0)
-                ? parsedBudget
-                : BudgetDto.defaultSeed();
-            _isLoading = false;
-            _errorMessage = null;
-          });
-          _refreshHeroSpend();
-          _refreshInBackground();
-          return;
-        } catch (e) {
-          debugPrint('Error parsing cached home data: $e');
-        }
-      }
+  Future<void> _loadHomeData({
+    bool forceRefresh = false,
+    bool resetScopeDataIfUncached = false,
+  }) async {
+    final currentUserScope = WalletCacheService.resolveCurrentUserScope();
+    if (currentUserScope != _activeUserScope) {
+      setState(() => _resetForUserSwitch(currentUserScope));
     }
 
     if (forceRefresh) {
-      await _loadAccountOverrides();
+      unawaited(_loadAccountOverrides());
     }
 
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-    await _fetchHomeFromApi();
+    if (AppConstants.useMockBackend && !ApiService().hasTestingDio) {
+      setState(() {
+        if (_homeData == null || resetScopeDataIfUncached) {
+          _isLoading = true;
+        }
+        _errorMessage = null;
+      });
+      await _fetchHomeFromApi();
+      return;
+    }
+
+    unawaited(_homeSwrSub?.cancel());
+    unawaited(_budgetSwrSub?.cancel());
+
+    final expectedSeq = ++_homeLoadSeq;
+    final expectedAccountId = _selectedAccountId;
+    final selectedId = expectedAccountId == 'all'
+        ? null
+        : int.tryParse(expectedAccountId);
+    final expectedStartDate = _startDate;
+    final expectedEndDate = _endDate;
+    final expectedCurrency =
+        (_currencyCode ?? SharedPrefs.currencyNotifier.value)
+            .trim()
+            .toUpperCase();
+
+    if (resetScopeDataIfUncached) {
+      setState(() {
+        _homeData = null;
+        _heroPeriodSpent = 0;
+        _heroTodaySpent = 0;
+        _isOffline = false;
+        _isPartialData = false;
+        _unconvertedCurrencies = const [];
+        _lastUpdatedAt = null;
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
+
+    unawaited(_loadUpcomingSubscription());
+
+    var secondaryStarted = false;
+    final completer = Completer<void>();
+
+    _homeSwrSub = _walletRepository
+        .loadHomeDataSwr(
+          accountId: selectedId,
+          fromDate: expectedStartDate,
+          toDate: expectedEndDate,
+          displayCurrency: expectedCurrency,
+          priority: forceRefresh
+              ? RequestPriority.high
+              : RequestPriority.critical,
+          forceRefresh: forceRefresh,
+        )
+        .listen(
+          (state) {
+            if (!mounted ||
+                expectedSeq != _homeLoadSeq ||
+                !_matchesHomeScope(
+                  expectedUserScope: currentUserScope,
+                  expectedAccountId: expectedAccountId,
+                  expectedStartDate: expectedStartDate,
+                  expectedEndDate: expectedEndDate,
+                  expectedCurrency: expectedCurrency,
+                )) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+
+            if (state.hasData) {
+              final data = state.data!;
+              setState(() {
+                _homeData = data;
+                _heroPeriodSpent = data.balance.totalWithdrawals;
+                _isLoading = false;
+                _errorMessage = null;
+                _isOffline = state.isOffline;
+                _isPartialData = state.isPartial;
+                _unconvertedCurrencies = state.missingFields;
+                _lastUpdatedAt = state.updatedAt;
+              });
+
+              if (!secondaryStarted) {
+                secondaryStarted = true;
+                _loadBudgetSwr(
+                  expectedSeq: expectedSeq,
+                  expectedUserScope: currentUserScope,
+                  expectedAccountId: expectedAccountId,
+                  expectedStartDate: expectedStartDate,
+                  expectedEndDate: expectedEndDate,
+                  expectedCurrency: expectedCurrency,
+                  forceRefresh: forceRefresh,
+                );
+                unawaited(
+                  _refreshTodaySpend(
+                    expectedSeq: expectedSeq,
+                    expectedUserScope: currentUserScope,
+                    expectedAccountId: expectedAccountId,
+                    expectedStartDate: expectedStartDate,
+                    expectedEndDate: expectedEndDate,
+                    expectedCurrency: expectedCurrency,
+                  ),
+                );
+                unawaited(_refreshDailyPaceData());
+                unawaited(_refreshMoneyFlowSummary());
+              }
+            } else if (state.isRefreshing) {
+              if (_homeData == null) {
+                setState(() {
+                  _isLoading = true;
+                  _errorMessage = null;
+                });
+              }
+            } else {
+              final errorMsg = state.error != null
+                  ? ApiErrorHandler.getErrorMessage(state.error)
+                  : null;
+              setState(() {
+                _isLoading = false;
+                _isOffline = state.isOffline;
+                _errorMessage = errorMsg;
+              });
+              if (state.error != null &&
+                  !state.isOffline &&
+                  !ApiErrorHandler.isNetworkError(state.error)) {
+                MessageService.showError(
+                  context: context,
+                  message: errorMsg ?? '',
+                );
+              }
+            }
+
+            if (!state.isRefreshing && !completer.isCompleted) {
+              completer.complete();
+            }
+          },
+          onError: (Object error) {
+            if (!mounted || expectedSeq != _homeLoadSeq) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            if (_homeData == null) {
+              setState(() {
+                _isLoading = false;
+                _errorMessage = ApiErrorHandler.getErrorMessage(error);
+              });
+            }
+            if (!completer.isCompleted) completer.complete();
+          },
+          onDone: () {
+            if (!completer.isCompleted) completer.complete();
+          },
+        );
+
+    return completer.future;
+  }
+
+  void _loadBudgetSwr({
+    required int expectedSeq,
+    required String expectedUserScope,
+    required String expectedAccountId,
+    required DateTime expectedStartDate,
+    required DateTime expectedEndDate,
+    required String expectedCurrency,
+    bool forceRefresh = false,
+  }) {
+    _budgetSwrSub?.cancel();
+    _budgetSwrSub = _walletRepository
+        .loadBudgetSwr(
+          month: expectedStartDate.month,
+          year: expectedStartDate.year,
+          displayCurrency: expectedCurrency,
+          priority: RequestPriority.normal,
+          forceRefresh: forceRefresh,
+        )
+        .listen(
+          (state) {
+            if (!mounted ||
+                expectedSeq != _homeLoadSeq ||
+                !_matchesHomeScope(
+                  expectedUserScope: expectedUserScope,
+                  expectedAccountId: expectedAccountId,
+                  expectedStartDate: expectedStartDate,
+                  expectedEndDate: expectedEndDate,
+                  expectedCurrency: expectedCurrency,
+                )) {
+              return;
+            }
+            if (state.hasData && state.data != null) {
+              final fetchedBudget = state.data!;
+              setState(() {
+                _budgetData = fetchedBudget.monthlyBudget > 0
+                    ? fetchedBudget
+                    : BudgetDto.defaultSeed(
+                        month: expectedStartDate.month,
+                        year: expectedStartDate.year,
+                      );
+              });
+            }
+          },
+          onError: (_) {
+            // Budget failure must never block balances or recent transactions.
+          },
+        );
   }
 
   Future<void> _loadUpcomingSubscription() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('user_subscriptions_list');
+      if (prefs.containsKey('user_subscriptions_list')) {
+        await prefs.remove('user_subscriptions_list');
+      }
+      final raw = prefs.getString(
+        WalletCacheService.scopedAccountKey('user_subscriptions_list'),
+      );
       final list = raw == null
           ? <SubscriptionItem>[]
           : (jsonDecode(raw) as List)
@@ -2197,14 +2691,6 @@ abstract class _HomeTabState extends State<HomeTab>
     }
   }
 
-  Future<void> _refreshInBackground() async {
-    try {
-      await _fetchHomeFromApi(silent: true);
-    } catch (_) {
-      // ignore
-    }
-  }
-
   Future<void> _refreshData() async {
     _invalidateAssetSummary();
     await _loadAccountOverrides();
@@ -2263,15 +2749,20 @@ abstract class _HomeTabState extends State<HomeTab>
 
   //#region Transaction Actions
   Future<void> _deleteTransaction(WalletTransaction transaction) async {
+    if (_isOffline) {
+      if (!mounted) return;
+      MessageService.showError(
+        context: context,
+        message: OfflineSessionService.formatOfflineMutationError(
+          Localizations.localeOf(context).languageCode == 'ar',
+        ),
+      );
+      return;
+    }
     try {
       final success = await _walletRepository.deleteTransaction(transaction.id);
 
       if (success) {
-        final isAssetOrCardRepayTx =
-            (transaction.tags?.contains('asset_sale') ?? false) ||
-            (transaction.tags?.contains('asset_liquidation') ?? false) ||
-            (transaction.tags?.contains('cc_repayment') ?? false);
-        await _loadHomeData(forceRefresh: isAssetOrCardRepayTx);
         if (!mounted) return;
         MessageService.showSuccess(
           context: context,
@@ -2337,6 +2828,65 @@ abstract class _HomeTabState extends State<HomeTab>
   void _showAllTransactionsModal(List<WalletTransaction> transactions);
   //#endregion
 
+  Widget _buildOfflineStatusNotice(bool isDarkMode) {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final updatedAt = _lastUpdatedAt?.toLocal();
+    final formattedTime = updatedAt != null
+        ? DateFormat('d MMM, h:mm a', isAr ? 'ar' : 'en').format(updatedAt)
+        : (isAr ? 'غير معروف' : 'Unknown');
+
+    final parts = <String>[
+      if (_isOffline)
+        isAr
+            ? 'وضع عدم الاتصال · آخر تحديث: $formattedTime'
+            : 'Offline · Last updated: $formattedTime',
+      if (_isPartialData)
+        _unconvertedCurrencies.isNotEmpty
+            ? (isAr
+                  ? 'بيانات جزئية (${_unconvertedCurrencies.join(', ')})'
+                  : 'Partial data (${_unconvertedCurrencies.join(', ')})')
+            : (isAr ? 'بيانات جزئية' : 'Partial data'),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Container(
+        key: const ValueKey('home_offline_status_notice'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: isDarkMode ? const Color(0xFF1F2026) : const Color(0xFFF3F4F6),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isDarkMode
+                ? Colors.white.withValues(alpha: 0.08)
+                : Colors.black.withValues(alpha: 0.06),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              _isOffline ? Icons.cloud_off_rounded : Icons.info_outline_rounded,
+              size: 16,
+              color: isDarkMode ? Colors.amber[300] : Colors.amber[800],
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                parts.join(' · '),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: isDarkMode ? Colors.grey[300] : Colors.grey[800],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -2366,6 +2916,9 @@ abstract class _HomeTabState extends State<HomeTab>
             children: [
               // Say-Style Hero Section with Atmospheric Black Gradient / Shadow (Status bar down to actions)
               _buildSayHeroSection(isDarkMode, hideService),
+
+              if (_homeData != null && (_isOffline || _isPartialData))
+                _buildOfflineStatusNotice(isDarkMode),
 
               if (_homeData == null) ...[
                 if (_isLoading)
