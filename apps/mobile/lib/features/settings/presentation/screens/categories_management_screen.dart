@@ -6,15 +6,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:my_wallet/core/services/message_service.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/navigation_service.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/core/widgets/app_icon_picker_modal.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
+import 'package:my_wallet/features/wallet/data/models/budget_models.dart';
 import 'package:my_wallet/features/wallet/data/models/category_group_model.dart';
 import 'package:my_wallet/features/wallet/data/models/category_model.dart';
+import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/category_group_service.dart';
 import 'package:my_wallet/features/wallet/data/repositories/category_repository.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
@@ -453,14 +460,23 @@ class _CategoriesManagementScreenState
   final WalletRepository _walletRepository = WalletRepository();
   StreamSubscription<void>? _syncSubscription;
   StreamSubscription<void>? _groupsSubscription;
+  StreamSubscription<ResourceState<List<Category>>>? _categoriesSwrSub;
+  StreamSubscription<ResourceState<WalletSummary>>? _summarySwrSub;
+  StreamSubscription<ResourceState<BudgetDto>>? _budgetSwrSub;
   List<CategoryGroup> _groups = [];
   final Set<String> _collapsedGroupIds = {};
   Map<int, String> _categoryGroupMap = {};
+  String _activeUserScope = '';
+  int _loadSeq = 0;
+  bool _isOffline = false;
+  DateTime? _lastUpdatedAt;
 
   @override
   void initState() {
     super.initState();
+    _activeUserScope = WalletCacheService.resolveCurrentUserScope();
     _searchFocusNode.addListener(_onSearchFocusChanged);
+    WalletDataSyncService.ensureConnectivityObserverStarted();
     _loadData();
     _syncSubscription = WalletDataSyncService.onDataChanged.listen((_) {
       if (mounted) {
@@ -482,6 +498,9 @@ class _CategoriesManagementScreenState
   void dispose() {
     _syncSubscription?.cancel();
     _groupsSubscription?.cancel();
+    _categoriesSwrSub?.cancel();
+    _summarySwrSub?.cancel();
+    _budgetSwrSub?.cancel();
     _searchFocusNode.removeListener(_onSearchFocusChanged);
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -489,118 +508,162 @@ class _CategoriesManagementScreenState
     super.dispose();
   }
 
-  static List<Category> get _defaultSeedCategories => [
-    Category(id: 1, nameAr: 'طعام ومطاعم', nameEn: 'Food & Dining'),
-    Category(id: 2, nameAr: 'تسوق ومستلزمات', nameEn: 'Shopping & Retail'),
-    Category(
-      id: 3,
-      nameAr: 'بقالة وسوبرماركت',
-      nameEn: 'Groceries & Supermarket',
-    ),
-    Category(id: 4, nameAr: 'فواتير وخدمات', nameEn: 'Bills & Utilities'),
-    Category(id: 5, nameAr: 'مواصلات وبنزين', nameEn: 'Transportation & Gas'),
-    Category(id: 6, nameAr: 'قهوة وكافيهات', nameEn: 'Coffee & Cafes'),
-    Category(id: 7, nameAr: 'الصحة والأدوية', nameEn: 'Health & Pharmacy'),
-    Category(id: 8, nameAr: 'الراتب والدخل', nameEn: 'Salary & Income'),
-    Category(
-      id: 9,
-      nameAr: 'اشتراكات وباقات',
-      nameEn: 'Subscriptions & Internet',
-    ),
-    Category(id: 10, nameAr: 'سفر وطيران ورحلات', nameEn: 'Travel & Flights'),
-    Category(id: 11, nameAr: 'جيم ورياضة', nameEn: 'Gym & Fitness'),
-    Category(id: 12, nameAr: 'ترفيه وسينما', nameEn: 'Entertainment & Movies'),
-    Category(
-      id: 13,
-      nameAr: 'التعليم والكورسات',
-      nameEn: 'Education & Courses',
-    ),
-    Category(id: 14, nameAr: 'عمل حر ومشاريع', nameEn: 'Freelance & Projects'),
-    Category(id: 15, nameAr: 'استثمار وادخار', nameEn: 'Investments & Savings'),
-    Category(id: 16, nameAr: 'هدايا وتبرعات', nameEn: 'Gifts & Charity'),
-    Category(id: 17, nameAr: 'المنزل والإيجار', nameEn: 'Home & Rent'),
-    Category(id: 18, nameAr: 'إلكترونيات وأجهزة', nameEn: 'Electronics & Tech'),
-    Category(id: 19, nameAr: 'حيوانات أليفة', nameEn: 'Pets & Vet'),
-    Category(id: 20, nameAr: 'مصاريف أخرى', nameEn: 'Other Miscellaneous'),
-  ];
-
-  static Map<int, int> get _defaultSeedCounts => {
-    1: 8,
-    2: 5,
-    3: 12,
-    4: 3,
-    5: 6,
-    6: 9,
-    7: 2,
-    8: 1,
-    9: 4,
-    10: 0,
-    11: 1,
-    12: 3,
-    13: 0,
-    14: 2,
-    15: 0,
-    16: 2,
-    17: 1,
-    18: 0,
-    19: 0,
-    20: 0,
-  };
-
   Future<void> _loadData({bool silent = false}) async {
-    if (!silent) setState(() => _isLoading = true);
-    try {
-      final categories = await _categoryRepository.getAllCategories();
-      final groups = await CategoryGroupService.getGroups();
-      final groupMap = await CategoryGroupService.getCategoryGroupMappings();
-      final summary = await _walletRepository.getSummary(
-        fromDate: DateTime(2026, 1, 1),
-        toDate: DateTime(2026, 12, 31, 23, 59, 59),
-      );
-      final counts = <int, int>{};
-      for (final cat in summary.expensesByCategory) {
-        counts[cat.categoryId] = cat.count;
+    final userScope = WalletCacheService.resolveCurrentUserScope();
+    if (userScope != _activeUserScope) {
+      _activeUserScope = userScope;
+      if (mounted) {
+        setState(() {
+          _categories = [];
+          _groups = [];
+          _categoryGroupMap = {};
+          _categoryExpenseCounts = {};
+          _categoryBudgets = {};
+          _categorySpent = {};
+          _isOffline = false;
+          _lastUpdatedAt = null;
+        });
       }
-      for (final cat in summary.incomeByCategory) {
-        counts[cat.categoryId] = (counts[cat.categoryId] ?? 0) + cat.count;
-      }
-
-      final budgets = <int, double>{};
-      final spent = <int, double>{};
-      try {
-        final budgetData = await _walletRepository.getBudget();
-        for (final cb in budgetData.categoryBudgets) {
-          if (cb.budget > 0) {
-            budgets[cb.categoryId] = cb.budget;
-          }
-          spent[cb.categoryId] = cb.spent;
-        }
-      } catch (_) {}
-
-      if (!mounted) return;
-      setState(() {
-        _categories = categories;
-        _groups = groups;
-        _categoryGroupMap = groupMap;
-        _categoryExpenseCounts = counts;
-        _categoryBudgets = budgets;
-        _categorySpent = spent;
-        _isLoading = false;
-      });
-    } catch (_) {
-      final groups = await CategoryGroupService.getGroups();
-      final groupMap = await CategoryGroupService.getCategoryGroupMappings();
-      if (!mounted) return;
-      setState(() {
-        _groups = groups;
-        _categoryGroupMap = groupMap;
-        if (_categories.isEmpty) {
-          _categories = _defaultSeedCategories;
-          _categoryExpenseCounts = Map.from(_defaultSeedCounts);
-        }
-        _isLoading = false;
-      });
     }
+    final reqSeq = ++_loadSeq;
+    await _categoriesSwrSub?.cancel();
+    await _summarySwrSub?.cancel();
+    await _budgetSwrSub?.cancel();
+
+    if (!silent) {
+      final cachedGroups = await CategoryGroupService.getLocalGroups();
+      final cachedMappings =
+          await CategoryGroupService.getCachedCategoryGroupMappings();
+      if (!mounted ||
+          reqSeq != _loadSeq ||
+          userScope != WalletCacheService.resolveCurrentUserScope()) {
+        return;
+      }
+      if (cachedGroups.isNotEmpty || cachedMappings.isNotEmpty) {
+        setState(() {
+          _groups = cachedGroups;
+          _categoryGroupMap = cachedMappings;
+        });
+      }
+    }
+
+    final categoriesDone = Completer<void>();
+    final now = DateTime.now();
+    String? currency;
+    try {
+      currency = SharedPrefs.currency;
+    } catch (_) {}
+
+    _categoriesSwrSub = _categoryRepository
+        .loadCategoriesSwr(
+          priority: RequestPriority.high,
+          forceRefresh: false,
+        )
+        .listen(
+          (state) {
+            if (!mounted ||
+                reqSeq != _loadSeq ||
+                userScope != WalletCacheService.resolveCurrentUserScope()) {
+              if (!categoriesDone.isCompleted) categoriesDone.complete();
+              return;
+            }
+            if (state.hasData) {
+              setState(() {
+                _categories = state.data!;
+                _isLoading = false;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt ?? _lastUpdatedAt;
+              });
+            } else {
+              setState(() {
+                _isLoading = state.isRefreshing && _categories.isEmpty;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt ?? _lastUpdatedAt;
+              });
+            }
+            if (!state.isRefreshing && !categoriesDone.isCompleted) {
+              categoriesDone.complete();
+            }
+          },
+          onError: (_) {
+            if (mounted && reqSeq == _loadSeq) {
+              setState(() => _isLoading = false);
+            }
+            if (!categoriesDone.isCompleted) categoriesDone.complete();
+          },
+        );
+
+    _summarySwrSub = _walletRepository
+        .loadSummarySwr(
+          fromDate: DateTime(now.year, 1, 1),
+          toDate: DateTime(now.year, 12, 31, 23, 59, 59),
+          displayCurrency: currency,
+          priority: RequestPriority.normal,
+        )
+        .listen((state) {
+          if (!mounted ||
+              reqSeq != _loadSeq ||
+              userScope != WalletCacheService.resolveCurrentUserScope() ||
+              !state.hasData) {
+            return;
+          }
+          final summary = state.data!;
+          final counts = <int, int>{};
+          for (final cat in summary.expensesByCategory) {
+            counts[cat.categoryId] = cat.count;
+          }
+          for (final cat in summary.incomeByCategory) {
+            counts[cat.categoryId] = (counts[cat.categoryId] ?? 0) + cat.count;
+          }
+          setState(() => _categoryExpenseCounts = counts);
+        }, onError: (_) {});
+
+    _budgetSwrSub = _walletRepository
+        .loadBudgetSwr(
+          month: now.month,
+          year: now.year,
+          displayCurrency: currency,
+          priority: RequestPriority.normal,
+        )
+        .listen((state) {
+          if (!mounted ||
+              reqSeq != _loadSeq ||
+              userScope != WalletCacheService.resolveCurrentUserScope() ||
+              !state.hasData) {
+            return;
+          }
+          final budgetData = state.data!;
+          final budgets = <int, double>{};
+          final spent = <int, double>{};
+          for (final cb in budgetData.categoryBudgets) {
+            if (cb.budget > 0) {
+              budgets[cb.categoryId] = cb.budget;
+            }
+            spent[cb.categoryId] = cb.spent;
+          }
+          setState(() {
+            _categoryBudgets = budgets;
+            _categorySpent = spent;
+          });
+        }, onError: (_) {});
+
+    unawaited(() async {
+      try {
+        final groups = await CategoryGroupService.getGroups();
+        final groupMap = await CategoryGroupService.getCategoryGroupMappings();
+        if (!mounted ||
+            reqSeq != _loadSeq ||
+            userScope != WalletCacheService.resolveCurrentUserScope()) {
+          return;
+        }
+        setState(() {
+          _groups = groups;
+          _categoryGroupMap = groupMap;
+        });
+      } catch (_) {}
+    }());
+
+    await categoriesDone.future;
   }
 
   /// Pull-to-refresh entry point (keeps the current list on screen).
@@ -941,12 +1004,23 @@ class _CategoriesManagementScreenState
     );
   }
 
+  bool _guardOfflineMutation() {
+    if (!_isOffline) return false;
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    MessageService.showError(
+      context: context,
+      message: OfflineSessionService.formatOfflineMutationError(isAr),
+    );
+    return true;
+  }
+
   Future<void> _submitNewCategory({
     required String name,
     required int iconIndex,
     required BuildContext bottomSheetContext,
     String? groupId,
   }) async {
+    if (_guardOfflineMutation()) return;
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) {
       MessageService.showWarning(
@@ -993,6 +1067,7 @@ class _CategoriesManagementScreenState
     required BuildContext bottomSheetContext,
     String? groupId,
   }) async {
+    if (_guardOfflineMutation()) return;
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) {
       MessageService.showWarning(
@@ -1147,6 +1222,7 @@ class _CategoriesManagementScreenState
     required Category category,
     required BuildContext bottomSheetContext,
   }) async {
+    if (_guardOfflineMutation()) return;
     try {
       await _categoryRepository.deleteCategory(category.id);
       _categoryExpenseCounts.remove(category.id);
@@ -1168,6 +1244,7 @@ class _CategoriesManagementScreenState
   }
 
   void _confirmDeleteCategoryFromList(Category category) {
+    if (_guardOfflineMutation()) return;
     HapticFeedback.mediumImpact();
     final count = _categoryExpenseCounts[category.id] ?? 0;
     final isAr = Directionality.of(context) == TextDirection.rtl;
@@ -1247,6 +1324,51 @@ class _CategoriesManagementScreenState
     );
 
     final categoryListChildren = <Widget>[
+      if (_isOffline && _categories.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: isDarkMode
+                  ? const Color(0xFF1F1D18)
+                  : const Color(0xFFFFF8E8),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isDarkMode
+                    ? const Color(0xFF4A3B19)
+                    : const Color(0xFFF3D99B),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: 16,
+                  color: isDarkMode
+                      ? const Color(0xFFFBBF24)
+                      : const Color(0xFFB45309),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    OfflineSessionService.formatOfflineBanner(
+                      isAr: isRtl,
+                      lastUpdatedAt: _lastUpdatedAt,
+                    ),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: isDarkMode
+                          ? const Color(0xFFFDE68A)
+                          : const Color(0xFF92400E),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       // Large title that collapses into the AppBar while scrolling
       AnimatedBuilder(
         animation: _listScrollController,
@@ -1335,22 +1457,42 @@ class _CategoriesManagementScreenState
             dividerColor: dividerColor,
             isRtl: isRtl,
           ),
+      ] else if ((_usageFilter != 'all' || _searchQuery.trim().isNotEmpty) &&
+          categories.isEmpty) ...[
+        _searchQuery.trim().isNotEmpty
+            ? GlassContentUnavailableView.search(
+                query: _searchQuery,
+                onClear: () {
+                  _searchController.clear();
+                  setState(() => _searchQuery = '');
+                },
+              )
+            : GlassContentUnavailableView(
+                icon: CupertinoIcons.line_horizontal_3_decrease_circle,
+                title: isRtl
+                    ? 'لا توجد فئات مطابقة'
+                    : 'No matching categories',
+                actionLabel: isRtl ? 'عرض الكل' : 'Show All',
+                onAction: () => setState(() => _usageFilter = 'all'),
+              ),
       ] else ...[
         // Grouped mode (When user has created one or more groups)
         for (final group in _groups) ...[
-          Builder(
-            builder: (context) {
-              final groupCats = categories
-                  .where((c) => _categoryGroupMap[c.id] == group.id)
-                  .toList();
-              final icon =
-                  (group.iconIndex >= 0 &&
-                      group.iconIndex < _availableCategoryIcons.length)
-                  ? _availableCategoryIcons[group.iconIndex]
-                  : Icons.folder_rounded;
-              final isCollapsed = _collapsedGroupIds.contains(group.id);
+          if ((_usageFilter == 'all' && _searchQuery.trim().isEmpty) ||
+              categories.any((c) => _categoryGroupMap[c.id] == group.id)) ...[
+            Builder(
+              builder: (context) {
+                final groupCats = categories
+                    .where((c) => _categoryGroupMap[c.id] == group.id)
+                    .toList();
+                final icon =
+                    (group.iconIndex >= 0 &&
+                        group.iconIndex < _availableCategoryIcons.length)
+                    ? _availableCategoryIcons[group.iconIndex]
+                    : Icons.folder_rounded;
+                final isCollapsed = _collapsedGroupIds.contains(group.id);
 
-              return Column(
+                return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Group Header
@@ -1561,6 +1703,7 @@ class _CategoriesManagementScreenState
             },
           ),
           const SizedBox(height: 14),
+          ],
         ],
 
         // Ungrouped Section

@@ -5,6 +5,9 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
+import 'package:my_wallet/core/data/data_scope.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/shared_data_layer.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
@@ -84,8 +87,24 @@ class AnalyticsController extends ChangeNotifier {
   StreamSubscription<void>? _syncSub;
 
   void _onCurrencyPreferenceChanged() {
-    _currencyCode = SharedPrefs.currencyNotifier.value;
+    final nextCode = SharedPrefs.currencyNotifier.value.trim().toUpperCase();
+    final normalized = nextCode.isEmpty ? 'EGP' : nextCode;
+    final changed = normalized != _currencyCode || normalized != _wealthBaseCurrency;
+    _currencyCode = normalized;
+    if (!changed) {
+      _notify();
+      return;
+    }
+    _resetWealthInMemoryState(baseCurrency: normalized);
     _notify();
+    unawaited(_hydrateAndRefreshAfterCurrencyChange());
+  }
+
+  Future<void> _hydrateAndRefreshAfterCurrencyChange() async {
+    await _hydrateWealthFromCache();
+    if (_disposed) return;
+    _notify();
+    await _loadWealth(forceRefresh: true, includeHistory: true);
   }
 
   //#region Wealth State
@@ -173,6 +192,25 @@ class AnalyticsController extends ChangeNotifier {
   bool get isWealthHistoryPartial => wealthHistory?.isPartialHistory ?? false;
   List<String> get wealthHistoryPartialReasons =>
       wealthHistory?.partialReasonCodes ?? const [];
+
+  /// Concise offline/cache banner label including last update timestamp and completeness state.
+  String formatWealthOfflineNotice(bool isAr) {
+    final ts = _wealthLastUpdatedAt != null
+        ? DateFormat('d MMM, h:mm a').format(_wealthLastUpdatedAt!.toLocal())
+        : null;
+    final notes = <String>[];
+    if (isWealthHistoryPartial) {
+      notes.add(isAr ? 'بيانات غير مكتملة' : 'Incomplete history');
+    }
+    if (hasUnconvertedCurrencies) {
+      notes.add(isAr ? 'تحويل عملات غير مكتمل' : 'Unconverted currencies');
+    }
+    final tsPart = ts != null ? ' ($ts)' : '';
+    final notesPart = notes.isNotEmpty ? ' • ${notes.join(' · ')}' : '';
+    return isAr
+        ? 'تعذّر التحديث — عرض آخر بيانات محفوظة$tsPart$notesPart'
+        : 'Refresh failed — showing saved data$tsPart$notesPart';
+  }
 
   List<WealthItem> get assetsList => _assetsList;
   List<WealthItem> get debtList => _debtList;
@@ -352,16 +390,23 @@ class AnalyticsController extends ChangeNotifier {
     if (_wealthPeriod == period) return;
     _wealthPeriod = period;
     final range = period.apiRange;
+    final expectedScope = _activeUserScope;
+    final expectedCurrency = _wealthBaseCurrency;
 
     // Immediately hydrate cached history for this specific period if not in memory,
     // so switching periods never shows another period's chart.
     if (!_wealthHistoryByRange.containsKey(range)) {
       final cached = await WalletCacheService.getWealthHistory(
-        userScope: _activeUserScope,
-        baseCurrency: _wealthBaseCurrency,
+        userScope: expectedScope,
+        baseCurrency: expectedCurrency,
         range: range,
       );
-      if (cached != null && !_disposed && _wealthPeriod == period) {
+      if (cached != null &&
+          !_disposed &&
+          _wealthPeriod == period &&
+          expectedScope == _activeUserScope &&
+          expectedScope == WalletCacheService.resolveCurrentUserScope() &&
+          expectedCurrency == _wealthBaseCurrency) {
         final rawData = cached['data'];
         if (rawData is Map<String, dynamic>) {
           try {
@@ -607,6 +652,14 @@ class AnalyticsController extends ChangeNotifier {
   void _resetForUserSwitch(String newScope) {
     if (newScope == _activeUserScope) return;
     _activeUserScope = newScope;
+    final preferredCurrency = _currencyCode.trim().isEmpty
+        ? 'EGP'
+        : _currencyCode.trim().toUpperCase();
+    _resetWealthInMemoryState(baseCurrency: preferredCurrency);
+  }
+
+  void _resetWealthInMemoryState({required String baseCurrency}) {
+    _wealthRequestId++;
     _inFlightWealthLoad = null;
     _inFlightSummaryLoad = null;
     _inFlightHistoryLoads.clear();
@@ -620,7 +673,7 @@ class AnalyticsController extends ChangeNotifier {
     _deltaIsPositive = true;
     _hasReliableWealthDelta = false;
     _deltaStartDate = null;
-    _wealthBaseCurrency = 'EGP';
+    _wealthBaseCurrency = baseCurrency;
     _wealthConversionStatus = 'complete';
     _unconvertedCurrencies = const [];
     _isWealthFromCache = false;
@@ -645,12 +698,15 @@ class AnalyticsController extends ChangeNotifier {
   Future<void> _hydrateWealthFromCache() async {
     final scope = WalletCacheService.resolveCurrentUserScope();
     _resetForUserSwitch(scope);
+    final expectedCurrency = _wealthBaseCurrency;
 
     final snapshot = await WalletCacheService.getWealthSnapshot(
       userScope: scope,
+      baseCurrency: expectedCurrency,
     );
     if (_disposed || scope != _activeUserScope ||
-        scope != WalletCacheService.resolveCurrentUserScope()) {
+        scope != WalletCacheService.resolveCurrentUserScope() ||
+        expectedCurrency != _wealthBaseCurrency) {
       return;
     }
     if (snapshot != null && !_disposed) {
@@ -687,9 +743,11 @@ class AnalyticsController extends ChangeNotifier {
             presetRates: cachedRates,
             allowHomeFallback: false,
             expectedScope: scope,
+            expectedCurrency: expectedCurrency,
           );
           if (_disposed || scope != _activeUserScope ||
-              scope != WalletCacheService.resolveCurrentUserScope()) {
+              scope != WalletCacheService.resolveCurrentUserScope() ||
+              expectedCurrency != _wealthBaseCurrency) {
             return;
           }
           final savedAtStr = snapshot['savedAt']?.toString();
@@ -707,11 +765,12 @@ class AnalyticsController extends ChangeNotifier {
     final range = _wealthPeriod.apiRange;
     final historyCache = await WalletCacheService.getWealthHistory(
       userScope: scope,
-      baseCurrency: _wealthBaseCurrency,
+      baseCurrency: expectedCurrency,
       range: range,
     );
     if (_disposed || scope != _activeUserScope ||
-        scope != WalletCacheService.resolveCurrentUserScope()) {
+        scope != WalletCacheService.resolveCurrentUserScope() ||
+        expectedCurrency != _wealthBaseCurrency) {
       return;
     }
     if (historyCache != null && !_disposed) {
@@ -753,14 +812,26 @@ class AnalyticsController extends ChangeNotifier {
     _notify();
 
     final scope = _activeUserScope;
+    final expectedCurrency = _wealthBaseCurrency;
     try {
       final history = _wealthHistoryFetcher != null
           ? await _wealthHistoryFetcher(range).timeout(const Duration(seconds: 20))
-          : await _accountRepository
-                .getWealthHistory(range: range)
-                .timeout(const Duration(seconds: 20));
-      if (_disposed || scope != _activeUserScope ||
+          : await SharedDataLayer.instance.fetchCoordinated<WealthHistoryModel?>(
+              dedupKey: DataScope(
+                userScope: scope,
+                resource: 'wealth_history',
+                periodKey: range,
+                displayCurrency: expectedCurrency,
+              ).storageKey,
+              priority: RequestPriority.high,
+              fetcher: () => _accountRepository
+                  .getWealthHistory(range: range)
+                  .timeout(const Duration(seconds: 20)),
+            );
+      if (_disposed ||
+          scope != _activeUserScope ||
           scope != WalletCacheService.resolveCurrentUserScope() ||
+          expectedCurrency != _wealthBaseCurrency ||
           _historyRequestIds[range] != requestId) {
         return;
       }
@@ -846,21 +917,82 @@ class AnalyticsController extends ChangeNotifier {
       ));
     }
 
+    final expectedCurrency = _wealthBaseCurrency;
+
+    // These requests are independent. Start them together so a cold open does
+    // not wait for summary, then accounts, then goals in sequence.
+    Future<({List<AccountItem> accounts, bool isFromCache, Object? error})>
+    fetchAccounts() async {
+      try {
+        if (_accountsWithSourceFetcher != null) {
+          final result = await _accountsWithSourceFetcher();
+          return (
+            accounts: result.accounts,
+            isFromCache: result.isFromCache,
+            error: null,
+          );
+        }
+        if (_accountsFetcher != null) {
+          final accounts = await _accountsFetcher();
+          return (accounts: accounts, isFromCache: false, error: null);
+        }
+        final result = await SharedDataLayer.instance
+            .fetchCoordinated<({List<AccountItem> accounts, bool isFromCache})>(
+              dedupKey: DataScope(
+                userScope: currentScope,
+                resource: 'wealth_accounts',
+                displayCurrency: expectedCurrency,
+              ).storageKey,
+              priority: RequestPriority.critical,
+              fetcher: () => _accountRepository.getAccountsWithSource(),
+            );
+        return (
+          accounts: result.accounts,
+          isFromCache: result.isFromCache,
+          error: null,
+        );
+      } catch (error) {
+        return (accounts: <AccountItem>[], isFromCache: true, error: error);
+      }
+    }
+
+    Future<List<SavingsGoalModel>?> fetchGoals() async {
+      try {
+        return _savingsGoalsFetcher != null
+            ? await _savingsGoalsFetcher()
+            : await SavingsGoalRepository().getGoals();
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final accountsFuture = fetchAccounts();
+    final goalsFuture = fetchGoals();
+
     try {
       TotalWealthSummaryModel? backendSummary;
       var summaryFailed = false;
       try {
         backendSummary = _wealthSummaryFetcher != null
             ? await _wealthSummaryFetcher()
-            : await _accountRepository.getTotalWealthSummary();
+            : await SharedDataLayer.instance.fetchCoordinated<TotalWealthSummaryModel?>(
+                dedupKey: DataScope(
+                  userScope: currentScope,
+                  resource: 'wealth_summary',
+                  displayCurrency: expectedCurrency,
+                ).storageKey,
+                priority: RequestPriority.critical,
+                fetcher: () => _accountRepository.getTotalWealthSummary(),
+              );
+        summaryFailed = backendSummary == null;
       } catch (_) {
         backendSummary = null;
         summaryFailed = true;
       }
 
       final prefs = await SharedPreferences.getInstance();
-      final overridesJson = prefs.getString('wallet_override_balances');
-      final namesJson = prefs.getString('wallet_override_names');
+      final overridesJson = prefs.getString(WalletCacheService.scopedAccountKey('wallet_override_balances'));
+      final namesJson = prefs.getString(WalletCacheService.scopedAccountKey('wallet_override_names'));
 
       final overrides = <String, double>{};
       if (overridesJson != null) {
@@ -885,23 +1017,15 @@ class AnalyticsController extends ChangeNotifier {
       List<AccountItem> accounts = const [];
       bool isFromCache = false;
       bool accountsFetchFailed = false;
-      try {
-        if (_accountsWithSourceFetcher != null) {
-          final res = await _accountsWithSourceFetcher();
-          accounts = res.accounts;
-          isFromCache = res.isFromCache;
-        } else if (_accountsFetcher != null) {
-          accounts = await _accountsFetcher();
-          isFromCache = false;
-        } else {
-          final res = await _accountRepository.getAccountsWithSource();
-          accounts = res.accounts;
-          isFromCache = res.isFromCache;
-        }
-      } catch (e) {
+      final accountResult = await accountsFuture;
+      if (accountResult.error == null) {
+        accounts = accountResult.accounts;
+        isFromCache = accountResult.isFromCache;
+      } else {
+        final e = accountResult.error!;
         accountsFetchFailed = true;
         isFromCache = true;
-        final customAccountsJson = prefs.getString('wallet_custom_accounts');
+        final customAccountsJson = prefs.getString(WalletCacheService.scopedAccountKey('wallet_custom_accounts'));
         if (customAccountsJson != null) {
           try {
             final list = jsonDecode(customAccountsJson) as List<dynamic>;
@@ -925,36 +1049,35 @@ class AnalyticsController extends ChangeNotifier {
         }
       }
 
-      List<SavingsGoalModel> loadedGoals = const [];
-      try {
-        loadedGoals = _savingsGoalsFetcher != null
-            ? await _savingsGoalsFetcher()
-            : await SavingsGoalRepository().getGoals();
-      } catch (_) {
-        loadedGoals = accounts
-            .where((a) => a.isIndependentSavingsGoal && a.savingsGoalId != null)
-            .map(
-              (a) => SavingsGoalModel(
-                id: a.savingsGoalId!,
-                name: a.name,
-                currency: a.currency,
-                targetAmount: a.targetSavingsGoal ?? 0.0,
-                contributedAmount: a.balance,
-                totalContributedAmount: a.balance,
-                totalProgressAmount:
-                    a.balance +
-                    a.linkedCertificatesBalance +
-                    a.linkedGoldBalance,
-                linkedCertificatesBalance: a.linkedCertificatesBalance,
-                linkedGoldBalance: a.linkedGoldBalance,
-                targetDate: a.targetDate,
-              ),
-            )
-            .toList();
-      }
+      final fetchedGoals = await goalsFuture;
+      final List<SavingsGoalModel> loadedGoals =
+          fetchedGoals ??
+          accounts
+              .where(
+                (a) => a.isIndependentSavingsGoal && a.savingsGoalId != null,
+              )
+              .map(
+                (a) => SavingsGoalModel(
+                  id: a.savingsGoalId!,
+                  name: a.name,
+                  currency: a.currency,
+                  targetAmount: a.targetSavingsGoal ?? 0.0,
+                  contributedAmount: a.balance,
+                  totalContributedAmount: a.balance,
+                  totalProgressAmount:
+                      a.balance +
+                      a.linkedCertificatesBalance +
+                      a.linkedGoldBalance,
+                  linkedCertificatesBalance: a.linkedCertificatesBalance,
+                  linkedGoldBalance: a.linkedGoldBalance,
+                  targetDate: a.targetDate,
+                ),
+              )
+              .toList();
 
       if (_disposed || currentScope != _activeUserScope ||
           currentScope != WalletCacheService.resolveCurrentUserScope() ||
+          expectedCurrency != _wealthBaseCurrency ||
           requestId != _wealthRequestId) {
         return;
       }
@@ -976,19 +1099,22 @@ class AnalyticsController extends ChangeNotifier {
         names: names,
         allowHomeFallback: !accountsFetchFailed,
         expectedScope: currentScope,
+        expectedCurrency: expectedCurrency,
         expectedRequestId: requestId,
       );
 
       if (_disposed || currentScope != _activeUserScope ||
           currentScope != WalletCacheService.resolveCurrentUserScope() ||
+          expectedCurrency != _wealthBaseCurrency ||
           requestId != _wealthRequestId) {
         return;
       }
 
-      if (accountsFetchFailed && summaryFailed && !hasWealthData) {
+      if ((accountsFetchFailed || summaryFailed) && !hasWealthData) {
         _wealthLoadStatus = WealthLoadStatus.errorWithoutCache;
         _wealthError = 'Failed to load wealth data';
-      } else if (accountsFetchFailed && hasWealthData) {
+      } else if ((accountsFetchFailed || summaryFailed || isFromCache) &&
+          hasWealthData) {
         _wealthLoadStatus = WealthLoadStatus.errorWithCache;
         _wealthError = 'Showing saved data — refresh failed';
       } else {
@@ -1042,6 +1168,7 @@ class AnalyticsController extends ChangeNotifier {
     Map<String, double?>? presetRates,
     bool allowHomeFallback = true,
     String? expectedScope,
+    String? expectedCurrency,
     int? expectedRequestId,
   }) async {
     final baseCurrency = (backendSummary?.baseCurrency ?? 'EGP')
@@ -1395,6 +1522,8 @@ class AnalyticsController extends ChangeNotifier {
           (expectedScope != null &&
               (expectedScope != _activeUserScope ||
                expectedScope != WalletCacheService.resolveCurrentUserScope())) ||
+          (expectedCurrency != null &&
+              expectedCurrency != _wealthBaseCurrency) ||
           (expectedRequestId != null && expectedRequestId != _wealthRequestId)) {
         return rateCache;
       }

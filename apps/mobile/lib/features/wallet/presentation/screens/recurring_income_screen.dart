@@ -6,6 +6,10 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/api_error_handler.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
@@ -63,15 +67,20 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
   late final RecurringIncomeRepository _repo =
       widget.repository ?? RecurringIncomeRepository();
   StreamSubscription<void>? _syncSub;
+  StreamSubscription<ResourceState<RecurringIncomeOverview>>? _overviewSub;
 
   RecurringIncomeOverview? _overview;
   bool _isLoading = true;
+  bool _isOffline = false;
+  DateTime? _lastUpdatedAt;
   String? _errorMessage;
   int _reqSeq = 0;
+  String _activeUserScope = 'guest';
 
   @override
   void initState() {
     super.initState();
+    _activeUserScope = WalletCacheService.resolveCurrentUserScope();
     if (widget.initialOverview != null) {
       _overview = widget.initialOverview;
       _isLoading = false;
@@ -82,42 +91,94 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
       _loadOverview();
     }
     _syncSub = WalletDataSyncService.onDataChanged.listen((_) {
-      if (mounted) _loadOverview();
+      if (mounted) _loadOverview(forceRefresh: true);
     });
   }
 
   @override
   void dispose() {
     _syncSub?.cancel();
+    _overviewSub?.cancel();
     super.dispose();
   }
 
-  Future<void> _loadOverview() async {
+  Future<void> _loadOverview({bool forceRefresh = false}) async {
+    final userScope = WalletCacheService.resolveCurrentUserScope();
+    if (userScope != _activeUserScope) {
+      _activeUserScope = userScope;
+      _overview = null;
+      _isOffline = false;
+      _lastUpdatedAt = null;
+    }
     final seq = ++_reqSeq;
     setState(() {
       _isLoading = _overview == null;
       _errorMessage = null;
     });
 
-    try {
-      final data = await _repo.getOverview(
-        accountId: widget.accountId,
-        month: widget.cycleDate.month,
-        year: widget.cycleDate.year,
-      );
-      if (!mounted || seq != _reqSeq) return;
-      setState(() {
-        _overview = data;
-        _isLoading = false;
-        _errorMessage = null;
-      });
-    } catch (e) {
-      if (!mounted || seq != _reqSeq) return;
-      setState(() {
-        _isLoading = false;
-        if (_overview == null) _errorMessage = ApiErrorHandler.getErrorMessage(e, context);
-      });
-    }
+    await _overviewSub?.cancel();
+    if (!mounted) return;
+
+    final completer = Completer<void>();
+    _overviewSub = _repo
+        .loadOverviewSwr(
+          accountId: widget.accountId,
+          month: widget.cycleDate.month,
+          year: widget.cycleDate.year,
+          displayCurrency: widget.currency,
+          priority: RequestPriority.high,
+          forceRefresh: forceRefresh,
+        )
+        .listen(
+          (state) {
+            if (!mounted ||
+                seq != _reqSeq ||
+                userScope != WalletCacheService.resolveCurrentUserScope()) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            if (state.data != null) {
+              setState(() {
+                _overview = state.data;
+                _isLoading = false;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+                _errorMessage = null;
+              });
+            } else if (!state.isRefreshing) {
+              setState(() {
+                _isLoading = false;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+                if (_overview == null) {
+                  _errorMessage = state.error != null
+                      ? ApiErrorHandler.getErrorMessage(state.error!, context)
+                      : 'Failed to load recurring income';
+                }
+              });
+            }
+            if (!state.isRefreshing && !completer.isCompleted) {
+              completer.complete();
+            }
+          },
+          onError: (Object e) {
+            if (!mounted || seq != _reqSeq) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            setState(() {
+              _isLoading = false;
+              if (_overview == null) {
+                _errorMessage = ApiErrorHandler.getErrorMessage(e, context);
+              }
+            });
+            if (!completer.isCompleted) completer.complete();
+          },
+          onDone: () {
+            if (!completer.isCompleted) completer.complete();
+          },
+        );
+    return completer.future;
   }
 
   static IconData _resolveSourceIcon(int code) {
@@ -973,6 +1034,15 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                           return;
                         }
                       }
+                      if (_isOffline) {
+                        setDialogState(
+                          () => dialogError =
+                              OfflineSessionService.formatOfflineMutationError(
+                                isAr,
+                              ),
+                        );
+                        return;
+                      }
                       setDialogState(() {
                         saving = true;
                         dialogError = null;
@@ -1051,11 +1121,23 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
     );
 
     if (confirmed == true) {
+      if (_isOffline) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                OfflineSessionService.formatOfflineMutationError(isAr),
+              ),
+            ),
+          );
+        }
+        return;
+      }
       await _repo.deleteSource(
         id: source.id,
         deletePastTransactions: deletePast,
       );
-      if (mounted) _loadOverview();
+      if (mounted) _loadOverview(forceRefresh: true);
     }
   }
 
@@ -1214,6 +1296,38 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 48),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
+                    if (_isOffline && _overview != null) ...[
+                      Container(
+                        key: const ValueKey('recurring_income_offline_banner'),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(
+                            alpha: isDarkMode ? 0.14 : 0.12,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.amber.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Text(
+                          OfflineSessionService.formatOfflineBanner(
+                            isAr: isAr,
+                            lastUpdatedAt: _lastUpdatedAt,
+                          ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isDarkMode
+                                ? Colors.amber.shade200
+                                : Colors.amber.shade900,
+                          ),
+                        ),
+                      ),
+                    ],
                     // Summary Card
                     Container(
                       padding: const EdgeInsets.all(18),

@@ -5,8 +5,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
@@ -64,156 +69,245 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
   List<_IncomeFlowRow> _expenseRows = const [];
   List<_IncomeFlowRow> _incomeRows = const [];
   int _requestSeq = 0;
+  StreamSubscription<ResourceState<WalletSummary>>? _summarySub;
+  bool _isOffline = false;
+  DateTime? _lastUpdatedAt;
+  String _currencyCode = 'EGP';
+  String _activeUserScope = 'guest';
 
   @override
   void initState() {
     super.initState();
+    _currencyCode = widget.currency.trim().isEmpty
+        ? (SharedPrefs.currency ?? 'EGP')
+        : widget.currency.trim().toUpperCase();
+    _activeUserScope = WalletCacheService.resolveCurrentUserScope();
+    SharedPrefs.currencyNotifier.addListener(_onCurrencyChanged);
     final now = widget.nowOverride ?? DateTime.now();
     _selectedDate = widget.initialDate != null
         ? DateTime(widget.initialDate!.year, widget.initialDate!.month, 1)
         : DateTime(now.year, now.month, 1);
     _loadData();
     _syncSubscription = WalletDataSyncService.onDataChanged.listen((_) {
-      if (mounted) _loadData();
+      if (mounted) _loadData(forceRefresh: true);
     });
+  }
+
+  void _onCurrencyChanged() {
+    if (!mounted) return;
+    final next = SharedPrefs.currencyNotifier.value.trim().toUpperCase();
+    final normalized = next.isEmpty ? 'EGP' : next;
+    if (normalized == _currencyCode) return;
+    setState(() {
+      _currencyCode = normalized;
+      _summary = null;
+      _expenseRows = const [];
+      _incomeRows = const [];
+      _isOffline = false;
+      _lastUpdatedAt = null;
+      _errorMessage = null;
+    });
+    _loadData();
   }
 
   @override
   void dispose() {
+    SharedPrefs.currencyNotifier.removeListener(_onCurrencyChanged);
     _syncSubscription?.cancel();
+    _summarySub?.cancel();
     super.dispose();
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadData({bool forceRefresh = false}) async {
+    final userScope = WalletCacheService.resolveCurrentUserScope();
+    if (userScope != _activeUserScope) {
+      _activeUserScope = userScope;
+      _summary = null;
+      _expenseRows = const [];
+      _incomeRows = const [];
+      _isOffline = false;
+      _lastUpdatedAt = null;
+    }
     final reqSeq = ++_requestSeq;
+    final targetDate = _selectedDate;
+    final reqCurrency = _currencyCode;
+    final reqAccount = widget.initialAccountId;
+
     setState(() {
       _isLoading = _summary == null;
       _errorMessage = null;
     });
 
-    final fromDate = DateTime(_selectedDate.year, _selectedDate.month, 1);
+    await _summarySub?.cancel();
+    if (!mounted) return;
+
+    final fromDate = DateTime(targetDate.year, targetDate.month, 1);
     final toDate = DateTime(
-      _selectedDate.year,
-      _selectedDate.month + 1,
+      targetDate.year,
+      targetDate.month + 1,
       1,
     ).subtract(const Duration(milliseconds: 1));
 
-    try {
-      final summary = await _walletRepository
-          .getSummary(
-            fromDate: fromDate,
-            toDate: toDate,
-            accountId: widget.initialAccountId,
-          )
-          .timeout(const Duration(seconds: 20));
-      if (!mounted || reqSeq != _requestSeq) return;
-
-      final hasUncatExp = summary.expensesByCategory.any(
-        (c) => c.categoryId == 0,
-      );
-      final hasUncatInc = summary.incomeByCategory.any(
-        (c) => c.categoryId == 0,
-      );
-
-      List<WalletTransaction> uncatTxs = const [];
-      if (hasUncatExp || hasUncatInc) {
-        try {
-          final collected = <WalletTransaction>[];
-          int page = 1;
-          int totalPages = 1;
-          do {
-            final res = await _walletRepository.getTransactions(
-              page: page,
-              pageSize: 50,
-              accountId: widget.initialAccountId,
-              fromDate: fromDate,
-              toDate: toDate,
-            );
-            collected.addAll(res.transactions);
-            totalPages = res.totalPages;
-            page++;
-          } while (page <= totalPages);
-          if (!mounted || reqSeq != _requestSeq) return;
-          uncatTxs = collected
-              .where(
-                (t) =>
-                    (t.categoryId == null || t.categoryId == 0) &&
-                    !_isExcludedTag(t.tags),
-              )
-              .toList();
-        } catch (_) {}
-      }
-
-      List<_IncomeFlowRow> buildRows(
-        List<CategorySummary> cats, {
-        required bool isIncome,
-      }) {
-        final rows = <_IncomeFlowRow>[];
-        for (final cat in cats) {
-          if (cat.categoryId == 0) {
-            final matching = uncatTxs.where((t) {
-              final typeLower = t.type.toLowerCase();
-              final isDep = typeLower == 'deposit' || typeLower == 'income';
-              final isExp =
-                  typeLower == 'withdrawal' || typeLower == 'expense';
-              if (isIncome && !isDep) return false;
-              if (!isIncome && !isExp) return false;
-              if (t.tags?.toLowerCase().contains('refund') ?? false) {
-                return false;
-              }
-              return t.amount > 0;
-            }).toList();
-
-            if (matching.isNotEmpty) {
-              for (final tx in matching) {
-                final effAmount = isIncome
-                    ? tx.amount
-                    : tx.amount + math.max(0.0, tx.transferFee);
-                rows.add(
-                  _IncomeFlowRow(
-                    category: CategorySummary(
-                      categoryId: 0,
-                      categoryNameAr: tx.title,
-                      categoryNameEn: tx.title,
-                      total: effAmount,
-                      count: 1,
-                    ),
-                    standaloneTx: tx,
-                  ),
-                );
-              }
-              continue;
+    final completer = Completer<void>();
+    _summarySub = _walletRepository
+        .loadSummarySwr(
+          fromDate: fromDate,
+          toDate: toDate,
+          accountId: reqAccount,
+          displayCurrency: reqCurrency,
+          priority: RequestPriority.high,
+          forceRefresh: forceRefresh,
+        )
+        .listen(
+          (state) async {
+            if (!mounted ||
+                reqSeq != _requestSeq ||
+                targetDate != _selectedDate ||
+                reqCurrency != _currencyCode ||
+                reqAccount != widget.initialAccountId ||
+                userScope != WalletCacheService.resolveCurrentUserScope()) {
+              if (!completer.isCompleted) completer.complete();
+              return;
             }
-          }
-          rows.add(_IncomeFlowRow(category: cat));
-        }
-        rows.sort((a, b) => b.category.total.compareTo(a.category.total));
-        return rows;
-      }
 
-      final expenseRows = buildRows(
-        summary.expensesByCategory,
-        isIncome: false,
-      );
-      final incomeRows = buildRows(
-        summary.incomeByCategory,
-        isIncome: true,
-      );
+            final summary = state.data;
+            if (summary != null) {
+              final hasUncatExp = summary.expensesByCategory.any(
+                (c) => c.categoryId == 0,
+              );
+              final hasUncatInc = summary.incomeByCategory.any(
+                (c) => c.categoryId == 0,
+              );
 
-      setState(() {
-        _summary = summary;
-        _expenseRows = expenseRows;
-        _incomeRows = incomeRows;
-        _isLoading = false;
-        _errorMessage = null;
-      });
-    } catch (e) {
-      if (!mounted || reqSeq != _requestSeq) return;
-      setState(() {
-        _isLoading = false;
-        if (_summary == null) _errorMessage = e.toString();
-      });
-    }
+              List<WalletTransaction> uncatTxs = const [];
+              if ((hasUncatExp || hasUncatInc) && !state.isOffline) {
+                try {
+                  final collected = <WalletTransaction>[];
+                  int page = 1;
+                  int totalPages = 1;
+                  do {
+                    final res = await _walletRepository.getTransactions(
+                      page: page,
+                      pageSize: 50,
+                      accountId: reqAccount,
+                      fromDate: fromDate,
+                      toDate: toDate,
+                    );
+                    collected.addAll(res.transactions);
+                    totalPages = res.totalPages;
+                    page++;
+                  } while (page <= totalPages);
+                  if (!mounted || reqSeq != _requestSeq) {
+                    if (!completer.isCompleted) completer.complete();
+                    return;
+                  }
+                  uncatTxs = collected
+                      .where(
+                        (t) =>
+                            (t.categoryId == null || t.categoryId == 0) &&
+                            !_isExcludedTag(t.tags),
+                      )
+                      .toList();
+                } catch (_) {}
+              }
+
+              List<_IncomeFlowRow> buildRows(
+                List<CategorySummary> cats, {
+                required bool isIncome,
+              }) {
+                final rows = <_IncomeFlowRow>[];
+                for (final cat in cats) {
+                  if (cat.categoryId == 0) {
+                    final matching = uncatTxs.where((t) {
+                      final typeLower = t.type.toLowerCase();
+                      final isDep =
+                          typeLower == 'deposit' || typeLower == 'income';
+                      final isExp =
+                          typeLower == 'withdrawal' || typeLower == 'expense';
+                      if (isIncome && !isDep) return false;
+                      if (!isIncome && !isExp) return false;
+                      if (t.tags?.toLowerCase().contains('refund') ?? false) {
+                        return false;
+                      }
+                      return t.amount > 0;
+                    }).toList();
+
+                    if (matching.isNotEmpty) {
+                      for (final tx in matching) {
+                        final effAmount = isIncome
+                            ? tx.amount
+                            : tx.amount + math.max(0.0, tx.transferFee);
+                        rows.add(
+                          _IncomeFlowRow(
+                            category: CategorySummary(
+                              categoryId: 0,
+                              categoryNameAr: tx.title,
+                              categoryNameEn: tx.title,
+                              total: effAmount,
+                              count: 1,
+                            ),
+                            standaloneTx: tx,
+                          ),
+                        );
+                      }
+                      continue;
+                    }
+                  }
+                  rows.add(_IncomeFlowRow(category: cat));
+                }
+                rows.sort((a, b) => b.category.total.compareTo(a.category.total));
+                return rows;
+              }
+
+              final expenseRows = buildRows(
+                summary.expensesByCategory,
+                isIncome: false,
+              );
+              final incomeRows = buildRows(
+                summary.incomeByCategory,
+                isIncome: true,
+              );
+
+              setState(() {
+                _summary = summary;
+                _expenseRows = expenseRows;
+                _incomeRows = incomeRows;
+                _isLoading = false;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+                _errorMessage = null;
+              });
+            } else if (!state.isRefreshing) {
+              setState(() {
+                _isLoading = false;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+                if (_summary == null) {
+                  _errorMessage = state.error?.toString() ?? 'Failed to load summary';
+                }
+              });
+            }
+
+            if (!state.isRefreshing && !completer.isCompleted) {
+              completer.complete();
+            }
+          },
+          onError: (Object e) {
+            if (!mounted || reqSeq != _requestSeq) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            setState(() {
+              _isLoading = false;
+              if (_summary == null) _errorMessage = e.toString();
+            });
+            if (!completer.isCompleted) completer.complete();
+          },
+          onDone: () {
+            if (!completer.isCompleted) completer.complete();
+          },
+        );
+    return completer.future;
   }
 
   bool _isExcludedTag(String? tags) {
@@ -538,6 +632,39 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 48),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
+                    if (_isOffline) ...[
+                      Container(
+                        key: const ValueKey('income_breakdown_offline_banner'),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(
+                            alpha: isDarkMode ? 0.14 : 0.12,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.amber.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Text(
+                          OfflineSessionService.formatOfflineBanner(
+                            isAr: isAr,
+                            lastUpdatedAt: _lastUpdatedAt,
+                            isPartial: summary?.hasUnconvertedCurrencies ?? false,
+                          ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isDarkMode
+                                ? Colors.amber.shade200
+                                : Colors.amber.shade900,
+                          ),
+                        ),
+                      ),
+                    ],
                     if (summary?.hasUnconvertedCurrencies == true) ...[
                       Container(
                         margin: const EdgeInsets.only(bottom: 12),

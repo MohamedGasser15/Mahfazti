@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
 /// Production-grade executive spline chart powered by `fl_chart`.
@@ -69,14 +70,16 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.2,
-                  color: widget.lineColor.withValues(alpha: 0.75),
-                ),
-              ),
+              Theme.of(context).platform == TargetPlatform.iOS
+                  ? CupertinoActivityIndicator(radius: 11, color: mutedColor)
+                  : SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: widget.lineColor.withValues(alpha: 0.75),
+                      ),
+                    ),
               const SizedBox(height: 10),
               Text(
                 isAr ? 'جارٍ تحميل سجل الثروة...' : 'Loading wealth history...',

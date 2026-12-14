@@ -5,9 +5,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/account_repository.dart';
@@ -59,26 +63,64 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
   double _usualByNow = 0.0;
   double _onTrackFor = 0.0;
   int? _selectedDayIndex;
+  bool _isOffline = false;
+  bool _isPartialData = false;
+  DateTime? _lastUpdatedAt;
+  String _currencyCode = 'EGP';
+  String _activeUserScope = 'guest';
+  String? _loadedPaceScopeKey;
 
   @override
   void initState() {
     super.initState();
+    _currencyCode = widget.currency.trim().isEmpty
+        ? (SharedPrefs.currency ?? 'EGP')
+        : widget.currency.trim().toUpperCase();
+    _activeUserScope = WalletCacheService.resolveCurrentUserScope();
+    SharedPrefs.currencyNotifier.addListener(_onCurrencyChanged);
     final now = widget.nowOverride ?? DateTime.now();
     _selectedDate = widget.initialDate != null
         ? DateTime(widget.initialDate!.year, widget.initialDate!.month, 1)
         : DateTime(now.year, now.month, 1);
     _selectedAccountId = widget.initialAccountId;
-    _initialize();
+    if (widget.initialAllAccounts || widget.initialAccountId != null) {
+      // The Home card already supplied the scope; cached spending can render
+      // while account names refresh independently.
+      unawaited(_loadPaceData());
+      unawaited(_loadAccounts(selectDefaultMain: false));
+    } else {
+      _initialize();
+    }
     _syncSubscription = WalletDataSyncService.onDataChanged.listen((_) {
       if (mounted) {
         _loadAccounts(selectDefaultMain: false);
-        _loadPaceData();
+        _loadPaceData(forceRefresh: true);
       }
     });
   }
 
+  void _onCurrencyChanged() {
+    if (!mounted) return;
+    final next = SharedPrefs.currencyNotifier.value.trim().toUpperCase();
+    final normalized = next.isEmpty ? 'EGP' : next;
+    if (normalized == _currencyCode) return;
+    setState(() {
+      _currencyCode = normalized;
+      _dailyTotals = const [];
+      _soFar = 0.0;
+      _usualByNow = 0.0;
+      _onTrackFor = 0.0;
+      _isOffline = false;
+      _isPartialData = false;
+      _lastUpdatedAt = null;
+      _errorMessage = null;
+    });
+    _loadPaceData();
+  }
+
   @override
   void dispose() {
+    SharedPrefs.currencyNotifier.removeListener(_onCurrencyChanged);
     _syncSubscription?.cancel();
     super.dispose();
   }
@@ -129,33 +171,113 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
 
   double _round2(double v) => (v * 100).roundToDouble() / 100;
 
-  Future<List<WalletTransaction>> _fetchAllMonthTransactions(
+  Future<({List<WalletTransaction> transactions, bool isOffline, bool isPartial, DateTime? lastUpdatedAt})>
+      _fetchAllMonthTransactions(
     DateTime monthStart,
     DateTime monthEnd,
-    int? accountId,
-  ) async {
-    final collected = <WalletTransaction>[];
-    int page = 1;
-    int totalPages = 1;
-    do {
-      final res = await _walletRepository.getTransactions(
-        page: page,
-        pageSize: 50,
-        accountId: accountId,
+    int? accountId, {
+    bool forceRefresh = false,
+  }) async {
+    TransactionListResponse? firstPage;
+    var isOffline = false;
+    DateTime? updatedAt;
+    await for (final state in _walletRepository.loadTransactionsSwr(
+      page: 1,
+      pageSize: 50,
+      accountId: accountId,
+      fromDate: monthStart,
+      toDate: monthEnd,
+      displayCurrency: _currencyCode,
+      priority: RequestPriority.high,
+      forceRefresh: forceRefresh,
+    )) {
+      if (state.data != null) {
+        firstPage = state.data;
+        updatedAt = state.updatedAt;
+      }
+      isOffline = state.isOffline;
+      if (!state.isRefreshing) break;
+    }
+
+    if (firstPage == null) {
+      throw Exception('Failed to load daily spending');
+    }
+
+    final collected = <WalletTransaction>[...firstPage.transactions];
+    var isPartial = false;
+    if (isOffline && firstPage.totalPages > 1) {
+      final cachedWindow = await _walletRepository.readCachedTransactionWindow(
         fromDate: monthStart,
         toDate: monthEnd,
+        accountId: accountId,
+        displayCurrency: _currencyCode,
       );
-      collected.addAll(res.transactions);
-      totalPages = res.totalPages;
-      page++;
-    } while (page <= totalPages);
-    return collected;
+      if (cachedWindow == null) {
+        isPartial = true;
+      } else {
+        collected
+          ..clear()
+          ..addAll(cachedWindow);
+      }
+    } else if (firstPage.totalPages > 1) {
+      for (int page = 2; page <= firstPage.totalPages; page++) {
+        TransactionListResponse? res;
+        await for (final state in _walletRepository.loadTransactionsSwr(
+          page: page,
+          pageSize: 50,
+          accountId: accountId,
+          fromDate: monthStart,
+          toDate: monthEnd,
+          displayCurrency: _currencyCode,
+          priority: RequestPriority.high,
+          forceRefresh: forceRefresh,
+        )) {
+          if (state.data != null) res = state.data;
+          isOffline = isOffline || state.isOffline;
+        }
+        if (res == null) {
+          isPartial = true;
+          break;
+        }
+        collected.addAll(res.transactions);
+      }
+    }
+    return (
+      transactions: collected,
+      isOffline: isOffline,
+      isPartial: isPartial,
+      lastUpdatedAt: updatedAt,
+    );
   }
 
-  Future<void> _loadPaceData() async {
+  Future<void> _loadPaceData({bool forceRefresh = false}) async {
+    final userScope = WalletCacheService.resolveCurrentUserScope();
+    if (userScope != _activeUserScope) {
+      _activeUserScope = userScope;
+      _dailyTotals = const [];
+      _soFar = 0.0;
+      _usualByNow = 0.0;
+      _onTrackFor = 0.0;
+      _isOffline = false;
+      _isPartialData = false;
+      _lastUpdatedAt = null;
+    }
     final reqSeq = ++_requestSeq;
+    final reqDate = _selectedDate;
+    final reqAccount = _selectedAccountId;
+    final reqCurrency = _currencyCode;
+    final paceScopeKey = '${userScope}_${reqDate.year}_${reqDate.month}'
+        '_${reqAccount ?? 'all'}_$reqCurrency';
+    if (_loadedPaceScopeKey != paceScopeKey) {
+      _dailyTotals = const [];
+      _soFar = 0.0;
+      _usualByNow = 0.0;
+      _onTrackFor = 0.0;
+      _lastUpdatedAt = null;
+      _isPartialData = false;
+    }
     setState(() {
-      _isLoading = true;
+      _isLoading = _dailyTotals.isEmpty;
       _errorMessage = null;
       _selectedDayIndex = null;
     });
@@ -176,6 +298,34 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
       59,
       999,
     );
+
+    final cachedCurrent = await _walletRepository.readCachedTransactionWindow(
+      fromDate: currentStart,
+      toDate: currentEnd,
+      accountId: reqAccount,
+      displayCurrency: reqCurrency,
+    );
+    if (cachedCurrent != null &&
+        mounted &&
+        reqSeq == _requestSeq &&
+        reqDate == _selectedDate &&
+        reqAccount == _selectedAccountId &&
+        reqCurrency == _currencyCode &&
+        userScope == WalletCacheService.resolveCurrentUserScope()) {
+      final cachedDaily = DailySpendingMath.dailyNetTotals(
+        cachedCurrent,
+        month: currentStart,
+        throughDay: currentDay,
+        accountId: reqAccount,
+      );
+      setState(() {
+        _dailyTotals = cachedDaily;
+        _soFar = DailySpendingMath.sum(cachedDaily);
+        _onTrackFor = _round2((_soFar / currentDay) * daysInMonth);
+        _isLoading = false;
+        _loadedPaceScopeKey = paceScopeKey;
+      });
+    }
 
     try {
       final prev1Month = DateTime(_selectedDate.year, _selectedDate.month - 1, 1);
@@ -204,37 +354,118 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
         999,
       );
 
+      if (cachedCurrent != null) {
+        final cachedPrior = await Future.wait([
+          _walletRepository.readCachedTransactionWindow(
+            fromDate: prev1Month,
+            toDate: prev1End,
+            accountId: reqAccount,
+            displayCurrency: reqCurrency,
+          ),
+          _walletRepository.readCachedTransactionWindow(
+            fromDate: prev2Month,
+            toDate: prev2End,
+            accountId: reqAccount,
+            displayCurrency: reqCurrency,
+          ),
+        ]);
+        if (mounted &&
+            reqSeq == _requestSeq &&
+            _loadedPaceScopeKey == paceScopeKey) {
+          final priorTotals = <double>[];
+          for (var i = 0; i < cachedPrior.length; i++) {
+            final transactions = cachedPrior[i];
+            if (transactions == null) continue;
+            final total = DailySpendingMath.sum(
+              DailySpendingMath.dailyNetTotals(
+                transactions,
+                month: i == 0 ? prev1Month : prev2Month,
+                throughDay: i == 0 ? prev1CapDay : prev2CapDay,
+                accountId: reqAccount,
+              ),
+            );
+            if (total > 0) priorTotals.add(total);
+          }
+          if (priorTotals.isNotEmpty) {
+            setState(() => _usualByNow = _round2(
+                  priorTotals.fold<double>(0, (sum, value) => sum + value) /
+                      priorTotals.length,
+                ));
+          }
+        }
+      }
+
       final results = await Future.wait([
-        _fetchAllMonthTransactions(currentStart, currentEnd, _selectedAccountId),
-        _fetchAllMonthTransactions(prev1Month, prev1End, _selectedAccountId),
-        _fetchAllMonthTransactions(prev2Month, prev2End, _selectedAccountId),
+        _fetchAllMonthTransactions(
+          currentStart,
+          currentEnd,
+          reqAccount,
+          forceRefresh: forceRefresh,
+        ),
+        _fetchAllMonthTransactions(
+          prev1Month,
+          prev1End,
+          reqAccount,
+          forceRefresh: forceRefresh,
+        ).catchError(
+          (_) => (
+            transactions: <WalletTransaction>[],
+            isOffline: false,
+            isPartial: true,
+            lastUpdatedAt: null,
+          ),
+        ),
+        _fetchAllMonthTransactions(
+          prev2Month,
+          prev2End,
+          reqAccount,
+          forceRefresh: forceRefresh,
+        ).catchError(
+          (_) => (
+            transactions: <WalletTransaction>[],
+            isOffline: false,
+            isPartial: true,
+            lastUpdatedAt: null,
+          ),
+        ),
       ]);
 
-      if (!mounted || reqSeq != _requestSeq) return;
+      if (!mounted ||
+          reqSeq != _requestSeq ||
+          reqDate != _selectedDate ||
+          reqAccount != _selectedAccountId ||
+          reqCurrency != _currencyCode ||
+          userScope != WalletCacheService.resolveCurrentUserScope()) {
+        return;
+      }
+
+      final currentRes = results[0];
+      final prev1Txs = results[1].transactions;
+      final prev2Txs = results[2].transactions;
 
       final dailyList = DailySpendingMath.dailyNetTotals(
-        results[0],
+        currentRes.transactions,
         month: currentStart,
         throughDay: currentDay,
-        accountId: _selectedAccountId,
+        accountId: reqAccount,
       );
       final soFar = DailySpendingMath.sum(dailyList);
 
-      final prev1Total = results[1].isEmpty
+      final prev1Total = prev1Txs.isEmpty
           ? 0.0
           : DailySpendingMath.sum(DailySpendingMath.dailyNetTotals(
-              results[1],
+              prev1Txs,
               month: prev1Month,
               throughDay: prev1CapDay,
-              accountId: _selectedAccountId,
+              accountId: reqAccount,
             ));
-      final prev2Total = results[2].isEmpty
+      final prev2Total = prev2Txs.isEmpty
           ? 0.0
           : DailySpendingMath.sum(DailySpendingMath.dailyNetTotals(
-              results[2],
+              prev2Txs,
               month: prev2Month,
               throughDay: prev2CapDay,
-              accountId: _selectedAccountId,
+              accountId: reqAccount,
             ));
 
       final activePriorTotals = <double>[];
@@ -257,7 +488,11 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
         _usualByNow = usualByNow;
         _onTrackFor = onTrackFor;
         _isLoading = false;
+        _isOffline = currentRes.isOffline;
+        _isPartialData = results.any((result) => result.isPartial);
+        _lastUpdatedAt = currentRes.lastUpdatedAt;
         _errorMessage = null;
+        _loadedPaceScopeKey = paceScopeKey;
       });
     } catch (e) {
       if (!mounted || reqSeq != _requestSeq) return;
@@ -369,6 +604,43 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
               ),
             ),
 
+            if (_isOffline && _dailyTotals.isNotEmpty)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                sliver: SliverToBoxAdapter(
+                  child: Container(
+                    key: const ValueKey('daily_spending_offline_banner'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withValues(
+                        alpha: isDarkMode ? 0.14 : 0.12,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: Colors.amber.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Text(
+                      OfflineSessionService.formatOfflineBanner(
+                        isAr: isAr,
+                        lastUpdatedAt: _lastUpdatedAt,
+                        isPartial: _isPartialData,
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: isDarkMode
+                            ? Colors.amber.shade200
+                            : Colors.amber.shade900,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
             // Main Pace Card
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -401,7 +673,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                             child: CircularProgressIndicator.adaptive(),
                           ),
                         )
-                      : _errorMessage != null
+                      : _errorMessage != null && _dailyTotals.isEmpty
                       ? Padding(
                           padding: const EdgeInsets.symmetric(vertical: 48),
                           child: Column(
@@ -739,11 +1011,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
       return const SizedBox(height: 150);
     }
 
-    final maxVal = math.max(
-      usualDaily * 1.2,
-      _dailyTotals.reduce(math.max),
-    );
-    final safeMax = maxVal > 0 ? maxVal : 1.0;
+    final safeMax = DailySpendingMath.chartScale(_dailyTotals, usualDaily);
     const chartHeight = 156.0;
     final rawLineBottom = ((usualDaily / safeMax).clamp(0.0, 1.0)) * chartHeight;
     final usualLineBottom = usualDaily > 0
@@ -841,7 +1109,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                             }
                             final isSelected = _selectedDayIndex == i;
                             final isAboveUsual = val > usualDaily && usualDaily > 0;
-                            final h = ((val / safeMax).clamp(0.04, 1.0)) *
+                            final h = DailySpendingMath.barFraction(val, safeMax) *
                                 chartHeight;
 
                             final barColor = isSelected

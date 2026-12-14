@@ -4,8 +4,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/wallet/data/models/wallet_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.dart';
@@ -48,26 +53,53 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
   late final WalletRepository _walletRepository =
       widget.walletRepository ?? WalletRepository();
   StreamSubscription<void>? _syncSubscription;
+  StreamSubscription<ResourceState<WalletSummary>>? _summarySub;
   late DateTime _selectedDate;
 
   bool _isLoading = true;
+  bool _isOffline = false;
+  DateTime? _lastUpdatedAt;
   String? _errorMessage;
   WalletSummary? _summary;
   List<_CycleSummaryItem> _cycles = const [];
   bool _hasPriorCycleData = false;
   int _requestSeq = 0;
+  String _currencyCode = 'EGP';
+  String _activeUserScope = 'guest';
+  String _loadedScopeKey = '';
 
   @override
   void initState() {
     super.initState();
+    _currencyCode = widget.currency.trim().isEmpty
+        ? (SharedPrefs.currency ?? 'EGP')
+        : widget.currency.trim().toUpperCase();
+    _activeUserScope = WalletCacheService.resolveCurrentUserScope();
+    SharedPrefs.currencyNotifier.addListener(_onCurrencyChanged);
     final now = widget.nowOverride ?? DateTime.now();
     _selectedDate = widget.initialDate != null
         ? DateTime(widget.initialDate!.year, widget.initialDate!.month, 1)
         : DateTime(now.year, now.month, 1);
     _loadData();
     _syncSubscription = WalletDataSyncService.onDataChanged.listen((_) {
-      if (mounted) _loadData();
+      if (mounted) _loadData(forceRefresh: true);
     });
+  }
+
+  void _onCurrencyChanged() {
+    if (!mounted) return;
+    final next = SharedPrefs.currencyNotifier.value.trim().toUpperCase();
+    final normalized = next.isEmpty ? 'EGP' : next;
+    if (normalized == _currencyCode) return;
+    setState(() {
+      _currencyCode = normalized;
+      _summary = null;
+      _cycles = const [];
+      _isOffline = false;
+      _lastUpdatedAt = null;
+      _errorMessage = null;
+    });
+    _loadData();
   }
 
   @override
@@ -90,77 +122,164 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
 
   @override
   void dispose() {
+    SharedPrefs.currencyNotifier.removeListener(_onCurrencyChanged);
     _syncSubscription?.cancel();
+    _summarySub?.cancel();
     super.dispose();
   }
 
-  Future<WalletSummary> _fetchMonthSummary(DateTime month) {
+  Future<WalletSummary?> _fetchMonthSummary(
+    DateTime month, {
+    bool forceRefresh = false,
+  }) async {
     final fromDate = DateTime(month.year, month.month, 1);
     final toDate = DateTime(
       month.year,
       month.month + 1,
       1,
     ).subtract(const Duration(milliseconds: 1));
-    return _walletRepository.getSummary(
+    WalletSummary? latest;
+    await for (final state in _walletRepository.loadSummarySwr(
       fromDate: fromDate,
       toDate: toDate,
       accountId: widget.initialAccountId,
-    );
+      displayCurrency: _currencyCode,
+      priority: RequestPriority.low,
+      forceRefresh: forceRefresh,
+    )) {
+      if (state.data != null) latest = state.data;
+      if (!state.isRefreshing) break;
+    }
+    return latest;
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadData({bool forceRefresh = false}) async {
+    final userScope = WalletCacheService.resolveCurrentUserScope();
+    final targetDate = _selectedDate;
+    final reqCurrency = _currencyCode;
+    final reqAccount = widget.initialAccountId;
+    final scopeKey =
+        '${userScope}_${targetDate.year}_${targetDate.month}_${reqAccount ?? 'all'}_$reqCurrency';
+    if (userScope != _activeUserScope || _loadedScopeKey != scopeKey) {
+      _activeUserScope = userScope;
+      _loadedScopeKey = scopeKey;
+      _summary = null;
+      _cycles = const [];
+      _lastUpdatedAt = null;
+      _isOffline = false;
+    }
     final reqSeq = ++_requestSeq;
+
     setState(() {
       _isLoading = _summary == null;
       _errorMessage = null;
     });
 
-    final prev1 = DateTime(_selectedDate.year, _selectedDate.month - 1, 1);
-    final prev2 = DateTime(_selectedDate.year, _selectedDate.month - 2, 1);
-    final prev3 = DateTime(_selectedDate.year, _selectedDate.month - 3, 1);
+    unawaited(_summarySub?.cancel());
+    if (!mounted) return;
 
-    const emptySummary = WalletSummary(
-      totalIncome: 0,
-      totalExpenses: 0,
-      netSavings: 0,
-      expensesByCategory: [],
-      incomeByCategory: [],
-      transactionCount: 0,
-    );
+    final fromDate = DateTime(targetDate.year, targetDate.month, 1);
+    final toDate = DateTime(
+      targetDate.year,
+      targetDate.month + 1,
+      1,
+    ).subtract(const Duration(milliseconds: 1));
+    final prev1 = DateTime(targetDate.year, targetDate.month - 1, 1);
+    final prev2 = DateTime(targetDate.year, targetDate.month - 2, 1);
+    final prev3 = DateTime(targetDate.year, targetDate.month - 3, 1);
 
-    try {
-      final results = await Future.wait([
-        _fetchMonthSummary(_selectedDate),
-        _fetchMonthSummary(prev1).catchError((_) => emptySummary),
-        _fetchMonthSummary(prev2).catchError((_) => emptySummary),
-        _fetchMonthSummary(prev3).catchError((_) => emptySummary),
-      ]);
-      if (!mounted || reqSeq != _requestSeq) return;
+    final priorFuture = Future.wait([
+      _fetchMonthSummary(prev1, forceRefresh: forceRefresh),
+      _fetchMonthSummary(prev2, forceRefresh: forceRefresh),
+      _fetchMonthSummary(prev3, forceRefresh: forceRefresh),
+    ]);
 
-      final allFour = [
-        _CycleSummaryItem(month: prev3, summary: results[3]),
-        _CycleSummaryItem(month: prev2, summary: results[2]),
-        _CycleSummaryItem(month: prev1, summary: results[1]),
-        _CycleSummaryItem(month: _selectedDate, summary: results[0]),
-      ];
-      final hasPrior = [results[1], results[2], results[3]].any(
-        (s) => s.totalIncome > 0 || s.totalExpenses > 0,
-      );
+    final completer = Completer<void>();
+    _summarySub = _walletRepository
+        .loadSummarySwr(
+          fromDate: fromDate,
+          toDate: toDate,
+          accountId: reqAccount,
+          displayCurrency: reqCurrency,
+          priority: RequestPriority.high,
+          forceRefresh: forceRefresh,
+        )
+        .listen(
+          (state) async {
+            if (!mounted ||
+                reqSeq != _requestSeq ||
+                targetDate != _selectedDate ||
+                reqCurrency != _currencyCode ||
+                reqAccount != widget.initialAccountId ||
+                userScope != WalletCacheService.resolveCurrentUserScope()) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
 
-      setState(() {
-        _summary = results[0];
-        _cycles = allFour;
-        _hasPriorCycleData = hasPrior;
-        _isLoading = false;
-        _errorMessage = null;
-      });
-    } catch (e) {
-      if (!mounted || reqSeq != _requestSeq) return;
-      setState(() {
-        _isLoading = false;
-        if (_summary == null) _errorMessage = e.toString();
-      });
-    }
+            if (state.data != null) {
+              setState(() {
+                _summary = state.data;
+                _cycles = [
+                  _CycleSummaryItem(month: targetDate, summary: state.data!),
+                ];
+                _isLoading = false;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+                _errorMessage = null;
+              });
+              final prior = await priorFuture;
+              if (!mounted || reqSeq != _requestSeq) {
+                if (!completer.isCompleted) completer.complete();
+                return;
+              }
+              final allFour = [
+                if (prior[2] != null)
+                  _CycleSummaryItem(month: prev3, summary: prior[2]!),
+                if (prior[1] != null)
+                  _CycleSummaryItem(month: prev2, summary: prior[1]!),
+                if (prior[0] != null)
+                  _CycleSummaryItem(month: prev1, summary: prior[0]!),
+                _CycleSummaryItem(month: targetDate, summary: _summary!),
+              ];
+              final hasPrior = prior.any(
+                (s) =>
+                    s != null && (s.totalIncome > 0 || s.totalExpenses > 0),
+              );
+              setState(() {
+                _cycles = allFour;
+                _hasPriorCycleData = hasPrior;
+              });
+            } else if (!state.isRefreshing) {
+              setState(() {
+                _isLoading = false;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+                if (_summary == null) {
+                  _errorMessage = state.error?.toString() ?? 'Failed to load summary';
+                }
+              });
+            }
+
+            if (!state.isRefreshing && !completer.isCompleted) {
+              completer.complete();
+            }
+          },
+          onError: (Object e) {
+            if (!mounted || reqSeq != _requestSeq) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            setState(() {
+              _isLoading = false;
+              if (_summary == null) _errorMessage = e.toString();
+            });
+            if (!completer.isCompleted) completer.complete();
+          },
+          onDone: () {
+            if (!completer.isCompleted) completer.complete();
+          },
+        );
+    return completer.future;
   }
 
   String _formatAmount(double amount) {
@@ -336,6 +455,40 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 48),
                 sliver: SliverList(
                   delegate: SliverChildListDelegate([
+                    if (_isOffline) ...[
+                      Container(
+                        key: const ValueKey('money_flow_offline_banner'),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.withValues(
+                            alpha: isDarkMode ? 0.14 : 0.12,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.amber.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Text(
+                          OfflineSessionService.formatOfflineBanner(
+                            isAr: isAr,
+                            lastUpdatedAt: _lastUpdatedAt,
+                            isPartial:
+                                _summary?.hasUnconvertedCurrencies ?? false,
+                          ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: isDarkMode
+                                ? Colors.amber.shade200
+                                : Colors.amber.shade900,
+                          ),
+                        ),
+                      ),
+                    ],
                     if (_summary?.hasUnconvertedCurrencies == true) ...[
                       Container(
                         margin: const EdgeInsets.only(bottom: 12),
