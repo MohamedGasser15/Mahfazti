@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:my_wallet/core/constants/app_constants.dart';
+import 'package:my_wallet/core/data/data_scope.dart';
 import 'package:my_wallet/core/services/api_service.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/features/wallet/data/repositories/ai_financial_repository.dart';
 
 /// A single chat message.
@@ -53,102 +55,202 @@ class AskConversation {
       );
 }
 
-/// Chat history manager connected to AI repository with local persistence.
+/// Chat history manager connected to AI repository with user-isolated local
+/// persistence.
 class AskHistoryStore {
   AskHistoryStore._();
 
-  static final List<AskConversation> items = <AskConversation>[];
+  static final List<AskConversation> _items = <AskConversation>[];
   static final AiFinancialRepository _aiRepo = AiFinancialRepository();
-  static const String _storageKey = 'ask_history_conversations_v2';
-  static bool _loadedFromPrefs = false;
 
-  static Future<void> loadLocalCache() async {
-    if (_loadedFromPrefs) return;
+  /// Legacy shared key from before per-user isolation. Never attributed to any
+  /// user without ownership proof and never silently deleted.
+  static const String legacySharedStorageKey = 'ask_history_conversations_v2';
+  static const String _scopedKeyPrefix = 'ask_history_conversations_v3_';
+
+  static String? _loadedUserScope;
+  static Future<void> _pendingWrite = Future<void>.value();
+
+  static String get currentUserScope => DataScope.sanitizeSegment(
+        WalletCacheService.resolveCurrentUserScope(),
+        fallback: 'guest',
+      );
+
+  static String storageKeyForUser(String userScope) =>
+      '$_scopedKeyPrefix${DataScope.sanitizeSegment(userScope, fallback: 'guest')}';
+
+  static void _ensureScopeOrClear() {
+    final activeScope = currentUserScope;
+    if (_loadedUserScope != null && _loadedUserScope != activeScope) {
+      _items.clear();
+      _loadedUserScope = null;
+    }
+  }
+
+  /// Returns conversations belonging strictly to the active user scope.
+  /// Returns an empty list immediately if the active user changed and the new
+  /// user's cache has not yet been loaded.
+  static List<AskConversation> get items {
+    _ensureScopeOrClear();
+    if (_loadedUserScope != currentUserScope) {
+      return <AskConversation>[];
+    }
+    return _items;
+  }
+
+  /// Clears only the in-memory list (preserving persisted per-user storage).
+  static void clearInMemory() {
+    _items.clear();
+    _loadedUserScope = null;
+  }
+
+  /// Clears persisted and in-memory conversations for [userScope].
+  static Future<void> clearForUser(String userScope) async {
+    final normalized = DataScope.sanitizeSegment(userScope, fallback: 'guest');
+    if (_loadedUserScope == normalized) {
+      _items.clear();
+      _loadedUserScope = null;
+    }
+    try {
+      await _pendingWrite;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(storageKeyForUser(normalized));
+    } catch (_) {}
+  }
+
+  /// Checks whether the legacy un-scoped key still exists on disk without
+  /// attributing or deleting it.
+  static Future<bool> hasUnclaimedLegacyHistory() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_storageKey);
+      final raw = prefs.getString(legacySharedStorageKey);
+      return raw != null && raw.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> loadLocalCache({String? expectedUserScope}) async {
+    final targetScope = DataScope.sanitizeSegment(
+      expectedUserScope ?? currentUserScope,
+      fallback: 'guest',
+    );
+    if (_loadedUserScope == targetScope) return;
+
+    _items.clear();
+    _loadedUserScope = null;
+
+    try {
+      await _pendingWrite;
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(storageKeyForUser(targetScope));
+      // Guard against user switch while awaiting SharedPreferences.
+      if (targetScope != currentUserScope) {
+        return;
+      }
       if (raw != null && raw.isNotEmpty) {
         final List list = jsonDecode(raw);
         for (final item in list) {
           final conv = AskConversation.fromJson(item as Map<String, dynamic>);
-          if (!items.any(
+          if (!_items.any(
             (c) => (c.id != null && c.id == conv.id) || c.title == conv.title,
           )) {
-            items.add(conv);
+            _items.add(conv);
           }
         }
       }
-      _loadedFromPrefs = true;
+      _loadedUserScope = targetScope;
     } catch (_) {}
   }
 
-  static Future<void> _persist() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final list = items.map((c) => c.toJson()).toList();
-      await prefs.setString(_storageKey, jsonEncode(list));
-    } catch (_) {}
+  static Future<void> _persist(String targetScope) {
+    if (targetScope != currentUserScope) return Future<void>.value();
+    // Capture the owner's conversations before the first await. A user switch
+    // can clear or replace _items while SharedPreferences is opening.
+    final payload = jsonEncode(_items.map((c) => c.toJson()).toList());
+    _pendingWrite = _pendingWrite.then((_) async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(storageKeyForUser(targetScope), payload);
+      } catch (_) {}
+    });
+    return _pendingWrite;
   }
 
-  static void save(String title, List<AskMessage> messages, {String? id}) {
+  static void save(
+    String title,
+    List<AskMessage> messages, {
+    String? id,
+    String? userScope,
+  }) {
     if (messages.isEmpty) return;
+    final targetScope = DataScope.sanitizeSegment(
+      userScope ?? currentUserScope,
+      fallback: 'guest',
+    );
+    if (targetScope != currentUserScope) return;
+    _ensureScopeOrClear();
+    _loadedUserScope ??= targetScope;
 
-    // Check if conversation already exists in local cache
     int existingIdx = -1;
     if (id != null) {
-      existingIdx = items.indexWhere((c) => c.id != null && c.id == id);
+      existingIdx = _items.indexWhere((c) => c.id != null && c.id == id);
     }
-    if (existingIdx < 0 && items.isNotEmpty) {
-      if (items.first.id == null || items.first.title == title) {
+    if (existingIdx < 0 && _items.isNotEmpty) {
+      if (_items.first.id == null || _items.first.title == title) {
         existingIdx = 0;
       }
     }
 
     final conv = AskConversation(
-      id: id ?? (existingIdx >= 0 ? items[existingIdx].id : null),
+      id: id ?? (existingIdx >= 0 ? _items[existingIdx].id : null),
       title: title,
       messages: List<AskMessage>.from(messages),
       createdAt: existingIdx >= 0
-          ? items[existingIdx].createdAt
+          ? _items[existingIdx].createdAt
           : DateTime.now(),
     );
 
     if (existingIdx >= 0) {
-      items[existingIdx] = conv;
+      _items[existingIdx] = conv;
     } else {
-      items.insert(0, conv);
+      _items.insert(0, conv);
     }
-    _persist();
+    _persist(targetScope);
   }
 
   static AskConversation? getActiveConversation() {
-    if (items.isNotEmpty && items.first.messages.isNotEmpty) {
-      return items.first;
+    final scopedItems = items;
+    if (scopedItems.isNotEmpty && scopedItems.first.messages.isNotEmpty) {
+      return scopedItems.first;
     }
     return null;
   }
 
   static String? getActiveConversationId() {
-    if (items.isNotEmpty) {
-      return items.first.id;
+    final scopedItems = items;
+    if (scopedItems.isNotEmpty) {
+      return scopedItems.first.id;
     }
     return null;
   }
 
   static Future<void> syncFromBackend() async {
-    await loadLocalCache();
+    final targetScope = currentUserScope;
+    await loadLocalCache(expectedUserScope: targetScope);
+    if (targetScope != currentUserScope) return;
     if (AppConstants.isTestingEnvironment && !ApiService().hasTestingDio) {
       return;
     }
 
     try {
       final remoteList = await _aiRepo.getConversations();
+      if (targetScope != currentUserScope) return;
       if (remoteList.isNotEmpty) {
-        // Merge without losing current locally loaded active messages
         for (final r in remoteList) {
-          final idx = items.indexWhere((c) => c.id == r.id);
+          final idx = _items.indexWhere((c) => c.id == r.id);
           if (idx < 0) {
-            items.add(
+            _items.add(
               AskConversation(
                 id: r.id,
                 title: r.title,
@@ -162,14 +264,16 @@ class AskHistoryStore {
             );
           }
         }
-        _persist();
+        await _persist(targetScope);
       }
     } catch (_) {}
   }
 
   static void delete(AskConversation conversation) {
-    items.remove(conversation);
-    _persist();
+    final targetScope = currentUserScope;
+    _ensureScopeOrClear();
+    _items.remove(conversation);
+    _persist(targetScope);
     if (conversation.id != null &&
         (!AppConstants.isTestingEnvironment || ApiService().hasTestingDio)) {
       _aiRepo.deleteConversation(conversation.id!);

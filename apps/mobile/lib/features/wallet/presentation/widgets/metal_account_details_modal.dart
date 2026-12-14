@@ -1,7 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
+import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/widgets/app_adaptive_text_field.dart';
 import 'package:my_wallet/core/widgets/app_adaptive_search_field.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
@@ -138,11 +143,27 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
   bool _isLoading = false;
   String? _errorMessage;
   bool _showAllActivity = false;
+  bool _isOffline = false;
+  DateTime? _lastUpdatedAt;
+  int _loadSeq = 0;
+  String _activeUserScope = WalletCacheService.resolveCurrentUserScope();
+  StreamSubscription<ResourceState<MetalAccountDetailsModel>>? _swrSub;
+  StreamSubscription<void>? _syncSub;
 
   @override
   void initState() {
     super.initState();
     _initData();
+    _syncSub = WalletDataSyncService.onDataChanged.listen((_) {
+      if (mounted) _loadDetails(silent: true, forceRefresh: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _swrSub?.cancel();
+    _syncSub?.cancel();
+    super.dispose();
   }
 
   void _initData() {
@@ -212,15 +233,6 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
   Future<void> _loadFromCacheAndFetch() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final cachedStr = prefs.getString('metal_details_${widget.account.id}');
-      if (cachedStr != null && cachedStr.isNotEmpty && mounted) {
-        final cached = MetalAccountDetailsModel.fromJson(
-          jsonDecode(cachedStr) as Map<String, dynamic>,
-        );
-        setState(() {
-          _details = cached;
-        });
-      }
       final cachedQuotes = prefs.getString(
         'metal_quotes_${widget.account.currency}',
       );
@@ -236,7 +248,22 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
     }
   }
 
-  Future<void> _loadDetails({bool silent = false}) async {
+  Future<void> _loadDetails({
+    bool silent = false,
+    bool forceRefresh = false,
+  }) async {
+    final currentScope = WalletCacheService.resolveCurrentUserScope();
+    if (currentScope != _activeUserScope) {
+      _activeUserScope = currentScope;
+      _details = null;
+      _lastUpdatedAt = null;
+      _isOffline = false;
+    }
+
+    unawaited(_swrSub?.cancel());
+    final seq = ++_loadSeq;
+    final expectedAccountId = widget.account.id;
+
     if (!silent && _details == null) {
       setState(() {
         _isLoading = true;
@@ -244,33 +271,79 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
       });
     }
 
-    try {
-      final results = await Future.wait([
-        _accountRepo.getMetalAccountDetails(widget.account.id),
-        _accountRepo
-            .getMetalLiveQuotes(currency: widget.account.currency)
-            .catchError((_) => null),
-      ]);
-      if (mounted) {
-        setState(() {
-          _details = results[0] as MetalAccountDetailsModel?;
-          if (results[1] != null) {
-            _metalQuotes = results[1] as MetalQuotesModel?;
-          }
-          _isLoading = false;
-        });
-        _loadHistory();
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          if (_details == null) {
-            _errorMessage = e.toString().replaceFirst('Exception: ', '');
-          }
-          _isLoading = false;
-        });
-      }
-    }
+    final completer = Completer<void>();
+    var quotesStarted = false;
+    _swrSub = _accountRepo
+        .loadMetalAccountDetailsSwr(
+          expectedAccountId,
+          displayCurrency: widget.account.currency,
+          priority: RequestPriority.high,
+          forceRefresh: forceRefresh,
+        )
+        .listen(
+          (state) {
+            if (!mounted ||
+                seq != _loadSeq ||
+                currentScope != WalletCacheService.resolveCurrentUserScope()) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            if (state.hasData && state.data != null) {
+              setState(() {
+                _details = state.data!;
+                _isLoading = false;
+                _errorMessage = null;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+              });
+              if (!quotesStarted && !state.isOffline) {
+                quotesStarted = true;
+                unawaited(
+                  _accountRepo
+                      .getMetalLiveQuotes(currency: widget.account.currency)
+                      .then((quotes) {
+                        if (mounted && seq == _loadSeq && quotes != null) {
+                          setState(() => _metalQuotes = quotes);
+                        }
+                      })
+                      .catchError((_) {}),
+                );
+                _loadHistory();
+              }
+            } else if (!state.isRefreshing) {
+              setState(() {
+                _isOffline = state.isOffline;
+                _historyLoading = false;
+                _historyError = true;
+                if (_details == null) {
+                  _errorMessage = (state.error?.toString() ?? '')
+                      .replaceFirst('Exception: ', '');
+                }
+                _isLoading = false;
+              });
+            }
+            if (!state.isRefreshing && !completer.isCompleted) {
+              completer.complete();
+            }
+          },
+          onError: (Object e) {
+            if (!mounted || seq != _loadSeq) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            setState(() {
+              if (_details == null) {
+                _errorMessage = e.toString().replaceFirst('Exception: ', '');
+              }
+              _isLoading = false;
+            });
+            if (!completer.isCompleted) completer.complete();
+          },
+          onDone: () {
+            if (!completer.isCompleted) completer.complete();
+          },
+        );
+    return completer.future;
   }
 
   Future<void> _loadHistory() async {
@@ -802,6 +875,61 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                                   : 76,
                             ),
                             children: [
+                              if (_isOffline)
+                                Container(
+                                  key: const ValueKey('metal_offline_status_notice'),
+                                  margin: const EdgeInsets.only(bottom: 12),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xFF1F1F23)
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: isDark
+                                          ? Colors.white.withValues(alpha: 0.08)
+                                          : Colors.black.withValues(alpha: 0.06),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.cloud_off_rounded,
+                                        size: 16,
+                                        color: isDark
+                                            ? Colors.amber[300]
+                                            : Colors.amber[800],
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          () {
+                                            final ts = _lastUpdatedAt?.toLocal();
+                                            final label = ts != null
+                                                ? DateFormat(
+                                                    'd MMM, h:mm a',
+                                                    isAr ? 'ar' : 'en',
+                                                  ).format(ts)
+                                                : (isAr ? 'غير معروف' : 'Unknown');
+                                            return isAr
+                                                ? 'وضع عدم الاتصال · آخر تحديث: $label'
+                                                : 'Offline · Last updated: $label';
+                                          }(),
+                                          style: TextStyle(
+                                            color: isDark
+                                                ? Colors.grey[300]
+                                                : Colors.grey[700],
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               if (isIOS) ...[
                                 _buildIosOverview(isDark, isAr, isGold),
                                 const SizedBox(height: 20),

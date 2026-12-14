@@ -12,6 +12,7 @@ import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/ask_chat_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/ask_background.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/ask_chat_models.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/ask_name_sheet.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/ask_history_screen.dart';
 
 /// The Ask hub: identity, greeting and ready-made prompts. Tapping the
@@ -29,6 +30,15 @@ class _AskTabState extends State<AskTab>
   bool get wantKeepAlive => true;
 
   String? _firstName;
+  late String _assistantName = _readAssistantName();
+
+  String _readAssistantName() {
+    try {
+      return SharedPrefs.assistantName;
+    } catch (_) {
+      return 'Mahfazti AI';
+    }
+  }
 
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
@@ -90,7 +100,7 @@ class _AskTabState extends State<AskTab>
         ),
       ),
     );
-    if (mounted) setState(() {});
+    if (mounted) setState(() => _assistantName = _readAssistantName());
   }
 
   Future<void> _openHistory() async {
@@ -103,6 +113,12 @@ class _AskTabState extends State<AskTab>
     if (picked != null && mounted) {
       _openChat(messages: picked.messages, conversationId: picked.id);
     }
+  }
+
+  Future<void> _openNameSheet() async {
+    HapticFeedback.selectionClick();
+    final name = await showAssistantNameSheet(context, isAr: _isAr);
+    if (name != null && mounted) setState(() => _assistantName = name);
   }
 
   @override
@@ -191,7 +207,10 @@ class _AskTabState extends State<AskTab>
                                 ),
                                 const SizedBox(height: 14),
                                 Text(
-                                  context.l10n.iMMahfaztiYourMoneyCopilot,
+                                  _assistantName == 'Mahfazti AI'
+                                      ? context.l10n.iMMahfaztiYourMoneyCopilot
+                                      : context.l10n.iMMahfaztiYourMoneyCopilot
+                                          .replaceFirst('Mahfazti', _assistantName),
                                   style: TextStyle(
                                     fontSize: 16.5,
                                     height: 1.45,
@@ -383,6 +402,46 @@ class _AskTabState extends State<AskTab>
             ),
           ),
           const Spacer(),
+          if (isIOS)
+            GlassButton(
+              key: const Key('ask_rename_assistant_button'),
+              width: 38,
+              height: 38,
+              shape: const LiquidOval(),
+              settings: isDark
+                  ? LiquidGlassSettings.ios27Dark
+                  : LiquidGlassSettings.ios27Light,
+              useOwnLayer: true,
+              onTap: _openNameSheet,
+              icon: Icon(Icons.edit_rounded, size: 17, color: textPrimary),
+            )
+          else
+            Tooltip(
+              message: context.l10n.nameYourAssistant,
+              child: GestureDetector(
+                key: const Key('ask_rename_assistant_button'),
+                onTap: _openNameSheet,
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF141418) : Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF27272A)
+                          : const Color(0xFFE4E4E7),
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.edit_rounded,
+                    size: 17,
+                    color: textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          const SizedBox(width: 8),
           if (isIOS)
             GlassButton(
               width: 38,

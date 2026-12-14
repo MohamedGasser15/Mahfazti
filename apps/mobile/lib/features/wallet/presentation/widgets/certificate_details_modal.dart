@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:ui' as ui;
 
@@ -6,7 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
 import 'package:my_wallet/core/services/message_service.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
+import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/wallet/data/models/certificate_models.dart';
@@ -151,34 +156,104 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
   CertificateDetailsModel? _details;
   bool _loading = true;
   String? _error;
+  bool _isOffline = false;
+  DateTime? _lastUpdatedAt;
+  int _loadSeq = 0;
+  String _activeUserScope = WalletCacheService.resolveCurrentUserScope();
+  StreamSubscription<ResourceState<CertificateDetailsModel>>? _swrSub;
+  StreamSubscription<void>? _syncSub;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _syncSub = WalletDataSyncService.onDataChanged.listen((_) {
+      if (mounted) _load(forceRefresh: true);
+    });
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final data = await widget.repository.getDetails(
-        widget.certificateAccount.id,
-      );
-      if (!mounted) return;
+  @override
+  void dispose() {
+    _swrSub?.cancel();
+    _syncSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool forceRefresh = false}) async {
+    final currentScope = WalletCacheService.resolveCurrentUserScope();
+    if (currentScope != _activeUserScope) {
+      _activeUserScope = currentScope;
+      _details = null;
+      _lastUpdatedAt = null;
+      _isOffline = false;
+    }
+
+    unawaited(_swrSub?.cancel());
+    final seq = ++_loadSeq;
+    final expectedAccountId = widget.certificateAccount.id;
+
+    if (!forceRefresh && _details == null) {
       setState(() {
-        _details = data;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = e.toString().replaceFirst('Exception: ', '');
-        _loading = false;
+        _loading = true;
+        _error = null;
       });
     }
+
+    final completer = Completer<void>();
+    _swrSub = widget.repository
+        .loadDetailsSwr(
+          expectedAccountId,
+          priority: RequestPriority.high,
+          forceRefresh: forceRefresh,
+        )
+        .listen(
+          (state) {
+            if (!mounted ||
+                seq != _loadSeq ||
+                currentScope != WalletCacheService.resolveCurrentUserScope()) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            if (state.hasData && state.data != null) {
+              setState(() {
+                _details = state.data!;
+                _loading = false;
+                _error = null;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+              });
+            } else if (!state.isRefreshing) {
+              setState(() {
+                _isOffline = state.isOffline;
+                if (_details == null) {
+                  _error = (state.error?.toString() ?? '')
+                      .replaceFirst('Exception: ', '');
+                }
+                _loading = false;
+              });
+            }
+            if (!state.isRefreshing && !completer.isCompleted) {
+              completer.complete();
+            }
+          },
+          onError: (Object e) {
+            if (!mounted || seq != _loadSeq) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            setState(() {
+              if (_details == null) {
+                _error = e.toString().replaceFirst('Exception: ', '');
+              }
+              _loading = false;
+            });
+            if (!completer.isCompleted) completer.complete();
+          },
+          onDone: () {
+            if (!completer.isCompleted) completer.complete();
+          },
+        );
+    return completer.future;
   }
 
   void _notifyParent() {
@@ -1491,6 +1566,50 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
         MediaQuery.paddingOf(context).bottom + 28,
       ),
       children: [
+        if (_isOffline)
+          Container(
+            key: const ValueKey('certificate_offline_notice'),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF1F1F23) : Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: 16,
+                  color: isDark ? Colors.amber[300] : Colors.amber[800],
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    () {
+                      final ts = _lastUpdatedAt?.toLocal();
+                      final label = ts != null
+                          ? DateFormat('d MMM, h:mm a', isAr ? 'ar' : 'en')
+                              .format(ts)
+                          : (isAr ? 'غير معروف' : 'Unknown');
+                      return isAr
+                          ? 'وضع عدم الاتصال · آخر تحديث: $label'
+                          : 'Offline · Last updated: $label';
+                    }(),
+                    style: TextStyle(
+                      color: isDark ? Colors.grey[300] : Colors.grey[700],
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         // Centered Certificate Identity
         Center(
           child: Container(

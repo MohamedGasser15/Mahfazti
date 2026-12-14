@@ -1,7 +1,13 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/data/offline_session_service.dart';
+import 'package:my_wallet/core/data/request_coordinator.dart';
+import 'package:my_wallet/core/data/resource_state.dart';
+import 'package:my_wallet/core/services/wallet_cache_service.dart';
+import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/features/wallet/data/models/savings_goal_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/savings_goal_repository.dart';
@@ -123,11 +129,18 @@ class _GoalsOverviewContentState extends State<_GoalsOverviewContent> {
   late final SavingsGoalRepository _repo;
   List<SavingsGoalModel> _goals = const [];
   bool _loading = true;
+  bool _isOffline = false;
+  DateTime? _lastUpdatedAt;
   String? _error;
+  int _reqSeq = 0;
+  String _activeUserScope = 'guest';
+  StreamSubscription<void>? _syncSub;
+  StreamSubscription<ResourceState<List<SavingsGoalModel>>>? _goalsSub;
 
   @override
   void initState() {
     super.initState();
+    _activeUserScope = WalletCacheService.resolveCurrentUserScope();
     _repo = widget.savingsGoalRepository ?? SavingsGoalRepository();
     if (widget.initialGoals != null) {
       _goals = widget.initialGoals!;
@@ -135,31 +148,91 @@ class _GoalsOverviewContentState extends State<_GoalsOverviewContent> {
     } else {
       _load();
     }
+    _syncSub = WalletDataSyncService.onDataChanged.listen((_) {
+      if (mounted) _load(forceRefresh: true);
+    });
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    _syncSub?.cancel();
+    _goalsSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load({bool forceRefresh = false}) async {
+    final userScope = WalletCacheService.resolveCurrentUserScope();
+    if (userScope != _activeUserScope) {
+      _activeUserScope = userScope;
+      _goals = const [];
+      _isOffline = false;
+      _lastUpdatedAt = null;
+    }
+    final seq = ++_reqSeq;
     if (mounted) {
       setState(() {
-        _loading = true;
+        _loading = _goals.isEmpty;
         _error = null;
       });
     }
-    try {
-      final fetched = await _repo.getGoals();
-      if (mounted) {
-        setState(() {
-          _goals = fetched;
-          _loading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _error = e.toString().replaceFirst('Exception: ', '');
-        });
-      }
-    }
+    await _goalsSub?.cancel();
+    if (!mounted) return;
+
+    final completer = Completer<void>();
+    _goalsSub = _repo
+        .loadGoalsSwr(
+          priority: RequestPriority.high,
+          forceRefresh: forceRefresh,
+        )
+        .listen(
+          (state) {
+            if (!mounted ||
+                seq != _reqSeq ||
+                userScope != WalletCacheService.resolveCurrentUserScope()) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            if (state.data != null) {
+              setState(() {
+                _goals = state.data!;
+                _loading = false;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+                _error = null;
+              });
+            } else if (!state.isRefreshing) {
+              setState(() {
+                _loading = false;
+                _isOffline = state.isOffline;
+                _lastUpdatedAt = state.updatedAt;
+                if (_goals.isEmpty) {
+                  _error = (state.error?.toString() ?? 'Failed to load goals')
+                      .replaceFirst('Exception: ', '');
+                }
+              });
+            }
+            if (!state.isRefreshing && !completer.isCompleted) {
+              completer.complete();
+            }
+          },
+          onError: (Object e) {
+            if (!mounted || seq != _reqSeq) {
+              if (!completer.isCompleted) completer.complete();
+              return;
+            }
+            setState(() {
+              _loading = false;
+              if (_goals.isEmpty) {
+                _error = e.toString().replaceFirst('Exception: ', '');
+              }
+            });
+            if (!completer.isCompleted) completer.complete();
+          },
+          onDone: () {
+            if (!completer.isCompleted) completer.complete();
+          },
+        );
+    return completer.future;
   }
 
   @override
@@ -245,6 +318,36 @@ class _GoalsOverviewContentState extends State<_GoalsOverviewContent> {
                     ),
                 ],
               ),
+              if (_isOffline && _goals.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  key: const ValueKey('goals_offline_banner'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: isDark ? 0.14 : 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: Colors.amber.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    OfflineSessionService.formatOfflineBanner(
+                      isAr: isAr,
+                      lastUpdatedAt: _lastUpdatedAt,
+                    ),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: isDark
+                          ? Colors.amber.shade200
+                          : Colors.amber.shade900,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               Container(
                 key: const ValueKey('goals_overview_summary_card'),
@@ -591,6 +694,18 @@ class _GoalsOverviewContentState extends State<_GoalsOverviewContent> {
                   child: OutlinedButton.icon(
                     key: const ValueKey('goals_overview_create_btn'),
                     onPressed: () {
+                      if (_isOffline) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              OfflineSessionService.formatOfflineMutationError(
+                                isAr,
+                              ),
+                            ),
+                          ),
+                        );
+                        return;
+                      }
                       Navigator.of(context).pop();
                       widget.onCreateGoal!();
                     },
