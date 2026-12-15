@@ -28,10 +28,6 @@ namespace Mahfazti.Core.Entities
         [MaxLength(100)]
         public string NameEn { get; set; } = string.Empty; 
 
-        [Required]
-        [MaxLength(30)]
-        public string Type { get; set; } = "Expense"; // Expense, Income, Both
-
         [MaxLength(60)]
         public string Icon { get; set; } = "layers";
 
