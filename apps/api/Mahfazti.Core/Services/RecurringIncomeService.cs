@@ -95,7 +95,7 @@ namespace Mahfazti.Core.Services
                 {
                     spentThisCycle += SpendingAccountingRules.RoundBase((t.Amount + Math.Max(0m, t.TransferFee)) * baseRate);
                 }
-                else if (SpendingAccountingRules.IsRefundOnExpenseCategory(t))
+                else if (SpendingAccountingRules.IsRefund(t))
                 {
                     spentThisCycle = Math.Max(0m, spentThisCycle - SpendingAccountingRules.RoundBase(t.Amount * baseRate));
                 }

@@ -224,7 +224,7 @@ namespace Mahfazti.Core.Services
                     var isRelevant =
                         SpendingAccountingRules.IsExpense(t) ||
                         (SpendingAccountingRules.IsTransfer(t) && t.TransferFee > 0m) ||
-                        SpendingAccountingRules.IsRefundOnExpenseCategory(t);
+                        SpendingAccountingRules.IsRefund(t);
                     if (isRelevant)
                     {
                         hasUnconvertedCurrencies = true;
@@ -244,9 +244,9 @@ namespace Mahfazti.Core.Services
                 }
 
                 var isExpense = SpendingAccountingRules.IsExpense(t);
-                var isRefundOnExpenseCategory = SpendingAccountingRules.IsRefundOnExpenseCategory(t);
+                var isRefund = SpendingAccountingRules.IsRefund(t);
 
-                if (!isExpense && !isRefundOnExpenseCategory)
+                if (!isExpense && !isRefund)
                 {
                     continue;
                 }
@@ -265,7 +265,7 @@ namespace Mahfazti.Core.Services
                         uncategorizedGross += totalExpenseInBase;
                     }
                 }
-                else if (isRefundOnExpenseCategory)
+                else if (isRefund)
                 {
                     var refundInBase = Math.Round(t.Amount * conversionRate, 2, MidpointRounding.AwayFromZero);
                     if (t.CategoryId.HasValue)
@@ -313,8 +313,7 @@ namespace Mahfazti.Core.Services
             var userHasOwnCategories = await _categoryRepository.AnyAsync(c => c.UserId == userId);
             var rawCategories = (await _categoryRepository.GetAllAsync(
                 filter: c => (c.UserId == userId || c.UserId == null) &&
-                             c.IsActive &&
-                             c.Type != "Income",
+                             c.IsActive,
                 orderBy: q => q.OrderBy(c => c.DisplayOrder).ThenBy(c => c.NameEn).ThenBy(c => c.Id),
                 isTracking: false
             )) ?? new List<Category>();
@@ -403,7 +402,7 @@ namespace Mahfazti.Core.Services
                 foreach (var group in groups)
                 {
                     var memberCatIds = group.Categories?
-                        .Where(c => c.IsActive && c.Type != "Income")
+                        .Where(c => c.IsActive)
                         .Select(c => c.Id)
                         .Distinct()
                         .ToList() ?? new List<int>();

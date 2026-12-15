@@ -484,14 +484,42 @@ You are Mahfazti's personal finance assistant.
             decimal debt = creditAccounts.Sum(a => Math.Abs(a.Balance));
             decimal netWorth = (liquidBalance + totalAssetsValue) - debt;
 
-            decimal totalIncome = transactions.Where(t => (t.Type == "Deposit" || t.Type == "Income") && (t.Tags == null || (!t.Tags.Contains("asset_sale") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer") && !t.Tags.Contains("asset_liquidation")))).Sum(t => t.Amount);
-            decimal totalExpenses = transactions.Where(t => (t.Type == "Withdrawal" || t.Type == "Expense") && (t.Tags == null || (!t.Tags.Contains("asset_purchase") && !t.Tags.Contains("asset_capital") && !t.Tags.Contains("asset_transfer")))).Sum(t => t.Amount);
-
-            var topCategories = transactions
-                .Where(t => t.Type == "Withdrawal" || t.Type == "Expense")
-                .GroupBy(t => t.Category?.NameAr ?? "أخرى")
-                .Select(g => $"{g.Key}: {g.Sum(t => t.Amount):N0} جنيه")
-                .Take(5);
+            var (totalIncome, totalExpenses) = SpendingAccountingRules.ComputeCashflowTotals(transactions);
+            var categoryGross = new Dictionary<string, decimal>();
+            var categoryRefunds = new Dictionary<string, decimal>();
+            var unconvertedCurrencies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in transactions)
+            {
+                if (SpendingAccountingRules.IsExcludedFromSpending(t)) continue;
+                var relevant = SpendingAccountingRules.IsExpense(t) ||
+                    SpendingAccountingRules.IsRefund(t) ||
+                    (SpendingAccountingRules.IsTransfer(t) && t.TransferFee > 0m);
+                if (!SpendingAccountingRules.TryResolveBaseRate(t, out var rate))
+                {
+                    if (relevant && !string.IsNullOrWhiteSpace(t.Currency))
+                        unconvertedCurrencies.Add(t.Currency.Trim().ToUpperInvariant());
+                    continue;
+                }
+                var category = t.Category?.NameAr ?? "أخرى";
+                if (SpendingAccountingRules.IsTransfer(t) && t.TransferFee > 0m)
+                    categoryGross["أخرى"] = categoryGross.GetValueOrDefault("أخرى") +
+                        SpendingAccountingRules.RoundBase(t.TransferFee * rate);
+                else if (SpendingAccountingRules.IsExpense(t))
+                    categoryGross[category] = categoryGross.GetValueOrDefault(category) +
+                        SpendingAccountingRules.RoundBase((t.Amount + Math.Max(0m, t.TransferFee)) * rate);
+                else if (SpendingAccountingRules.IsRefund(t))
+                    categoryRefunds[category] = categoryRefunds.GetValueOrDefault(category) +
+                        SpendingAccountingRules.RoundBase(t.Amount * rate);
+            }
+            var topCategories = categoryGross
+                .Select(kvp => (Name: kvp.Key, Net: Math.Max(0m, kvp.Value - categoryRefunds.GetValueOrDefault(kvp.Key))))
+                .Where(item => item.Net > 0m)
+                .OrderByDescending(item => item.Net)
+                .Take(5)
+                .Select(item => $"{item.Name}: {item.Net:N0} جنيه")
+                .ToList();
+            var conversionNotice = unconvertedCurrencies.Count == 0 ? "" :
+                $"\n- تنبيه: أرقام الدخل والمصروف غير مكتملة؛ معاملات بعملات دون سعر تحويل: {string.Join(", ", unconvertedCurrencies.OrderBy(c => c))}.";
 
             var budget = await _budgetRepo.GetAsync(b => b.UserId == userId && b.Month == now.Month && b.Year == now.Year);
             var budgetInfo = budget != null
@@ -519,6 +547,7 @@ You are Mahfazti's personal finance assistant.
 - الديون والبطاقات الائتمانية: {debt:N0} جنيه
 - دخل هذا الشهر (الاعتيادي): {totalIncome:N0} جنيه
 - مصاريف هذا الشهر (الاستهلاكية): {totalExpenses:N0} جنيه
+- حالة تحويل العملات: {(unconvertedCurrencies.Count == 0 ? "مكتملة" : "غير مكتملة")}{conversionNotice}
 - {budgetInfo}
 - أعلى مصاريف هذا الشهر: {(topCategories.Any() ? string.Join(", ", topCategories) : "لا توجد مصاريف كافية")}
 - الحسابات المالية السائلة: {(string.IsNullOrEmpty(liquidSummary) ? "لا توجد حسابات مسجلة" : liquidSummary)}";

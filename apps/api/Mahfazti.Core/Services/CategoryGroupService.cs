@@ -188,7 +188,7 @@ namespace Mahfazti.Core.Services
                 if (preference?.DefaultBudgetGroupsVersion >= DefaultGroupsVersion) return;
 
                 var userCategories = (await _categoryRepo.GetAllAsync(
-                    c => c.UserId == userId && c.IsActive && c.Type != "Income",
+                    c => c.UserId == userId && c.IsActive,
                     isTracking: true
                 ))?.ToList() ?? new List<Category>();
                 if (userCategories.Count == 0) return;

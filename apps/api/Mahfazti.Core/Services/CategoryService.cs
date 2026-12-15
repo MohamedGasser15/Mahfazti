@@ -19,25 +19,25 @@ namespace Mahfazti.Core.Services
             "Coffee", "Groceries", "Restaurants", "Delivery", "Fuel", "Car Care"
         };
 
-        public static readonly List<(string NameAr, string NameEn, string Type, string Icon)> DefaultCategories = new()
+        public static readonly List<(string NameAr, string NameEn, string Icon)> DefaultCategories = new()
         {
-            ("طعام ومشروبات", "Food & Dining", "Expense", "utensils"),
-            ("قهوة", "Coffee", "Expense", "coffee"),
-            ("بقالة", "Groceries", "Expense", "shopping-cart"),
-            ("مطاعم", "Restaurants", "Expense", "utensils"),
-            ("توصيل طلبات", "Delivery", "Expense", "truck"),
-            ("مواصلات ووقود", "Transport & Fuel", "Expense", "car"),
-            ("وقود", "Fuel", "Expense", "fuel"),
-            ("صيانة السيارة", "Car Care", "Expense", "wrench"),
-            ("تسوق ومشتريات", "Shopping & Retail", "Expense", "shopping-bag"),
-            ("ترفيه وأنشطة", "Entertainment & Leisure", "Expense", "sparkles"),
-            ("صحة ورعاية طبية", "Health & Wellness", "Expense", "activity"),
-            ("فواتير واشتراكات", "Bills & Utilities", "Expense", "receipt"),
-            ("تعليم وتطوير", "Education & Learning", "Expense", "graduation-cap"),
-            ("نفقات متنوعة أخرى", "General & Miscellaneous", "Expense", "tag"),
-            ("راتب شهري", "Monthly Salary", "Income", "wallet"),
-            ("مكافآت وحوافز", "Bonuses & Rewards", "Income", "gift"),
-            ("استثمارات وإيرادات", "Investments & Extra Income", "Income", "trending-up"),
+            ("طعام ومشروبات", "Food & Dining", "utensils"),
+            ("قهوة", "Coffee", "coffee"),
+            ("بقالة", "Groceries", "shopping-cart"),
+            ("مطاعم", "Restaurants", "utensils"),
+            ("توصيل طلبات", "Delivery", "truck"),
+            ("مواصلات ووقود", "Transport & Fuel", "car"),
+            ("وقود", "Fuel", "fuel"),
+            ("صيانة السيارة", "Car Care", "wrench"),
+            ("تسوق ومشتريات", "Shopping & Retail", "shopping-bag"),
+            ("ترفيه وأنشطة", "Entertainment & Leisure", "sparkles"),
+            ("صحة ورعاية طبية", "Health & Wellness", "activity"),
+            ("فواتير واشتراكات", "Bills & Utilities", "receipt"),
+            ("تعليم وتطوير", "Education & Learning", "graduation-cap"),
+            ("نفقات متنوعة أخرى", "General & Miscellaneous", "tag"),
+            ("راتب شهري", "Monthly Salary", "wallet"),
+            ("مكافآت وحوافز", "Bonuses & Rewards", "gift"),
+            ("استثمارات وإيرادات", "Investments & Extra Income", "trending-up"),
         };
 
         public CategoryService(
@@ -80,7 +80,7 @@ namespace Mahfazti.Core.Services
                 // categories so a category intentionally hidden by the user is not restored.
                 var existing = await _categoryRepository.GetAllAsync(c => c.UserId == userId);
                 var names = existing
-                    .Select(c => (c.Type.ToUpperInvariant(), c.NameEn.Trim().ToUpperInvariant()))
+                    .Select(c => c.NameEn.Trim().ToUpperInvariant())
                     .ToHashSet();
 
                 var isNewUser = existing.Count == 0;
@@ -89,14 +89,13 @@ namespace Mahfazti.Core.Services
                 {
                     // Do not recreate an older default that an existing user renamed.
                     if (!isNewUser && !AddedBudgetDefaults.Contains(item.NameEn)) continue;
-                    var key = (item.Type.ToUpperInvariant(), item.NameEn.Trim().ToUpperInvariant());
+                    var key = item.NameEn.Trim().ToUpperInvariant();
                     if (!names.Add(key)) continue;
                     await _categoryRepository.CreateAsync(new Category
                     {
                         UserId = userId,
                         NameAr = item.NameAr,
                         NameEn = item.NameEn,
-                        Type = item.Type,
                         Icon = item.Icon,
                         DisplayOrder = order++,
                         IsActive = true,
@@ -145,7 +144,6 @@ namespace Mahfazti.Core.Services
                     Id = c.Id,
                     NameAr = c.NameAr,
                     NameEn = c.NameEn,
-                    Type = c.Type,
                     Icon = c.Icon,
                     IsActive = c.IsActive,
                     TransactionCount = c.Transactions?.Count(t => !t.IsDeleted) ?? 0,
@@ -164,7 +162,6 @@ namespace Mahfazti.Core.Services
                 Id = c.Id,
                 NameAr = c.NameAr,
                 NameEn = c.NameEn,
-                Type = c.Type,
                 Icon = c.Icon,
                 IsActive = c.IsActive,
                 TransactionCount = c.Transactions?.Count(t => !t.IsDeleted) ?? 0,
@@ -184,7 +181,6 @@ namespace Mahfazti.Core.Services
                 Id = category.Id,
                 NameAr = category.NameAr,
                 NameEn = category.NameEn,
-                Type = category.Type,
                 Icon = category.Icon,
                 IsActive = category.IsActive,
                 TransactionCount = category.Transactions?.Count(t => !t.IsDeleted) ?? 0,
@@ -199,7 +195,6 @@ namespace Mahfazti.Core.Services
                 UserId = userId,
                 NameAr = dto.NameAr,
                 NameEn = dto.NameEn,
-                Type = string.IsNullOrWhiteSpace(dto.Type) ? "Expense" : dto.Type,
                 Icon = string.IsNullOrWhiteSpace(dto.Icon) ? "layers" : dto.Icon,
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow
@@ -210,7 +205,6 @@ namespace Mahfazti.Core.Services
                 Id = category.Id,
                 NameAr = category.NameAr,
                 NameEn = category.NameEn,
-                Type = category.Type,
                 Icon = category.Icon,
                 IsActive = category.IsActive,
                 TransactionCount = 0,
@@ -228,10 +222,6 @@ namespace Mahfazti.Core.Services
 
             category.NameAr = dto.NameAr;
             category.NameEn = dto.NameEn;
-            if (!string.IsNullOrWhiteSpace(dto.Type))
-            {
-                category.Type = dto.Type;
-            }
             if (!string.IsNullOrWhiteSpace(dto.Icon))
             {
                 category.Icon = dto.Icon;
@@ -244,7 +234,6 @@ namespace Mahfazti.Core.Services
                 Id = category.Id,
                 NameAr = category.NameAr,
                 NameEn = category.NameEn,
-                Type = category.Type,
                 Icon = category.Icon,
                 IsActive = category.IsActive,
                 GroupId = category.GroupId,
@@ -396,7 +385,6 @@ namespace Mahfazti.Core.Services
                     Id = c.Id,
                     NameAr = c.NameAr,
                     NameEn = c.NameEn,
-                    Type = c.Type,
                     Icon = c.Icon,
                     IsActive = c.IsActive,
                     TransactionCount = countByCategory.GetValueOrDefault(c.Id, 0),

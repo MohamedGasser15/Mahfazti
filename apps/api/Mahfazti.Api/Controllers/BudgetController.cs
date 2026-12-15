@@ -160,8 +160,7 @@ namespace Mahfazti.Api.Controllers
                         {
                             Id = categoryId,
                             NameAr = dto.NameAr.Trim(),
-                            NameEn = dto.NameEn.Trim(),
-                            Type = category.Type
+                            NameEn = dto.NameEn.Trim()
                         }, userId);
                         if (updated == null) throw new KeyNotFoundException("Category not found.");
                     }
@@ -171,8 +170,7 @@ namespace Mahfazti.Api.Controllers
                     var created = await _categoryService.CreateCategoryAsync(new CreateCategoryDto
                     {
                         NameAr = dto.NameAr!.Trim(),
-                        NameEn = dto.NameEn!.Trim(),
-                        Type = "Expense"
+                        NameEn = dto.NameEn!.Trim()
                     }, userId);
                     categoryId = created.Id;
                 }
