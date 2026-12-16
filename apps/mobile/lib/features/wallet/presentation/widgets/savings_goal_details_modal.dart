@@ -15,6 +15,7 @@ import 'package:my_wallet/features/wallet/data/repositories/certificate_reposito
 import 'package:my_wallet/features/wallet/data/repositories/savings_goal_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 
 class SavingsGoalDetailsModal {
   static Widget _buildSheetCloseButton(
@@ -124,7 +125,9 @@ class SavingsGoalDetailsModal {
               decoration: BoxDecoration(
                 color: cardColor,
                 borderRadius: BorderRadius.circular(20),
-                border: isIOS ? Border.all(color: borderColor) : null,
+                border: (isIOS && MediaQuery.highContrastOf(sheetCtx))
+                    ? Border.all(color: borderColor)
+                    : null,
               ),
               child: Material(
                 type: MaterialType.transparency,
@@ -337,8 +340,8 @@ class SavingsGoalDetailsModal {
             ? Colors.white.withValues(alpha: 0.08)
             : Colors.black.withValues(alpha: 0.05);
         final dividerColor = isDark
-            ? Colors.white.withValues(alpha: 0.07)
-            : const Color(0xFFF1F5F9);
+            ? Colors.white.withValues(alpha: 0.08)
+            : Colors.black.withValues(alpha: 0.08);
         final muted = isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
         final textColor = isDark ? Colors.white : Colors.black;
 
@@ -359,8 +362,8 @@ class SavingsGoalDetailsModal {
               padding: EdgeInsets.zero,
               itemCount: items.length,
               separatorBuilder: (_, _) => Divider(
-                height: 1,
-                thickness: 1,
+                height: isIOS ? 0.5 : 1,
+                thickness: isIOS ? 0.5 : 1,
                 color: dividerColor,
               ),
               itemBuilder: (_, index) {
@@ -731,7 +734,7 @@ class SavingsGoalDetailsModal {
 
         return _buildSheetShell(
           sheetCtx: ctx,
-          title: isAr ? 'خطوة أخيرة' : 'One more thing',
+          title: context.l10n.oneMoreThing,
           subtitle: isAr
               ? 'الهدف "${goalAccount.name}" جاهز. الأهداف التي تبدأ بتمويل من اليوم الأول هي التي تكتمل — كيف ستغذيه؟'
               : '${goalAccount.name} is ready. Goals that get funded from day one are the ones that finish — how will you feed it?',
@@ -743,10 +746,8 @@ class SavingsGoalDetailsModal {
               optionTile(
                 tileKey: const ValueKey('goal_prompt_add_money_btn'),
                 icon: Icons.payments_outlined,
-                title: isAr ? 'أضف مالًا الآن' : 'Add money now',
-                subtitle: isAr
-                    ? 'مبلغ لمرة واحدة خصصته بالفعل.'
-                    : "A one-time amount you've already set aside.",
+                title: context.l10n.addMoneyNow,
+                subtitle: context.l10n.aOneTimeAmountYouVe,
                 onTap: () {
                   action = 'add_money';
                   Navigator.of(ctx).pop();
@@ -756,12 +757,8 @@ class SavingsGoalDetailsModal {
               optionTile(
                 tileKey: const ValueKey('goal_prompt_back_asset_btn'),
                 icon: Icons.link_rounded,
-                title: isAr
-                    ? 'اربطه بذهب أو شهادة'
-                    : 'Back it with gold or a certificate',
-                subtitle: isAr
-                    ? 'لن يُنقل أي مال — الهدف يحتسب فقط ما تملكه بالفعل.'
-                    : 'Nothing moves — the goal just counts what you already have.',
+                title: context.l10n.backItWithGoldOrA,
+                subtitle: context.l10n.nothingMovesTheGoalJustCounts,
                 onTap: () {
                   action = 'back_asset';
                   Navigator.of(ctx).pop();
@@ -775,7 +772,7 @@ class SavingsGoalDetailsModal {
                   Navigator.of(ctx).pop();
                 },
                 child: Text(
-                  isAr ? 'لاحقًا' : "I'll do this later",
+                  context.l10n.iLlDoThisLater,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -856,24 +853,18 @@ class SavingsGoalDetailsModal {
 
           return _buildSheetShell(
             sheetCtx: ctx,
-            title: isAr ? 'إضافة مال للهدف' : 'Add money to goal',
+            title: context.l10n.addMoneyToGoal,
             subtitle: useSourceAccount
-                ? (isAr
-                      ? 'يُخصم المبلغ من الحساب المختار ويُضاف لتقدم الهدف دون تغيير صافي الثروة.'
-                      : 'Deducts from the selected account and adds to your goal without changing Net Worth.')
-                : (isAr
-                      ? 'تخصيص مبلغ نقدي موجود بالفعل خارج الحسابات المسجلة.'
-                      : 'Sets aside cash already held outside tracked accounts.'),
+                ? (context.l10n.deductsFromTheSelectedAccountAnd)
+                : (context.l10n.setsAsideCashAlreadyHeldOutside),
             submitting: submitting,
             primaryKey: const ValueKey('goal_add_money_confirm_btn'),
-            primaryLabel: isAr ? 'إضافة للهدف' : 'Add to goal',
+            primaryLabel: context.l10n.addToGoal,
             onPrimary: () async {
               final amt = MoneyFormatter.parse(amountCtrl.text);
               if (amt == null || amt <= 0) {
                 setSheetState(() {
-                  error = isAr
-                      ? 'أدخل مبلغًا صحيحًا أكبر من صفر.'
-                      : 'Enter a valid amount greater than zero.';
+                  error = context.l10n.enterAValidAmountGreaterThan;
                 });
                 return;
               }
@@ -882,9 +873,7 @@ class SavingsGoalDetailsModal {
                 fx = double.tryParse(fxCtrl.text.trim());
                 if (fx == null || fx <= 0) {
                   setSheetState(() {
-                    error = isAr
-                        ? 'أدخل سعر صرف صحيحًا.'
-                        : 'Enter a valid exchange rate.';
+                    error = context.l10n.enterAValidExchangeRate2;
                   });
                   return;
                 }
@@ -942,9 +931,7 @@ class SavingsGoalDetailsModal {
                             error = null;
                           }),
                     title: Text(
-                      isAr
-                          ? 'الخصم من حساب حالي'
-                          : 'Deduct from an existing account',
+                      context.l10n.deductFromAnExistingAccount,
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
@@ -958,7 +945,7 @@ class SavingsGoalDetailsModal {
                       context: ctx,
                       containerKey:
                           const ValueKey('goal_add_money_source_dropdown'),
-                      label: isAr ? 'من حساب' : 'From account',
+                      label: context.l10n.fromAccount,
                       selectedValue: selectedSourceId,
                       onSelected: submitting
                           ? null
@@ -1058,30 +1045,26 @@ class SavingsGoalDetailsModal {
 
           return _buildSheetShell(
             sheetCtx: ctx,
-            title: isAr ? 'سحب من الهدف إلى حساب' : 'Withdraw from goal',
+            title: context.l10n.withdrawFromGoal,
             subtitle: isAr
                 ? 'الرصيد النقدي المتاح للسحب: ${MoneyFormatter.format(availableCash)} ${goalAccount.currency} (الأصول المرتبطة من ذهب وشهادات لا تُسحب من الهدف).'
                 : 'Available direct cash: ${MoneyFormatter.format(availableCash)} ${goalAccount.currency}. Linked gold & certificates stay in their accounts.',
             submitting: submitting,
             primaryKey: const ValueKey('goal_withdraw_submit_btn'),
-            primaryLabel: isAr ? 'سحب المبلغ' : 'Withdraw to account',
+            primaryLabel: context.l10n.withdrawToAccount,
             onPrimary: selectedDestId == null
                 ? null
                 : () async {
                     final amt = MoneyFormatter.parse(amountCtrl.text);
                     if (amt == null || amt <= 0) {
                       setSheetState(() {
-                        error = isAr
-                            ? 'أدخل مبلغًا صحيحًا أكبر من صفر.'
-                            : 'Enter a valid amount greater than zero.';
+                        error = context.l10n.enterAValidAmountGreaterThan;
                       });
                       return;
                     }
                     if (amt > availableCash) {
                       setSheetState(() {
-                        error = isAr
-                            ? 'المبلغ يتجاوز الرصيد النقدي المتاح بالهدف.'
-                            : 'Amount exceeds direct cash available in this goal.';
+                        error = context.l10n.amountExceedsDirectCashAvailableIn;
                       });
                       return;
                     }
@@ -1090,9 +1073,7 @@ class SavingsGoalDetailsModal {
                       fx = double.tryParse(fxCtrl.text.trim());
                       if (fx == null || fx <= 0) {
                         setSheetState(() {
-                          error = isAr
-                              ? 'أدخل سعر صرف صحيحًا.'
-                              : 'Enter a valid exchange rate.';
+                          error = context.l10n.enterAValidExchangeRate2;
                         });
                         return;
                       }
@@ -1140,9 +1121,7 @@ class SavingsGoalDetailsModal {
                 const SizedBox(height: 12),
                 if (liquidAccounts.isEmpty)
                   Text(
-                    isAr
-                        ? 'لا يوجد حساب نقدي أو بنكي متاح للتحويل إليه.'
-                        : 'No liquid account available to receive funds.',
+                    context.l10n.noLiquidAccountAvailableToReceive,
                     style: const TextStyle(
                       color: Color(0xFFEF4444),
                       fontSize: 12.5,
@@ -1153,7 +1132,7 @@ class SavingsGoalDetailsModal {
                     context: ctx,
                     containerKey:
                         const ValueKey('goal_withdraw_account_dropdown'),
-                    label: isAr ? 'إلى حساب' : 'To account',
+                    label: context.l10n.toAccount,
                     selectedValue: selectedDestId,
                     onSelected: (v) => setSheetState(() => selectedDestId = v),
                     items: liquidAccounts
@@ -1187,10 +1166,10 @@ class SavingsGoalDetailsModal {
                 const SizedBox(height: 12),
                 _buildLabeledInput(
                   context: ctx,
-                  label: isAr ? 'ملاحظة (اختياري)' : 'Note (optional)',
+                  label: context.l10n.noteOptional3,
                   controller: noteCtrl,
                   fieldKey: const ValueKey('goal_withdraw_note_field'),
-                  hintText: isAr ? 'مثال: تحويل طوارئ' : 'Optional note',
+                  hintText: context.l10n.optionalNote,
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 10),
@@ -1242,19 +1221,11 @@ class SavingsGoalDetailsModal {
           if (loadingCats) {
             loadingCats = false;
             catRepo.getAllCategories().then((all) {
-              final expenseCats = all
-                  .where(
-                    (c) =>
-                        c.type.toLowerCase() == 'expense' ||
-                        c.type.toLowerCase() == 'both',
-                  )
-                  .toList();
-              final list = expenseCats.isNotEmpty ? expenseCats : all;
               if (ctx.mounted) {
                 setSheetState(() {
-                  categories = list;
-                  if (list.isNotEmpty) {
-                    selectedCategoryId ??= list.first.id;
+                  categories = all;
+                  if (all.isNotEmpty) {
+                    selectedCategoryId ??= all.first.id;
                   }
                 });
               }
@@ -1263,30 +1234,26 @@ class SavingsGoalDetailsModal {
 
           return _buildSheetShell(
             sheetCtx: ctx,
-            title: isAr ? 'صرف من الهدف' : 'Spend from goal',
+            title: context.l10n.spendFromGoal,
             subtitle: isAr
                 ? 'يسجّل مصروفًا حقيقيًا في التدفق المالي ويخصم من الرصيد النقدي للهدف (${MoneyFormatter.format(availableCash)} ${goalAccount.currency}).'
                 : 'Records a real Expense in Money Flow and deducts from direct goal cash (${MoneyFormatter.format(availableCash)} ${goalAccount.currency}).',
             submitting: submitting,
             primaryKey: const ValueKey('goal_spend_submit_btn'),
-            primaryLabel: isAr ? 'تسجيل الصرف' : 'Record spend',
+            primaryLabel: context.l10n.recordSpend,
             onPrimary: selectedCategoryId == null
                 ? null
                 : () async {
                     final amt = MoneyFormatter.parse(amountCtrl.text);
                     if (amt == null || amt <= 0) {
                       setSheetState(() {
-                        error = isAr
-                            ? 'أدخل مبلغًا صحيحًا أكبر من صفر.'
-                            : 'Enter a valid amount greater than zero.';
+                        error = context.l10n.enterAValidAmountGreaterThan;
                       });
                       return;
                     }
                     if (amt > availableCash) {
                       setSheetState(() {
-                        error = isAr
-                            ? 'المبلغ يتجاوز الرصيد النقدي المتاح بالهدف.'
-                            : 'Amount exceeds direct cash available in this goal.';
+                        error = context.l10n.amountExceedsDirectCashAvailableIn;
                       });
                       return;
                     }
@@ -1335,7 +1302,7 @@ class SavingsGoalDetailsModal {
                     context: ctx,
                     containerKey:
                         const ValueKey('goal_spend_category_dropdown'),
-                    label: isAr ? 'فئة المصروف' : 'Expense category',
+                    label: context.l10n.expenseCategory,
                     selectedValue: selectedCategoryId,
                     onSelected: (v) =>
                         setSheetState(() => selectedCategoryId = v),
@@ -1354,10 +1321,10 @@ class SavingsGoalDetailsModal {
                 ],
                 _buildLabeledInput(
                   context: ctx,
-                  label: isAr ? 'ملاحظة (اختياري)' : 'Note (optional)',
+                  label: context.l10n.noteOptional3,
                   controller: noteCtrl,
                   fieldKey: const ValueKey('goal_spend_note_field'),
-                  hintText: isAr ? 'مثال: صيانة' : 'Optional note',
+                  hintText: context.l10n.optionalNote2,
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 10),
@@ -1430,16 +1397,12 @@ class SavingsGoalDetailsModal {
 
           return _buildSheetShell(
             sheetCtx: ctx,
-            title: isAr
-                ? 'اربط الهدف بذهب أو شهادة'
-                : 'Back goal with gold or a certificate',
-            subtitle: isAr
-                ? 'لن يُنقل أي مال — يحتسب الهدف ما تملكه بالفعل دون تغيير الأرصدة أو صافي الثروة.'
-                : 'Nothing moves — the goal just counts what you already have without changing balances or Net Worth.',
+            title: context.l10n.backGoalWithGoldOrA,
+            subtitle: context.l10n.nothingMovesTheGoalJustCounts2,
             submitting: submitting,
             primaryKey:
                 isEmpty ? null : const ValueKey('goal_link_asset_confirm_btn'),
-            primaryLabel: isEmpty ? null : (isAr ? 'احتسابه في الهدف' : 'Count it'),
+            primaryLabel: isEmpty ? null : (context.l10n.countIt),
             onPrimary: isEmpty
                 ? null
                 : () async {
@@ -1500,17 +1463,15 @@ class SavingsGoalDetailsModal {
                         context: ctx,
                         containerKey:
                             const ValueKey('goal_link_asset_dropdown'),
-                        label: isAr
-                            ? 'الشهادة البنكية أو الذهب'
-                            : 'Certificate or gold asset',
+                        label: context.l10n.certificateOrGoldAsset,
                         selectedValue: selectedKey,
                         onSelected: submitting
                             ? null
                             : (v) => setSheetState(() => selectedKey = v),
                         items: eligibleAssets.map((item) {
                           final typeLabel = item.kind == 'gold'
-                              ? (isAr ? 'ذهب' : 'Gold')
-                              : (isAr ? 'شهادة' : 'Certificate');
+                              ? (context.l10n.gold)
+                              : (context.l10n.certificate);
                           return (
                             value: '${item.kind}_${item.id}',
                             title: item.account.name,
@@ -1786,14 +1747,52 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
     if (goalId == null) {
       MessageService.showError(
         context: context,
-        message: isAr
-            ? 'حساب الادخار القديم يُحذف من شاشة تعديل الحساب.'
-            : 'Legacy savings accounts are deleted from account settings.',
+        message: context.l10n.legacySavingsAccountsAreDeletedFrom,
       );
       return;
     }
 
     final needsReturn = _goal.balance > 0;
+    if (Platform.isIOS && !needsReturn) {
+      await NeoAlertDialog.show(
+        context: context,
+        title: context.l10n.deleteGoalNamed(_goal.name),
+        message: context.l10n.thisGoalWillBeDeletedAnd,
+        actions: [
+          NeoDialogAction(
+            title: context.l10n.cancel,
+            role: NeoDialogActionRole.cancel,
+            onPressed: () {},
+          ),
+          NeoDialogAction(
+            title: context.l10n.deleteGoal,
+            role: NeoDialogActionRole.destructive,
+            onPressed: () async {
+              if (!mounted) return;
+              setState(() => _busy = true);
+              try {
+                await SavingsGoalRepository().deleteGoal(goalId: goalId);
+                if (mounted) {
+                  widget.onUpdated?.call();
+                  Navigator.of(context).pop();
+                }
+              } catch (e) {
+                if (mounted) {
+                  MessageService.showError(
+                    context: context,
+                    message: e.toString().replaceFirst('Exception: ', ''),
+                  );
+                }
+              } finally {
+                if (mounted) setState(() => _busy = false);
+              }
+            },
+          ),
+        ],
+      );
+      return;
+    }
+
     final liquidAccounts = widget.availableAccounts
         .where((a) => a.isLiquidPaymentAccount && int.tryParse(a.id) != null)
         .toList();
@@ -1821,21 +1820,19 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
 
           return SavingsGoalDetailsModal._buildSheetShell(
             sheetCtx: ctx,
-            title: isAr ? 'حذف الهدف "${_goal.name}"' : 'Delete "${_goal.name}"',
+            title: context.l10n.deleteGoalNamed(_goal.name),
             subtitle: needsReturn
                 ? (isAr
                       ? 'يوجد رصيد نقدي بالهدف (${MoneyFormatter.format(_goal.balance)} ${_goal.currency}). اختر الحساب الذي سيعود إليه المبلغ قبل الحذف. الأصول المرتبطة (ذهب/شهادات) سيتم فك ربطها فقط دون بيعها.'
                       : 'This goal has ${MoneyFormatter.format(_goal.balance)} ${_goal.currency} in direct cash. Choose a liquid account to return it to before deleting. Linked gold/certificates will only be unlinked.')
-                : (isAr
-                      ? 'سيتم حذف الهدف وفك ربط أي شهادات أو ذهب مرتبطة به دون المساس بأرصدتها.'
-                      : 'This goal will be deleted and any linked certificates or gold will be unlinked without affecting their balances.'),
+                : (context.l10n.thisGoalWillBeDeletedAnd),
             submitting: deleting,
             onClose: () => Navigator.of(ctx).pop(false),
             wrapInCard: needsReturn || error != null,
-            secondaryLabel: isAr ? 'إلغاء' : 'Cancel',
+            secondaryLabel: context.l10n.cancel,
             onSecondary: () => Navigator.of(ctx).pop(false),
             primaryKey: const ValueKey('goal_delete_confirm_btn'),
-            primaryLabel: isAr ? 'حذف الهدف' : 'Delete goal',
+            primaryLabel: context.l10n.deleteGoal,
             primaryColor: const Color(0xFFEF4444),
             primaryForeground: Colors.white,
             onPrimary: (needsReturn && selectedDestId == null)
@@ -1846,9 +1843,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                       fx = double.tryParse(fxCtrl.text.trim());
                       if (fx == null || fx <= 0) {
                         setSheetState(() {
-                          error = isAr
-                              ? 'أدخل سعر صرف صحيحًا.'
-                              : 'Enter a valid exchange rate.';
+                          error = context.l10n.enterAValidExchangeRate2;
                         });
                         return;
                       }
@@ -1881,9 +1876,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                 if (needsReturn) ...[
                   if (liquidAccounts.isEmpty)
                     Text(
-                      isAr
-                          ? 'لا يوجد حساب نقدي أو بنكي متاح لإرجاع الرصيد إليه.'
-                          : 'No liquid account available to return funds to.',
+                      context.l10n.noLiquidAccountAvailableToReturn,
                       style: const TextStyle(
                         color: Color(0xFFEF4444),
                         fontSize: 12.5,
@@ -1895,7 +1888,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                       containerKey: const ValueKey(
                         'goal_delete_return_account_dropdown',
                       ),
-                      label: isAr ? 'إرجاع الرصيد إلى' : 'Return funds to',
+                      label: context.l10n.returnFundsTo,
                       selectedValue: selectedDestId,
                       onSelected: (v) =>
                           setSheetState(() => selectedDestId = v),
@@ -1975,14 +1968,14 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) => SavingsGoalDetailsModal._buildSheetShell(
           sheetCtx: ctx,
-          title: isAr ? 'تعديل هدف الادخار' : 'Edit savings goal',
+          title: context.l10n.editSavingsGoal,
           primaryKey: const ValueKey('goal_edit_save_btn'),
-          primaryLabel: isAr ? 'حفظ التعديلات' : 'Save changes',
+          primaryLabel: context.l10n.saveChanges2,
           onPrimary: () async {
             final newName = nameCtrl.text.trim();
             if (newName.isEmpty) {
               setSheetState(() {
-                error = isAr ? 'أدخل اسم الهدف' : 'Enter a goal name';
+                error = context.l10n.enterAGoalName;
               });
               return;
             }
@@ -1992,9 +1985,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
               newTarget = double.tryParse(rawTarget);
               if (newTarget == null || newTarget <= 0) {
                 setSheetState(() {
-                  error = isAr
-                      ? 'أدخل مبلغًا مستهدفًا صحيحًا'
-                      : 'Enter a valid target amount';
+                  error = context.l10n.enterAValidTargetAmount;
                 });
                 return;
               }
@@ -2042,7 +2033,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
             children: [
               SavingsGoalDetailsModal._buildLabeledInput(
                 context: ctx,
-                label: isAr ? 'اسم الهدف' : 'Goal name',
+                label: context.l10n.goalName,
                 controller: nameCtrl,
                 fieldKey: const ValueKey('goal_edit_name_input'),
               ),
@@ -2068,7 +2059,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                 value: hasTargetDate,
                 onChanged: (v) => setSheetState(() => hasTargetDate = v),
                 title: Text(
-                  isAr ? 'تاريخ مستهدف (اختياري)' : 'Target date (optional)',
+                  context.l10n.targetDateOptional,
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
@@ -2113,7 +2104,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              DateFormat('d MMM yyyy', isAr ? 'ar' : 'en_US')
+                              DateFormat('d MMM yyyy', context.l10n.enUs)
                                   .format(targetDate),
                               style: TextStyle(
                                 fontSize: 14,
@@ -2178,16 +2169,12 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
           final isEmpty = eligibleCerts.isEmpty;
           return SavingsGoalDetailsModal._buildSheetShell(
             sheetCtx: ctx,
-            title: isAr
-                ? 'ربط شهادة بهذا الهدف'
-                : 'Back goal with a certificate',
-            subtitle: isAr
-                ? 'لن يُنقل أي مال — تُحتسب الشهادة ضمن تغطية الهدف دون تغيير الأرصدة أو صافي الثروة.'
-                : 'Nothing moves — the goal counts the linked certificate without changing balances or Net Worth.',
+            title: context.l10n.backGoalWithACertificate,
+            subtitle: context.l10n.nothingMovesTheGoalCountsThe,
             submitting: submitting,
             primaryKey:
                 isEmpty ? null : const ValueKey('goal_link_cert_confirm_btn'),
-            primaryLabel: isEmpty ? null : (isAr ? 'تأكيد الربط' : 'Confirm link'),
+            primaryLabel: isEmpty ? null : (context.l10n.confirmLink),
             onPrimary: isEmpty
                 ? null
                 : () async {
@@ -2235,7 +2222,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                         context: ctx,
                         containerKey:
                             const ValueKey('goal_link_cert_dropdown'),
-                        label: isAr ? 'الشهادة البنكية' : 'Bank certificate',
+                        label: context.l10n.bankCertificate,
                         selectedValue: selectedCertId,
                         onSelected: submitting
                             ? null
@@ -2283,7 +2270,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
     final textColor = isDark ? Colors.white : const Color(0xFF111114);
     final dividerColor = isDark
         ? Colors.white.withValues(alpha: 0.08)
-        : const Color(0xFFF1F3F5);
+        : Colors.black.withValues(alpha: 0.08);
 
     final linkedBalance =
         _goal.linkedCertificatesBalance + _goal.linkedGoldBalance;
@@ -2320,34 +2307,38 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
         : (isDark ? const Color(0xFF2C2C2E) : const Color(0xFFF2F2F7));
     final statusLabel = isLate
         ? (status == SavingsGoalStatus.overdue
-              ? (isAr ? 'فات الموعد' : 'Overdue')
-              : (isAr ? 'متأخر عن المسار' : 'Behind schedule'))
+              ? (context.l10n.overdue3)
+              : (context.l10n.behindSchedule))
         : totalBacked <= 0
-        ? (isAr ? 'لم يبدأ بعد' : 'Not started')
+        ? (context.l10n.notStarted)
         : goalModel.isCompletedViaLinkedAssetsOnly
-        ? (isAr ? 'مكتمل بالأصول' : 'Backed by assets')
+        ? (context.l10n.backedByAssets)
         : switch (status) {
-            SavingsGoalStatus.completed => isAr ? 'مكتمل' : 'Completed',
-            SavingsGoalStatus.overdue => isAr ? 'فات الموعد' : 'Overdue',
+            SavingsGoalStatus.completed => context.l10n.completed,
+            SavingsGoalStatus.overdue => context.l10n.overdue3,
             SavingsGoalStatus.behind =>
-              isAr ? 'متأخر عن المسار' : 'Behind schedule',
-            SavingsGoalStatus.onTrack => isAr ? 'على المسار' : 'On track',
+              context.l10n.behindSchedule,
+            SavingsGoalStatus.onTrack => context.l10n.onTrack,
           };
     final helperText = goalModel.isCompletedViaLinkedAssetsOnly
         ? (isAr
               ? 'الأصول محسوبة في التقدم، والنقدي المتاح للسحب ${MoneyFormatter.format(_goal.balance)} ${_goal.currency}.'
               : 'Linked assets count toward progress. Withdrawable cash: ${MoneyFormatter.format(_goal.balance)} ${_goal.currency}.')
         : isLate
-        ? (isAr
-              ? 'تقدر تعدّل الموعد أو تزود مساهمتك.'
-              : 'You can change the date or add more money.')
+        ? (context.l10n.youCanChangeTheDateOr)
         : totalBacked <= 0
-        ? (isAr
-              ? 'إضافة مال أو ربط أصل هتبدأ تقدم الهدف.'
-              : 'Add money or link an asset to start this goal.')
-        : (isAr
-              ? 'الأصول المرتبطة محسوبة في التقدم من غير نقل مال.'
-              : 'Linked assets count toward progress without moving money.');
+        ? (context.l10n.addMoneyOrLinkAnAsset)
+        : (context.l10n.linkedAssetsCountTowardProgressWithout);
+
+    final submergedBottom = Platform.isIOS
+        ? (GlassModalSheetStateProvider.of(context)?.submergedBottom ?? 0.0)
+        : 0.0;
+    final systemBottomInset = Platform.isIOS
+        ? MediaQueryData.fromView(View.of(context)).padding.bottom
+        : MediaQuery.paddingOf(context).bottom;
+    final bottomSafeArea = Platform.isIOS
+        ? (submergedBottom > 0 ? 0.0 : systemBottomInset)
+        : systemBottomInset;
 
     return Container(
       key: const ValueKey('goal_details_surface'),
@@ -2357,114 +2348,16 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
       ),
       child: SafeArea(
         top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+        bottom: false,
+        child: Stack(
+          children: [
+            SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(16, 14, 16, 56 + bottomSafeArea),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (Platform.isIOS)
-                    GlassButton(
-                      width: 40,
-                      height: 40,
-                      shape: const LiquidOval(),
-                      useOwnLayer: true,
-                      quality: GlassQuality.premium,
-                      settings: isDark
-                          ? LiquidGlassSettings.ios27Dark
-                          : LiquidGlassSettings.ios27Light,
-                      onTap: () => Navigator.of(context).pop(),
-                      icon: Icon(
-                        CupertinoIcons.xmark,
-                        size: 18,
-                        color: textColor,
-                      ),
-                    )
-                  else
-                    IconButton(
-                      tooltip: isAr ? 'إغلاق' : 'Close',
-                      onPressed: () => Navigator.of(context).pop(),
-                      style: IconButton.styleFrom(
-                        backgroundColor: isDark
-                            ? const Color(0xFF2C2C2E)
-                            : const Color(0xFFF2F2F7),
-                        foregroundColor: textColor,
-                      ),
-                      icon: const Icon(Icons.close_rounded, size: 19),
-                    ),
-                  const Spacer(),
-                  if (Platform.isIOS)
-                    GlassButton(
-                      key: const ValueKey('goal_edit_btn'),
-                      width: 40,
-                      height: 40,
-                      shape: const LiquidOval(),
-                      useOwnLayer: true,
-                      quality: GlassQuality.premium,
-                      settings: isDark
-                          ? LiquidGlassSettings.ios27Dark
-                          : LiquidGlassSettings.ios27Light,
-                      onTap: () {
-                        if (!_busy && _goal.savingsGoalId != null) {
-                          _showEditGoalDialog(isAr);
-                        }
-                      },
-                      icon: Icon(
-                        CupertinoIcons.pencil,
-                        size: 18,
-                        color: textColor,
-                      ),
-                    )
-                  else
-                    IconButton(
-                      key: const ValueKey('goal_edit_btn'),
-                      tooltip: isAr ? 'تعديل الهدف' : 'Edit goal',
-                      onPressed: _busy || _goal.savingsGoalId == null
-                          ? null
-                          : () => _showEditGoalDialog(isAr),
-                      icon: const Icon(Icons.edit_outlined, size: 20),
-                    ),
-                  if (_goal.savingsGoalId != null) ...[
-                    const SizedBox(width: 8),
-                    if (Platform.isIOS)
-                      GlassButton(
-                        key: const ValueKey('goal_delete_btn'),
-                        width: 40,
-                        height: 40,
-                        shape: const LiquidOval(),
-                        useOwnLayer: true,
-                        quality: GlassQuality.premium,
-                        settings: isDark
-                            ? LiquidGlassSettings.ios27Dark
-                            : LiquidGlassSettings.ios27Light,
-                        onTap: () {
-                          if (!_busy) _showDeleteGoalDialog(isAr);
-                        },
-                        icon: const Icon(
-                          CupertinoIcons.trash,
-                          size: 18,
-                          color: Color(0xFFEF4444),
-                        ),
-                      )
-                    else
-                      IconButton(
-                        key: const ValueKey('goal_delete_btn'),
-                        tooltip: isAr ? 'حذف الهدف' : 'Delete goal',
-                        onPressed: _busy
-                            ? null
-                            : () => _showDeleteGoalDialog(isAr),
-                        icon: const Icon(
-                          Icons.delete_outline_rounded,
-                          size: 20,
-                          color: Color(0xFFEF4444),
-                        ),
-                      ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 2),
-              Center(
+                  const SizedBox(height: 42),
+                  Center(
                 child: Container(
                   width: 46,
                   height: 46,
@@ -2495,7 +2388,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
               ),
               const SizedBox(height: 2),
               Text(
-                (isAr ? 'هدف ادخار · ' : 'Savings goal · ') + _goal.currency,
+                (context.l10n.savingsGoal2) + _goal.currency,
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11.5, color: mutedColor),
               ),
@@ -2514,7 +2407,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
               if (target > 0) ...[
                 const SizedBox(height: 1),
                 Text(
-                  '${isAr ? 'من ' : 'of '}${MoneyFormatter.format(target)} ${_goal.currency}',
+                  '${context.l10n.lblOf}${MoneyFormatter.format(target)} ${_goal.currency}',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12.5, color: mutedColor),
                 ),
@@ -2568,7 +2461,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                isAr ? 'حدد المبلغ المستهدف' : 'Set a target amount',
+                                context.l10n.setATargetAmount,
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w700,
@@ -2576,9 +2469,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                                 ),
                               ),
                               Text(
-                                isAr
-                                    ? 'علشان تتابع تقدم الهدف'
-                                    : 'To see your progress',
+                                context.l10n.toSeeYourProgress,
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: mutedColor,
@@ -2609,7 +2500,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                     Row(
                       children: [
                         Text(
-                          isAr ? 'التقدم' : 'Progress',
+                          context.l10n.progress,
                           style: TextStyle(fontSize: 12, color: mutedColor),
                         ),
                         const Spacer(),
@@ -2639,19 +2530,23 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                     ),
                     if (goalTargetDate != null) ...[
                       const SizedBox(height: 14),
-                      Divider(height: 1, color: dividerColor),
+                      Divider(
+                        height: Platform.isIOS ? 0.5 : 1,
+                        thickness: Platform.isIOS ? 0.5 : null,
+                        color: dividerColor,
+                      ),
                       const SizedBox(height: 9),
                       Row(
                         children: [
                           Text(
-                            isAr ? 'الموعد المستهدف' : 'Target date',
+                            context.l10n.targetDate,
                             style: TextStyle(fontSize: 11, color: mutedColor),
                           ),
                           const Spacer(),
                           Text(
                             DateFormat(
                               'd MMM yyyy',
-                              isAr ? 'ar' : 'en_US',
+                              context.l10n.enUs,
                             ).format(goalTargetDate),
                             style: TextStyle(
                               fontSize: 11.5,
@@ -2679,7 +2574,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                       child: Column(
                         children: [
                           Text(
-                            isAr ? 'نقدي مباشر' : 'Direct cash',
+                            context.l10n.directCash,
                             style: TextStyle(fontSize: 11.5, color: mutedColor),
                           ),
                           const SizedBox(height: 2),
@@ -2695,7 +2590,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                             ),
                           ),
                           Text(
-                            isAr ? 'متاح للسحب' : 'Withdrawable',
+                            context.l10n.withdrawable,
                             style: TextStyle(fontSize: 10.5, color: mutedColor),
                           ),
                         ],
@@ -2706,7 +2601,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                       child: Column(
                         children: [
                           Text(
-                            isAr ? 'أصول مرتبطة' : 'Linked assets',
+                            context.l10n.linkedAssets,
                             style: TextStyle(fontSize: 11.5, color: mutedColor),
                           ),
                           const SizedBox(height: 2),
@@ -2722,7 +2617,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                             ),
                           ),
                           Text(
-                            isAr ? 'تغطية فقط' : 'Backing only',
+                            context.l10n.backingOnly,
                             style: TextStyle(fontSize: 10.5, color: mutedColor),
                           ),
                         ],
@@ -2735,7 +2630,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                   _goalModel != null) ...[
                 const SizedBox(height: 8),
                 Text(
-                  '${isAr ? 'الحساب القديم: ' : 'Legacy account: '}${MoneyFormatter.format(_goalModel!.legacyAccountBalance)}${isAr ? ' · المضاف للهدف: ' : ' · New goal cash: '}${MoneyFormatter.format(_goalModel!.contributedAmount)} ${_goal.currency}',
+                  '${context.l10n.legacyAccount}${MoneyFormatter.format(_goalModel!.legacyAccountBalance)}${context.l10n.newGoalCash}${MoneyFormatter.format(_goalModel!.contributedAmount)} ${_goal.currency}',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 10.5, color: mutedColor),
                 ),
@@ -2750,7 +2645,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    isAr ? 'جاري تجهيز الهدف…' : 'Loading goal details…',
+                    context.l10n.loadingGoalDetails,
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 11.5, color: mutedColor),
                   ),
@@ -2763,16 +2658,14 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                     onPressed: _loadGoalBreakdown,
                     icon: const Icon(Icons.refresh_rounded, size: 16),
                     label: Text(
-                      isAr
-                          ? 'تعذّر تحميل الهدف · إعادة المحاولة'
-                          : 'Could not load goal · Retry',
+                      context.l10n.couldNotLoadGoalRetry,
                     ),
                   ),
                 ),
               if (monthlyRequired != null) ...[
                 const SizedBox(height: 3),
                 Text(
-                  '${isAr ? 'تحتاج ادخار حوالي ' : 'Save about '}${MoneyFormatter.format(monthlyRequired)} ${_goal.currency}${isAr ? ' شهريًا' : ' per month'}',
+                  '${context.l10n.saveAbout}${MoneyFormatter.format(monthlyRequired)} ${_goal.currency}${context.l10n.perMonth3}',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 10.5, color: mutedColor),
                 ),
@@ -2810,7 +2703,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                               },
                             ),
                       icon: const Icon(Icons.add_rounded, size: 17),
-                      label: Text(isAr ? 'أضف مالًا' : 'Add money'),
+                      label: Text(context.l10n.addMoney),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -2841,7 +2734,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                               },
                             ),
                       icon: const Icon(Icons.link_rounded, size: 17),
-                      label: Text(isAr ? 'ربط أصل' : 'Link asset'),
+                      label: Text(context.l10n.linkAsset),
                     ),
                   ),
                 ],
@@ -2877,7 +2770,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                                 },
                               ),
                         icon: const Icon(Icons.call_received_rounded, size: 17),
-                        label: Text(isAr ? 'سحب لحساب' : 'Withdraw'),
+                        label: Text(context.l10n.withdraw6),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -2907,7 +2800,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                                 },
                               ),
                         icon: const Icon(Icons.shopping_bag_outlined, size: 17),
-                        label: Text(isAr ? 'صرف من الهدف' : 'Spend'),
+                        label: Text(context.l10n.spend),
                       ),
                     ),
                   ],
@@ -2918,7 +2811,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      isAr ? 'الأصول الداعمة' : 'Supporting assets',
+                      context.l10n.supportingAssets,
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
@@ -2932,7 +2825,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                         ? null
                         : () => _showLinkCertificateSheet(isAr),
                     icon: const Icon(Icons.link_rounded, size: 16),
-                    label: Text(isAr ? 'ربط شهادة' : 'Link certificate'),
+                    label: Text(context.l10n.linkCertificate),
                   ),
                 ],
               ),
@@ -2949,9 +2842,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                     (_goal.linkedCertificates.isEmpty &&
                         _goal.linkedGoldAccounts.isEmpty)
                     ? Text(
-                        isAr
-                            ? 'مافيش أصول مرتبطة بالهدف بعد.'
-                            : 'No assets linked to this goal yet.',
+                        context.l10n.noAssetsLinkedToThisGoal,
                         style: TextStyle(fontSize: 12.5, color: mutedColor),
                       )
                     : Column(
@@ -3166,7 +3057,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
               if (_goal.savingsGoalId != null) ...[
                 const SizedBox(height: 18),
                 Text(
-                  isAr ? 'آخر الحركات' : 'Recent activity',
+                  context.l10n.recentActivity2,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -3208,15 +3099,13 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                               key: const ValueKey('goal_tx_retry_btn'),
                               onPressed: _loadTransactions,
                               icon: const Icon(Icons.refresh_rounded, size: 16),
-                              label: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                              label: Text(context.l10n.retry),
                             ),
                           ],
                         )
                       : _transactions.isEmpty
                       ? Text(
-                          isAr
-                              ? 'لا توجد حركات مسجلة على هذا الهدف بعد.'
-                              : 'No transactions recorded on this goal yet.',
+                          context.l10n.noTransactionsRecordedOnThisGoal,
                           style: TextStyle(fontSize: 12.5, color: mutedColor),
                         )
                       : Column(
@@ -3232,7 +3121,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                                     ? (isAr
                                           ? 'إيداع من ${tx.sourceAccountName}'
                                           : 'Top up from ${tx.sourceAccountName}')
-                                    : (isAr ? 'إيداع للهدف' : 'Top up'),
+                                    : (context.l10n.topUp7),
                                 Icons.arrow_downward_rounded,
                                 const Color(0xFF10B981),
                               ),
@@ -3241,7 +3130,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                                     ? (isAr
                                           ? 'سحب إلى ${tx.sourceAccountName}'
                                           : 'Withdraw to ${tx.sourceAccountName}')
-                                    : (isAr ? 'سحب من الهدف' : 'Withdraw'),
+                                    : (context.l10n.withdraw7),
                                 Icons.arrow_upward_rounded,
                                 const Color(0xFFF59E0B),
                               ),
@@ -3253,25 +3142,19 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                                 const Color(0xFFEF4444),
                               ),
                               'external_initial' => (
-                                isAr
-                                    ? 'رصيد مخصّص خارجي'
-                                    : 'External existing balance',
+                                context.l10n.externalExistingBalance,
                                 Icons.account_balance_wallet_outlined,
                                 const Color(0xFF3B82F6),
                               ),
                               'legacy_in' => (
                                 tx.note ??
-                                    (isAr
-                                        ? 'وارد لحساب الادخار'
-                                        : 'Incoming to savings account'),
+                                    (context.l10n.incomingToSavingsAccount),
                                 Icons.history_rounded,
                                 const Color(0xFF0EA5E9),
                               ),
                               'legacy_out' => (
                                 tx.note ??
-                                    (isAr
-                                        ? 'صادر من حساب الادخار'
-                                        : 'Outgoing from savings account'),
+                                    (context.l10n.outgoingFromSavingsAccount),
                                 Icons.history_rounded,
                                 const Color(0xFFF97316),
                               ),
@@ -3339,12 +3222,8 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                                               ),
                                               child: Text(
                                                 isLegacy
-                                                    ? (isAr
-                                                          ? 'حساب قديم'
-                                                          : 'Legacy')
-                                                    : (isAr
-                                                          ? 'حركة هدف'
-                                                          : 'Goal'),
+                                                    ? (context.l10n.legacy)
+                                                    : (context.l10n.goal2),
                                                 style: TextStyle(
                                                   fontSize: 10,
                                                   fontWeight: FontWeight.w700,
@@ -3357,7 +3236,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                                           ],
                                         ),
                                         Text(
-                                          '${DateFormat('d MMM yyyy', isAr ? 'ar' : 'en').format(tx.date.toLocal())}${!isLegacy && tx.note != null && tx.note!.isNotEmpty ? ' · ${tx.note}' : (isLegacy ? (isAr ? ' · للعرض فقط' : ' · Read-only') : '')}',
+                                          '${DateFormat('d MMM yyyy', context.l10n.en).format(tx.date.toLocal())}${!isLegacy && tx.note != null && tx.note!.isNotEmpty ? ' · ${tx.note}' : (isLegacy ? (context.l10n.readOnly) : '')}',
                                           style: TextStyle(
                                             fontSize: 11.5,
                                             color: mutedColor,
@@ -3380,7 +3259,7 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
                                       key: ValueKey(
                                         'goal_reverse_tx_btn_${tx.id}',
                                       ),
-                                      tooltip: isAr ? 'عكس الحركة' : 'Reverse',
+                                      tooltip: context.l10n.reverse,
                                       onPressed: _busy
                                           ? null
                                           : () async {
@@ -3435,6 +3314,114 @@ class _SavingsGoalDetailsSheetState extends State<_SavingsGoalDetailsSheet> {
               ],
             ],
           ),
+        ),
+            Positioned(
+              top: 14,
+              left: 16,
+              right: 16,
+              child: Row(
+                children: [
+                  if (Platform.isIOS)
+                    GlassButton(
+                      width: 40,
+                      height: 40,
+                      shape: const LiquidOval(),
+                      useOwnLayer: true,
+                      quality: GlassQuality.premium,
+                      settings: isDark
+                          ? LiquidGlassSettings.ios27Dark
+                          : LiquidGlassSettings.ios27Light,
+                      onTap: () => Navigator.of(context).pop(),
+                      icon: Icon(
+                        CupertinoIcons.xmark,
+                        size: 18,
+                        color: textColor,
+                      ),
+                    )
+                  else
+                    IconButton(
+                      tooltip: context.l10n.close,
+                      onPressed: () => Navigator.of(context).pop(),
+                      style: IconButton.styleFrom(
+                        backgroundColor: isDark
+                            ? const Color(0xFF2C2C2E)
+                            : const Color(0xFFF2F2F7),
+                        foregroundColor: textColor,
+                      ),
+                      icon: const Icon(Icons.close_rounded, size: 19),
+                    ),
+                  const Spacer(),
+                  if (Platform.isIOS)
+                    GlassButton(
+                      key: const ValueKey('goal_edit_btn'),
+                      width: 40,
+                      height: 40,
+                      shape: const LiquidOval(),
+                      useOwnLayer: true,
+                      quality: GlassQuality.premium,
+                      settings: isDark
+                          ? LiquidGlassSettings.ios27Dark
+                          : LiquidGlassSettings.ios27Light,
+                      onTap: () {
+                        if (!_busy && _goal.savingsGoalId != null) {
+                          _showEditGoalDialog(isAr);
+                        }
+                      },
+                      icon: Icon(
+                        CupertinoIcons.pencil,
+                        size: 18,
+                        color: textColor,
+                      ),
+                    )
+                  else
+                    IconButton(
+                      key: const ValueKey('goal_edit_btn'),
+                      tooltip: context.l10n.editGoal,
+                      onPressed: _busy || _goal.savingsGoalId == null
+                          ? null
+                          : () => _showEditGoalDialog(isAr),
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                    ),
+                  if (_goal.savingsGoalId != null) ...[
+                    const SizedBox(width: 8),
+                    if (Platform.isIOS)
+                      GlassButton(
+                        key: const ValueKey('goal_delete_btn'),
+                        width: 40,
+                        height: 40,
+                        shape: const LiquidOval(),
+                        useOwnLayer: true,
+                        quality: GlassQuality.premium,
+                        settings: isDark
+                            ? LiquidGlassSettings.ios27Dark
+                            : LiquidGlassSettings.ios27Light,
+                        onTap: () {
+                          if (!_busy) _showDeleteGoalDialog(isAr);
+                        },
+                        icon: const Icon(
+                          CupertinoIcons.trash,
+                          size: 18,
+                          color: Color(0xFFEF4444),
+                        ),
+                      )
+                    else
+                      IconButton(
+                        key: const ValueKey('goal_delete_btn'),
+                        tooltip: context.l10n.deleteGoal,
+                        onPressed: _busy
+                            ? null
+                            : () => _showDeleteGoalDialog(isAr),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 20,
+                          color: Color(0xFFEF4444),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

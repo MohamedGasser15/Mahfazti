@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:my_wallet/core/utils/api_error_handler.dart';
@@ -200,13 +201,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
       final cached = CategoryRepository.cachedCategories!;
       _incomeCategories = cached;
       _isLoadingCategories = false;
-      if (_selectedCategoryId == null) {
-        final incomeCats = cached
-            .where((c) => c.type.toLowerCase() == 'income')
-            .toList();
-        _selectedCategoryId =
-            incomeCats.isNotEmpty ? incomeCats.first.id : cached.first.id;
-      }
+      _selectedCategoryId ??= cached.first.id;
     }
     _loadCategories();
     if (_needsExchangeRate) {
@@ -288,15 +283,11 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
 
       final cats = await catsFuture;
       if (!mounted) return;
-      final incomeCats = cats
-          .where((c) => c.type.toLowerCase() == 'income')
-          .toList();
       setState(() {
         _incomeCategories = cats;
         _isLoadingCategories = false;
         if (_selectedCategoryId == null && cats.isNotEmpty) {
-          _selectedCategoryId =
-              incomeCats.isNotEmpty ? incomeCats.first.id : cats.first.id;
+          _selectedCategoryId = cats.first.id;
         }
       });
       _categoriesVersion.value++;
@@ -594,13 +585,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
       final cached = CategoryRepository.cachedCategories!;
       _incomeCategories = cached;
       _isLoadingCategories = false;
-      if (_selectedCategoryId == null) {
-        final incomeCats = cached
-            .where((c) => c.type.toLowerCase() == 'income')
-            .toList();
-        _selectedCategoryId =
-            incomeCats.isNotEmpty ? incomeCats.first.id : cached.first.id;
-      }
+      _selectedCategoryId ??= cached.first.id;
     }
     _loadCategories();
     }
@@ -786,7 +771,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                 child: Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: Text(
-                    isAr ? 'اختر التصنيف' : 'Select Category',
+                    context.l10n.selectCategory3,
                     style: TextStyle(
                       color: textPrimary,
                       fontSize: isIOS ? 22 : 19,
@@ -801,7 +786,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                 child: AppAdaptiveSearchField(
                   controller: searchCtrl,
                   focusNode: searchFocus,
-                  placeholder: isAr ? 'ابحث في التصنيفات...' : 'Search categories...',
+                  placeholder: context.l10n.searchCategories3,
                   backgroundColor: isDarkMode
                       ? const Color(0xFF1F1F26)
                       : const Color(0xFFF4F4F5),
@@ -858,12 +843,8 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                             const SizedBox(height: 12),
                             Text(
                               q.isNotEmpty
-                                  ? (isAr
-                                        ? 'لا توجد تصنيفات مطابقة'
-                                        : 'No matching categories found')
-                                  : (isAr
-                                        ? 'لا توجد تصنيفات متاحة'
-                                        : 'No categories available'),
+                                  ? (context.l10n.noMatchingCategoriesFound2)
+                                  : (context.l10n.noCategoriesAvailable3),
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
@@ -937,7 +918,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                               bottom: 8,
                             ),
                             child: Text(
-                              isAr ? 'غير مصنفة' : 'Uncategorized',
+                              context.l10n.uncategorizedUpper,
                               style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w700,
@@ -1008,9 +989,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       setState(
-        () => _errorText = isAr
-            ? 'أدخل اسم مصدر الدخل'
-            : 'Enter income source name',
+        () => _errorText = context.l10n.enterIncomeSourceName,
       );
       return;
     }
@@ -1020,9 +999,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
     );
     if (amount == null || amount <= 0) {
       setState(
-        () => _errorText = isAr
-            ? 'أدخل مبلغًا صحيحًا أكبر من صفر'
-            : 'Enter a valid amount greater than zero',
+        () => _errorText = context.l10n.enterAValidAmountGreater,
       );
       return;
     }
@@ -1030,9 +1007,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
     final accountId = _selectedAccountId;
     if (accountId == null) {
       setState(
-        () => _errorText = isAr
-            ? 'اختر حساب الاستلام'
-            : 'Select a deposit account',
+        () => _errorText = context.l10n.selectADepositAccount,
       );
       return;
     }
@@ -1043,9 +1018,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
       customInterval = int.tryParse(_customIntervalController.text.trim());
       if (customInterval == null || customInterval < 1) {
         setState(
-          () => _errorText = isAr
-              ? 'أدخل فاصلًا زمنيًا صحيحًا'
-              : 'Enter a valid custom interval',
+          () => _errorText = context.l10n.enterAValidCustomInterval,
         );
         return;
       }
@@ -1121,19 +1094,19 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
   }
 
   String _freqLabel(String f, bool isAr) => switch (f) {
-    'weekly' => isAr ? 'أسبوعي' : 'Weekly',
-    'monthly' => isAr ? 'شهري' : 'Monthly',
-    'quarterly' => isAr ? 'ربع سنوي' : '3M',
-    'yearly' => isAr ? 'سنوي' : 'Yearly',
-    'custom' => isAr ? 'مخصص' : 'Custom',
+    'weekly' => context.l10n.weekly,
+    'monthly' => context.l10n.monthly3,
+    'quarterly' => context.l10n.lbl3m,
+    'yearly' => context.l10n.yearly3,
+    'custom' => context.l10n.custom2,
     _ => f,
   };
 
   String _unitLabel(String u, bool isAr) => switch (u) {
-    'days' => isAr ? 'أيام' : 'Days',
-    'weeks' => isAr ? 'أسابيع' : 'Weeks',
-    'months' => isAr ? 'أشهر' : 'Months',
-    'years' => isAr ? 'سنوات' : 'Years',
+    'days' => context.l10n.days,
+    'weeks' => context.l10n.weeks,
+    'months' => context.l10n.months,
+    'years' => context.l10n.years,
     _ => u,
   };
 
@@ -1393,8 +1366,8 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
               ),
               title: Text(
                 _isEditing
-                    ? (isAr ? 'تعديل مصدر الدخل' : 'Edit income source')
-                    : (isAr ? 'إضافة دخل متكرر' : 'Add recurring income'),
+                    ? (context.l10n.editIncomeSource)
+                    : (context.l10n.addRecurringIncome),
                 style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
@@ -1523,9 +1496,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                                     ),
                                     const SizedBox(width: 5),
                                     Text(
-                                      isAr
-                                          ? 'اضغط لتغيير الأيقونة'
-                                          : 'Tap to change icon',
+                                      context.l10n.tapToChangeIcon,
                                       style: TextStyle(
                                         fontSize: 11.5,
                                         fontWeight: FontWeight.w600,
@@ -1570,7 +1541,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
 
                   // 2. INCOME SOURCE NAME (exact AddAccountScreen field)
                   Text(
-                    isAr ? 'مصدر الدخل' : 'Income source',
+                    context.l10n.incomeSource,
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
@@ -1581,7 +1552,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                   _buildAdaptiveField(
                     controller: _nameController,
                     focusNode: _nameFocusNode,
-                    placeholder: isAr ? 'مثال: الراتب' : 'e.g. Salary',
+                    placeholder: context.l10n.eGSalary,
                     isIOS: isIOS,
                     isDarkMode: isDarkMode,
                     textInputAction: TextInputAction.next,
@@ -1615,9 +1586,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                   Padding(
                     padding: const EdgeInsetsDirectional.only(start: 4),
                     child: Text(
-                      isAr
-                          ? 'اسم واضح يميز مصدر الدخل مثل: الراتب الشهري أو دخل عمل حر'
-                          : 'A clear name for this income source, e.g. Monthly Salary or Freelance',
+                      context.l10n.aClearNameForThis,
                       style: TextStyle(
                         fontSize: 12,
                         height: 1.35,
@@ -1629,7 +1598,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
 
                   // 3. EXPECTED AMOUNT + CURRENCY SUFFIX PILL
                   Text(
-                    isAr ? 'المبلغ المتوقع' : 'Expected amount',
+                    context.l10n.expectedAmount,
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
@@ -1674,9 +1643,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                   Padding(
                     padding: const EdgeInsetsDirectional.only(start: 4),
                     child: Text(
-                      isAr
-                          ? 'توقع مرجعي فقط؛ لا يضاف للرصيد إلا عند تسجيل الدفعة أو تفعيل الإضافة التلقائية'
-                          : 'Reference estimate only; it will not affect your balance until recorded or auto-added',
+                      context.l10n.referenceEstimateOnlyItWill,
                       style: TextStyle(
                         fontSize: 12,
                         height: 1.35,
@@ -1703,7 +1670,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                isAr ? 'التكرار' : 'How often',
+                                context.l10n.howOften,
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -1797,7 +1764,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                                       child: _buildAdaptiveField(
                                         controller: _customIntervalController,
                                         focusNode: _customIntervalFocusNode,
-                                        placeholder: isAr ? 'كل' : 'Every',
+                                        placeholder: context.l10n.every,
                                         isIOS: isIOS,
                                         isDarkMode: isDarkMode,
                                         keyboardType: TextInputType.number,
@@ -1807,7 +1774,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                                     Expanded(
                                       child: InkWell(
                                         onTap: () => _showOptionSheet<String>(
-                                          title: isAr ? 'الوحدة' : 'Unit',
+                                          title: context.l10n.unit,
                                           selected: _customUnit,
                                           options: _customUnits
                                               .map(
@@ -1867,9 +1834,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                             icon: isIOS
                                 ? CupertinoIcons.calendar
                                 : Icons.calendar_today_outlined,
-                            label: isAr
-                                ? 'الموعد القادم المتوقع'
-                                : 'Next expected',
+                            label: context.l10n.nextExpected2,
                             value: DateFormat(
                               'yyyy-MM-dd',
                             ).format(_nextExpectedDate),
@@ -1901,29 +1866,27 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                                       : _selectedCategory!.nameEn,
                                 ).icon
                               : Icons.category_outlined,
-                          label: isAr ? 'التصنيف' : 'Category',
+                          label: context.l10n.category3,
                           value: _selectedCategory != null
                               ? (isAr
                                     ? _selectedCategory!.nameAr
                                     : _selectedCategory!.nameEn)
                               : (_isLoadingCategories
-                                    ? (isAr ? 'جاري التحميل...' : 'Loading...')
-                                    : (isAr ? 'اختر التصنيف' : 'Select category')),
+                                    ? (context.l10n.loading)
+                                    : (context.l10n.selectCategory)),
                           onTap: _showCategorySheet,
                         ),
                         Divider(height: 1, color: dividerColor),
                         rowTile(
                           icon: Icons.account_balance_wallet_outlined,
-                          label: isAr ? 'حساب الاستلام' : 'Deposit account',
+                          label: context.l10n.depositAccount2,
                           value: _selectedAccount != null
                               ? '${_selectedAccount!.name} (${_selectedAccount!.currency})'
-                              : (isAr ? 'اختر الحساب' : 'Select account'),
+                              : (context.l10n.selectAccount),
                           onTap: _spendableAccounts.isEmpty
                               ? null
                               : () => _showOptionSheet<int>(
-                                    title: isAr
-                                        ? 'حساب الاستلام'
-                                        : 'Deposit account',
+                                    title: context.l10n.depositAccount2,
                                     selected: _selectedAccountId,
                                     options: _spendableAccounts
                                         .map(
@@ -2001,15 +1964,11 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                                     );
                                     String helperText;
                                     if (_isLoadingFx) {
-                                      helperText = isAr
-                                          ? 'جاري جلب سعر الصرف من الخادم...'
-                                          : 'Fetching live exchange rate...';
+                                      helperText = context.l10n.fetchingLiveExchangeRate;
                                     } else if (_fxFailed &&
                                         (parsedRate == null ||
                                             parsedRate <= 0)) {
-                                      helperText = isAr
-                                          ? 'تعذر جلب سعر الصرف تلقائيًا؛ أدخل السعر يدويًا أو اضغط إعادة المحاولة.'
-                                          : 'Could not fetch exchange rate; enter it manually or tap refresh.';
+                                      helperText = context.l10n.couldNotFetchExchangeRate;
                                     } else if (parsedRate != null &&
                                         parsedRate > 0 &&
                                         parsedAmount != null &&
@@ -2067,7 +2026,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Text(
-                                isAr ? 'طريقة التسجيل' : 'Who adds it',
+                                context.l10n.whoAddsIt,
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -2087,11 +2046,9 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                                     );
                                   },
                                   segments: [
-                                    GlassSegment(label: isAr ? 'أنا' : 'Me'),
+                                    GlassSegment(label: context.l10n.me),
                                     GlassSegment(
-                                      label: isAr
-                                          ? 'إضافة تلقائية'
-                                          : 'Auto-add',
+                                      label: context.l10n.autoAdd,
                                     ),
                                   ],
                                   height: 38,
@@ -2132,7 +2089,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                                           vertical: 8,
                                         ),
                                         child: Text(
-                                          isAr ? 'أنا' : 'Me',
+                                          context.l10n.me,
                                           style: TextStyle(
                                             fontSize: 13,
                                             fontWeight:
@@ -2148,7 +2105,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                                           vertical: 8,
                                         ),
                                         child: Text(
-                                          isAr ? 'إضافة تلقائية' : 'Auto-add',
+                                          context.l10n.autoAdd,
                                           style: TextStyle(
                                             fontSize: 13,
                                             fontWeight:
@@ -2171,9 +2128,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                               if (_recordingMode == 'manual') ...[
                                 const SizedBox(height: 8),
                                 Text(
-                                  isAr
-                                      ? 'لن يتغير الرصيد تلقائيًا؛ يمكنك تسجيل الدفعة وتعديل المبلغ والتاريخ عند استلامها.'
-                                      : 'Your balance stays unchanged until you tap Record payment and confirm the amount & date.',
+                                  context.l10n.yourBalanceStaysUnchangedUntil,
                                   style: TextStyle(
                                     fontSize: 12,
                                     height: 1.35,
@@ -2192,9 +2147,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                   child: Text(
-                                    isAr
-                                        ? 'تنبيه: عند تفعيل الإضافة التلقائية، سيتم إنشاء حركة دخل حقيقية وإضافتها لرصيد حساب الاستلام في الموعد المحدد تلقائيًا حتى دون تأكيد يدوي. يمكنك إيقافها لاحقًا دون حذف الحركات السابقة.'
-                                        : 'Note: Auto-add automatically creates a real income transaction and credits your deposit account on the scheduled date without manual confirmation. You can pause it anytime without deleting past transactions.',
+                                    context.l10n.noteAutoAddAutomaticallyCreates,
                                     style: TextStyle(
                                       fontSize: 12,
                                       height: 1.4,
@@ -2218,9 +2171,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                               _buildAdaptiveField(
                                 controller: _notesController,
                                 focusNode: _notesFocusNode,
-                                placeholder: isAr
-                                    ? 'ملاحظات (اختياري)...'
-                                    : 'Notes (optional)...',
+                                placeholder: context.l10n.notesOptional2,
                                 isIOS: isIOS,
                                 isDarkMode: isDarkMode,
                                 maxLines: 2,
@@ -2231,9 +2182,7 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                                   start: 4,
                                 ),
                                 child: Text(
-                                  isAr
-                                      ? 'تفاصيل إضافية اختيارية تساعدك على تذكر شروط الدخل أو مصدره'
-                                      : 'Optional extra details to help you track this income source',
+                                  context.l10n.optionalExtraDetailsToHelp,
                                   style: TextStyle(
                                     fontSize: 12,
                                     height: 1.35,
@@ -2276,8 +2225,8 @@ class _AddRecurringIncomeScreenState extends State<AddRecurringIncomeScreen> {
                             )
                           : Text(
                               _isEditing
-                                  ? (isAr ? 'حفظ التعديلات' : 'Save changes')
-                                  : (isAr ? 'حفظ المصدر' : 'Save source'),
+                                  ? (context.l10n.saveChanges)
+                                  : (context.l10n.saveSource),
                               style: const TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w800,

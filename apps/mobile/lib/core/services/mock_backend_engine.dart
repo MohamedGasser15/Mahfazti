@@ -377,6 +377,31 @@ class MockBackendEngine {
     return updated;
   }
 
+  Future<WalletTransaction> updateBalanceAdjustmentMetadata({
+    required int id,
+    required String title,
+    required String description,
+    required DateTime transactionDate,
+  }) async {
+    await _ensureInitialized();
+    final index = _transactions.indexWhere((t) => t.id == id);
+    if (index < 0 || !_transactions[index].isBalanceAdjustment) {
+      throw StateError('Balance adjustment not found');
+    }
+    final old = _transactions[index];
+    final updated = WalletTransaction.fromJson({
+      ...old.toJson(),
+      'title': title.trim(),
+      'description': description.trim(),
+      'transactionDate': transactionDate.toIso8601String(),
+      'updatedAt': DateTime.now().toIso8601String(),
+    });
+    _transactions[index] = updated;
+    await _saveTransactions();
+    WalletDataSyncService.notifyDataChanged();
+    return updated;
+  }
+
   Future<bool> deleteTransaction(int id) async {
     await _ensureInitialized();
 
@@ -528,7 +553,7 @@ class MockBackendEngine {
       Category(id: 12, nameAr: 'فواتير واشتراكات', nameEn: 'Bills & Utilities'),
       Category(id: 13, nameAr: 'تعليم وتطوير', nameEn: 'Education & Learning'),
       Category(id: 14, nameAr: 'نفقات متنوعة أخرى', nameEn: 'General & Miscellaneous'),
-      Category(id: 15, nameAr: 'راتب شهري', nameEn: 'Monthly Salary', type: 'Income'),
+      Category(id: 15, nameAr: 'راتب شهري', nameEn: 'Monthly Salary'),
     ];
   }
 

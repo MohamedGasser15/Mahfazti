@@ -29,8 +29,9 @@ class DailySpendingMath {
       // The transactions endpoint also returns transfers received by this
       // account; their fees belong to the source account only.
       if (accountId != null && transaction.accountId != accountId) continue;
-      final tags = (transaction.tags ?? '').toLowerCase();
-      if (_excludedTags.any(tags.contains)) continue;
+      if (_excludedTags.any((tag) => hasExactTag(transaction.tags, tag))) {
+        continue;
+      }
 
       final date = transaction.transactionDate.toLocal();
       if (date.year != month.year || date.month != month.month) continue;
@@ -60,11 +61,7 @@ class DailySpendingMath {
         gross[index] += _round2(
           (transaction.amount + math.max(0, transaction.transferFee)) * rate,
         );
-      } else if ((type == 'deposit' || type == 'income') &&
-          (tags.contains('refund') ||
-              (transaction.categoryId != null &&
-                  transaction.categoryType != null &&
-                  transaction.categoryType!.toLowerCase() != 'income'))) {
+      } else if (isExplicitRefundTransaction(transaction)) {
         refundsByCategory[categoryId] =
             (refundsByCategory[categoryId] ?? 0) +
             _round2(transaction.amount * rate);

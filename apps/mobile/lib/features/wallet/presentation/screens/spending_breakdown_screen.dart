@@ -1203,7 +1203,8 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
         continue;
       }
 
-      if (!isExpense && !isDeposit) continue;
+      final isRefundDeposit = isDeposit && hasExactTag(t.tags, 'refund');
+      if (!isExpense && !isRefundDeposit) continue;
       if (!matchesCategory(t)) continue;
 
       final rawRate = t.exchangeRate ?? 0.0;
@@ -1219,7 +1220,7 @@ class _SpendingBreakdownScreenState extends State<SpendingBreakdownScreen> {
           ? ' · ${t.description}'
           : '';
 
-      if (isDeposit) {
+      if (isRefundDeposit) {
         final refundInBase = round2(t.amount * rate);
         refundSum = round2(refundSum + refundInBase);
         final refundPrefix = isAr ? 'مرتجع' : 'Refund';

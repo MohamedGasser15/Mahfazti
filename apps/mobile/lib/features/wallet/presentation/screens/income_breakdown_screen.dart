@@ -18,6 +18,7 @@ import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.da
 import 'package:my_wallet/features/wallet/presentation/screens/spending_breakdown_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/utils/category_icon_helper.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 
 class IncomeBreakdownScreen extends StatefulWidget {
   final String currency;
@@ -226,7 +227,7 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
                           typeLower == 'withdrawal' || typeLower == 'expense';
                       if (isIncome && !isDep) return false;
                       if (!isIncome && !isExp) return false;
-                      if (t.tags?.toLowerCase().contains('refund') ?? false) {
+                      if (isExplicitRefundTransaction(t)) {
                         return false;
                       }
                       return t.amount > 0;
@@ -405,16 +406,16 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
         }
 
         if (isIncome && !isDeposit) continue;
-        if (isIncome && (t.tags?.toLowerCase().contains('refund') ?? false)) {
+        if (isIncome && hasExactTag(t.tags, 'refund')) {
           continue;
         }
-        if (!isIncome && !isExpense && !isDeposit) continue;
+        final isRefundTx = !isIncome && isDeposit && hasExactTag(t.tags, 'refund');
+        if (!isIncome && !isExpense && !isRefundTx) continue;
         if (cat.categoryId > 0 && t.categoryId != cat.categoryId) continue;
         if (cat.categoryId == 0 && t.categoryId != null && t.categoryId != 0) {
           continue;
         }
 
-        final isRefundTx = !isIncome && isDeposit;
         final rate = t.currency.toUpperCase() != 'EGP'
             ? (t.exchangeRate ?? 0.0)
             : 1.0;
@@ -511,13 +512,13 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
 
     final monthStr = DateFormat(
       'MMMM yyyy',
-      isAr ? 'ar' : 'en_US',
+      context.l10n.enUs,
     ).format(_selectedDate);
     final effectiveAccountLabel =
         (widget.accountLabel != null && widget.accountLabel!.isNotEmpty)
         ? widget.accountLabel!
         : (widget.initialAccountId == null
-              ? (isAr ? 'كل الحسابات' : 'All accounts')
+              ? (context.l10n.allAccounts5)
               : '');
 
     final summary = _summary;
@@ -557,7 +558,7 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
                 ),
               ),
               title: Text(
-                isAr ? 'تفصيل الدخل' : 'Income breakdown',
+                context.l10n.incomeBreakdown2,
                 style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
@@ -614,14 +615,12 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        isAr
-                            ? 'تعذّر تحميل تفصيل الدخل'
-                            : 'Failed to load income breakdown',
+                        context.l10n.failedToLoadIncomeBreakdown,
                         style: TextStyle(color: textSecondary),
                       ),
                       TextButton(
                         onPressed: _loadData,
-                        child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                        child: Text(context.l10n.retry),
                       ),
                     ],
                   ),
@@ -769,7 +768,7 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
 
                     // Where it goes
                     Text(
-                      isAr ? 'أين يذهب' : 'Where it goes',
+                      context.l10n.whereItGoes2,
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -855,7 +854,7 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
                             _buildFlowBarRow(
                               icon: Icons.savings_rounded,
                               color: emeraldAccent,
-                              title: isAr ? 'المدخرات' : 'Savings',
+                              title: context.l10n.savings,
                               percent: keptPct,
                               percentColor: emeraldAccent,
                               amountStr: _formatAmount(savings),
@@ -876,7 +875,7 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
 
                     // Where it comes from
                     Text(
-                      isAr ? 'من أين يأتي' : 'Where it comes from',
+                      context.l10n.whereItComesFrom,
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -894,9 +893,7 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
                           ? Padding(
                               padding: const EdgeInsets.symmetric(vertical: 12),
                               child: Text(
-                                isAr
-                                    ? 'لا يوجد دخل مسجل في هذا الشهر'
-                                    : 'No income recorded this month',
+                                context.l10n.noIncomeRecordedThisMonth,
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   color: textSecondary,
@@ -960,9 +957,7 @@ class _IncomeBreakdownScreenState extends State<IncomeBreakdownScreen> {
 
                     const SizedBox(height: 18),
                     Text(
-                      isAr
-                          ? 'اضغط على أي صف لعرض معاملاته.'
-                          : 'Tap a row to see its transactions.',
+                      context.l10n.tapARowToSeeIts,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 12.5,
