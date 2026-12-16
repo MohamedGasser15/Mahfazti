@@ -10,10 +10,13 @@ import 'package:my_wallet/features/wallet/presentation/screens/add_recurring_inc
 import 'package:my_wallet/features/wallet/presentation/screens/recurring_income_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/what_changed_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
 
 void main() {
   Widget wrap(Widget child) {
     return MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       locale: const Locale('en'),
       home: child,
     );
@@ -105,6 +108,8 @@ void main() {
   testWidgets('RecurringIncomeScreen renders populated sources without blank screen', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         theme: ThemeData(
           outlinedButtonTheme: OutlinedButtonThemeData(
             style: OutlinedButton.styleFrom(
@@ -320,7 +325,6 @@ class _FakeCategoryRepo extends CategoryRepository {
         id: 1,
         nameAr: 'راتب',
         nameEn: 'Salary',
-        type: 'Income',
       ),
     ];
   }

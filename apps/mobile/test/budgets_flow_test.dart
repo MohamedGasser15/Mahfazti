@@ -31,7 +31,6 @@ class _FakeCategoryRepository extends CategoryRepository {
       id: _nextId++,
       nameAr: nameAr,
       nameEn: nameEn,
-      type: 'Expense',
       icon: 'layers',
       isActive: true,
     );

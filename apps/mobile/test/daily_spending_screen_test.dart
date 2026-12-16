@@ -394,7 +394,6 @@ void main() {
           transactionDate: DateTime(2026, 12, 2),
           type: 'Withdrawal',
           categoryId: 1,
-          categoryType: 'Expense',
         ),
         WalletTransaction(
           id: 102,
@@ -403,7 +402,7 @@ void main() {
           transactionDate: DateTime(2026, 12, 2),
           type: 'Deposit',
           categoryId: 1,
-          categoryType: 'Expense',
+          tags: 'refund',
         ),
         WalletTransaction(
           id: 103,
@@ -412,7 +411,15 @@ void main() {
           transactionDate: DateTime(2026, 12, 2),
           type: 'Deposit',
           categoryId: 2,
-          categoryType: 'Income',
+        ),
+        WalletTransaction(
+          id: 104,
+          title: 'Coffee gift',
+          amount: 100,
+          transactionDate: DateTime(2026, 12, 2),
+          type: 'Deposit',
+          categoryId: 1,
+          tags: 'refunded',
         ),
       ],
       month: DateTime(2026, 12, 1),
@@ -465,7 +472,6 @@ void main() {
           transactionDate: DateTime(2026, 12, 2),
           type: 'Withdrawal',
           categoryId: 1,
-          categoryType: 'Expense',
         ),
         WalletTransaction(
           id: 202,
@@ -474,7 +480,7 @@ void main() {
           transactionDate: DateTime(2026, 12, 3),
           type: 'Deposit',
           categoryId: 1,
-          categoryType: 'Expense',
+          tags: 'refund',
         ),
         WalletTransaction(
           id: 203,
