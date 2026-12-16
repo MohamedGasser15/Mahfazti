@@ -524,7 +524,7 @@ namespace Mahfazti.UnitTests.Services
                 UseManualSellingPrice = true,
                 ManualSellingPricePerGram = 5000m
             };
-            var cat = new Category { NameAr = "سفر", NameEn = "Travel", Type = "Expense", IsActive = true };
+            var cat = new Category { NameAr = "سفر", NameEn = "Travel", IsActive = true };
             db.Accounts.AddRange(bank, gold);
             db.Categories.Add(cat);
             await db.SaveChangesAsync();
@@ -760,7 +760,7 @@ namespace Mahfazti.UnitTests.Services
 
             var bank = new Account { UserId = userId, Name = "CIB", Type = "bank", Currency = "EGP", Balance = 10000m };
             var legacySavings = new Account { UserId = userId, Name = "Old Box", Type = "savings", Currency = "EGP", Balance = 3000m, TargetSavingsGoal = 8000m };
-            var category = new Category { NameAr = "سفر", NameEn = "Travel", Type = "Expense", IsActive = true };
+            var category = new Category { NameAr = "سفر", NameEn = "Travel", IsActive = true };
             db.Accounts.AddRange(bank, legacySavings);
             db.Categories.Add(category);
             await db.SaveChangesAsync();

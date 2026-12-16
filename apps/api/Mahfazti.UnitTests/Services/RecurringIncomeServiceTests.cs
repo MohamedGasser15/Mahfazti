@@ -47,7 +47,7 @@ public class RecurringIncomeServiceTests
         var cash = new Account { UserId = userId, Name = "Cash", Type = "cash", Currency = "EGP", Balance = 1000m };
         var usdBank = new Account { UserId = userId, Name = "USD Bank", Type = "bank", Currency = "USD", Balance = 100m };
         var cert = new Account { UserId = userId, Name = "CD 27%", Type = "certificate", Currency = "EGP", Balance = 50000m };
-        var salary = new Category { UserId = userId, NameAr = "راتب", NameEn = "Salary", Type = "Income" };
+        var salary = new Category { UserId = userId, NameAr = "راتب", NameEn = "Salary" };
 
         db.Accounts.AddRange(cash, usdBank, cert);
         db.Categories.Add(salary);

@@ -39,9 +39,9 @@ public class BudgetServiceTests
     {
         using var db = CreateDbContext();
         db.Categories.AddRange(
-            new Category { Id = 1, NameAr = "طعام", NameEn = "Food", Type = "Expense", IsActive = true },
-            new Category { Id = 2, NameAr = "مواصلات", NameEn = "Transport", Type = "Expense", IsActive = true },
-            new Category { Id = 3, NameAr = "راتب", NameEn = "Salary", Type = "Income", IsActive = true }
+            new Category { Id = 1, NameAr = "طعام", NameEn = "Food", IsActive = true },
+            new Category { Id = 2, NameAr = "مواصلات", NameEn = "Transport", IsActive = true },
+            new Category { Id = 3, NameAr = "راتب", NameEn = "Salary", IsActive = true }
         );
         await db.SaveChangesAsync();
 
@@ -51,8 +51,8 @@ public class BudgetServiceTests
         Assert.Equal(0m, result.MonthlyBudget);
         Assert.False(result.IsMonthlyBudgetSet);
         Assert.Equal(0m, result.CurrentSpending);
-        Assert.Equal(2, result.CategoryBudgets.Count);
-        Assert.Equal(2, result.UnbudgetedCategoriesCount);
+        Assert.Equal(3, result.CategoryBudgets.Count);
+        Assert.Equal(3, result.UnbudgetedCategoriesCount);
     }
 
     [Fact]
@@ -60,9 +60,9 @@ public class BudgetServiceTests
     {
         using var db = CreateDbContext();
         db.Categories.AddRange(
-            new Category { Id = 1, NameAr = "قهوة", NameEn = "Coffee", Type = "Expense", IsActive = true },
-            new Category { Id = 2, NameAr = "بقالة", NameEn = "Groceries", Type = "Expense", IsActive = true },
-            new Category { Id = 3, NameAr = "مواصلات", NameEn = "Transport", Type = "Expense", IsActive = true }
+            new Category { Id = 1, NameAr = "قهوة", NameEn = "Coffee", IsActive = true },
+            new Category { Id = 2, NameAr = "بقالة", NameEn = "Groceries", IsActive = true },
+            new Category { Id = 3, NameAr = "مواصلات", NameEn = "Transport", IsActive = true }
         );
         await db.SaveChangesAsync();
 
@@ -88,8 +88,8 @@ public class BudgetServiceTests
     {
         using var db = CreateDbContext();
         db.Categories.AddRange(
-            new Category { Id = 2, UserId = null, NameAr = "مواصلات", NameEn = "Transport", Type = "Expense", IsActive = true },
-            new Category { Id = 51, UserId = "user1", NameAr = "مواصلات", NameEn = "Transport", Type = "Expense", IsActive = true }
+            new Category { Id = 2, UserId = null, NameAr = "مواصلات", NameEn = "Transport", IsActive = true },
+            new Category { Id = 51, UserId = "user1", NameAr = "مواصلات", NameEn = "Transport", IsActive = true }
         );
         // Legacy transaction referencing system CategoryId = 2 must preserve both IDs without merging by name.
         db.WalletTransactions.Add(new WalletTransaction
@@ -117,8 +117,8 @@ public class BudgetServiceTests
     {
         using var db = CreateDbContext();
         db.Categories.AddRange(
-            new Category { Id = 1, UserId = null, NameAr = "طعام ومشروبات", NameEn = "Food & Dining", Type = "Expense", IsActive = true },
-            new Category { Id = 51, UserId = "user1", NameAr = "طعام ومشروبات", NameEn = "Food & Dining", Type = "Expense", IsActive = true }
+            new Category { Id = 1, UserId = null, NameAr = "طعام ومشروبات", NameEn = "Food & Dining", IsActive = true },
+            new Category { Id = 51, UserId = "user1", NameAr = "طعام ومشروبات", NameEn = "Food & Dining", IsActive = true }
         );
         await db.SaveChangesAsync();
 
@@ -134,10 +134,10 @@ public class BudgetServiceTests
     {
         using var db = CreateDbContext();
         db.Categories.AddRange(
-            new Category { Id = 10, UserId = "user1", NameAr = "طعام ومشروبات", NameEn = "Food & Dining", Type = "Expense", IsActive = true },
-            new Category { Id = 11, UserId = "user1", NameAr = "قهوة", NameEn = "Coffee", Type = "Expense", IsActive = true },
-            new Category { Id = 12, UserId = "user1", NameAr = "مواصلات ووقود", NameEn = "Transport & Fuel", Type = "Expense", IsActive = true },
-            new Category { Id = 13, UserId = "user1", NameAr = "فئة مخصصة", NameEn = "My Custom", Type = "Expense", IsActive = true }
+            new Category { Id = 10, UserId = "user1", NameAr = "طعام ومشروبات", NameEn = "Food & Dining", IsActive = true },
+            new Category { Id = 11, UserId = "user1", NameAr = "قهوة", NameEn = "Coffee", IsActive = true },
+            new Category { Id = 12, UserId = "user1", NameAr = "مواصلات ووقود", NameEn = "Transport & Fuel", IsActive = true },
+            new Category { Id = 13, UserId = "user1", NameAr = "فئة مخصصة", NameEn = "My Custom", IsActive = true }
         );
         await db.SaveChangesAsync();
 
@@ -171,9 +171,9 @@ public class BudgetServiceTests
             Id = "custom-group", UserId = "user1", Name = "My Group", CreatedAt = DateTime.UtcNow
         });
         db.Categories.AddRange(
-            new Category { Id = 10, UserId = "user1", NameAr = "طعام", NameEn = "Food & Dining", Type = "Expense", IsActive = true },
-            new Category { Id = 11, UserId = "user1", NameAr = "قهوة", NameEn = "Coffee", Type = "Expense", IsActive = false },
-            new Category { Id = 12, UserId = "user1", NameAr = "خاص", NameEn = "My Custom", Type = "Expense", GroupId = "custom-group", IsActive = true }
+            new Category { Id = 10, UserId = "user1", NameAr = "طعام", NameEn = "Food & Dining", IsActive = true },
+            new Category { Id = 11, UserId = "user1", NameAr = "قهوة", NameEn = "Coffee", IsActive = false },
+            new Category { Id = 12, UserId = "user1", NameAr = "خاص", NameEn = "My Custom", GroupId = "custom-group", IsActive = true }
         );
         await db.SaveChangesAsync();
 
@@ -249,8 +249,7 @@ public class BudgetServiceTests
         db.UserCategoryGroups.Add(new UserCategoryGroup { Id = "g1", UserId = "user1", Name = "Food" });
         db.Categories.Add(new Category
         {
-            Id = 1, UserId = "user1", NameAr = "قهوة", NameEn = "Coffee",
-            Type = "Expense", IsActive = true, GroupId = "g1"
+            Id = 1, UserId = "user1", NameAr = "قهوة", NameEn = "Coffee", IsActive = true, GroupId = "g1"
         });
         await db.SaveChangesAsync();
 
@@ -281,8 +280,7 @@ public class BudgetServiceTests
         using var db = CreateDbContext();
         db.Categories.Add(new Category
         {
-            Id = 1, UserId = "user1", NameAr = "قهوة", NameEn = "Coffee",
-            Type = "Expense", IsActive = true
+            Id = 1, UserId = "user1", NameAr = "قهوة", NameEn = "Coffee", IsActive = true
         });
         await db.SaveChangesAsync();
 
@@ -303,8 +301,8 @@ public class BudgetServiceTests
         var group = new UserCategoryGroup { Id = "g1", UserId = "user1", Name = "Food & Drinks" };
         db.UserCategoryGroups.Add(group);
         db.Categories.AddRange(
-            new Category { Id = 1, UserId = "user1", NameAr = "قهوة", NameEn = "Coffee", Type = "Expense", IsActive = true, GroupId = "g1" },
-            new Category { Id = 2, UserId = "user1", NameAr = "بقالة", NameEn = "Groceries", Type = "Expense", IsActive = true, GroupId = "g1" }
+            new Category { Id = 1, UserId = "user1", NameAr = "قهوة", NameEn = "Coffee", IsActive = true, GroupId = "g1" },
+            new Category { Id = 2, UserId = "user1", NameAr = "بقالة", NameEn = "Groceries", IsActive = true, GroupId = "g1" }
         );
         db.WalletTransactions.AddRange(
             new WalletTransaction { Id = 1, UserId = "user1", CategoryId = 1, Amount = 125m, Type = "Withdrawal", Currency = "EGP", TransactionDate = new DateTime(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc) },
@@ -349,7 +347,7 @@ public class BudgetServiceTests
     public async Task SpendingCalculation_SubtractsRefunds_ExcludesTransfersAndDeleted_ConvertsForeignCurrency()
     {
         using var db = CreateDbContext();
-        db.Categories.Add(new Category { Id = 1, NameAr = "تسوق", NameEn = "Shopping", Type = "Expense", IsActive = true });
+        db.Categories.Add(new Category { Id = 1, NameAr = "تسوق", NameEn = "Shopping", IsActive = true });
         db.WalletTransactions.AddRange(
             // 1000 EGP expense
             new WalletTransaction { Id = 1, UserId = "user1", CategoryId = 1, Amount = 1000m, Type = "Withdrawal", Currency = "EGP", TransactionDate = new DateTime(2026, 12, 5, 10, 0, 0, DateTimeKind.Utc) },

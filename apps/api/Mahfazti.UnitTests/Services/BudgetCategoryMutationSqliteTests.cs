@@ -89,7 +89,7 @@ public sealed class BudgetCategoryMutationSqliteTests
 
         var income = new Category
         {
-            UserId = "user1", NameAr = "دخل", NameEn = "Income", Type = "Income", IsActive = true
+            UserId = "user1", NameAr = "دخل", NameEn = "Income", IsActive = true
         };
         db.Categories.Add(income);
         await db.SaveChangesAsync();
@@ -98,6 +98,8 @@ public sealed class BudgetCategoryMutationSqliteTests
             CategoryId = income.Id, NameAr = "راتب", NameEn = "Salary"
         }));
         db.ChangeTracker.Clear();
-        Assert.Equal("Income", (await db.Categories.SingleAsync(c => c.Id == income.Id)).Type);
+        var updatedCategory = await db.Categories.SingleAsync(c => c.Id == income.Id);
+        Assert.Equal("Salary", updatedCategory.NameEn);
+        Assert.Equal("راتب", updatedCategory.NameAr);
     }
 }

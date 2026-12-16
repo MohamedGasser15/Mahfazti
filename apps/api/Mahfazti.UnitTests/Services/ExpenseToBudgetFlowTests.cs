@@ -69,10 +69,10 @@ public class ExpenseToBudgetFlowTests
             new UserCategoryGroup { Id = "grp-transport", UserId = "u1", Name = "Transport", DisplayOrder = 1 });
 
         db.Categories.AddRange(
-            new Category { Id = 1, NameAr = "طعام", NameEn = "Food", Type = "Expense", GroupId = "grp-food", IsActive = true },
-            new Category { Id = 2, NameAr = "قهوة", NameEn = "Coffee", Type = "Expense", GroupId = "grp-food", IsActive = true },
-            new Category { Id = 3, NameAr = "مواصلات", NameEn = "Transport", Type = "Expense", GroupId = "grp-transport", IsActive = true },
-            new Category { Id = 4, NameAr = "راتب", NameEn = "Salary", Type = "Income", IsActive = true });
+            new Category { Id = 1, NameAr = "طعام", NameEn = "Food", GroupId = "grp-food", IsActive = true },
+            new Category { Id = 2, NameAr = "قهوة", NameEn = "Coffee", GroupId = "grp-food", IsActive = true },
+            new Category { Id = 3, NameAr = "مواصلات", NameEn = "Transport", GroupId = "grp-transport", IsActive = true },
+            new Category { Id = 4, NameAr = "راتب", NameEn = "Salary", IsActive = true });
 
         await db.SaveChangesAsync();
     }
@@ -348,8 +348,7 @@ public class ExpenseToBudgetFlowTests
         await SeedBaseDataAsync(db);
         db.Categories.Add(new Category
         {
-            Id = 5, UserId = "u1", NameAr = "مخفية", NameEn = "Hidden",
-            Type = "Expense", IsActive = false
+            Id = 5, UserId = "u1", NameAr = "مخفية", NameEn = "Hidden", IsActive = false
         });
         await db.SaveChangesAsync();
         var (wallet, budget, _) = CreateServices(db);
@@ -705,7 +704,7 @@ public class ExpenseToBudgetFlowTests
             TransactionDate = new DateTime(2026, 5, 10, 12, 0, 0, DateTimeKind.Utc)
         });
 
-        // 2. Deposit 50 on Food WITHOUT "refund" tag -> both Budget and Summary treat it as refund
+        // 2. Deposit 50 on Food WITHOUT "refund" tag -> counted as income, NOT refund
         var refundTx = await wallet.AddTransactionAsync("u1", new AddTransactionDto
         {
             AccountId = 1,
@@ -718,17 +717,17 @@ public class ExpenseToBudgetFlowTests
 
         var mayBudget1 = await budget.GetBudgetAsync("u1", 5, 2026);
         var maySummary1 = await wallet.GetSummaryAsync("u1", mayStart, mayEnd);
-        Assert.Equal(270m, mayBudget1.CurrentSpending);
-        Assert.Equal(270m, ReadTotalExpenses(maySummary1));
+        Assert.Equal(320m, mayBudget1.CurrentSpending);
+        Assert.Equal(320m, ReadTotalExpenses(maySummary1));
 
-        // 3. Edit refund to 400 (> 320 expense) -> clamped at 0 in both Budget and Summary
+        // 3. Edit to explicit "refund" tag with 400 (> 320 expense) -> clamped at 0 in both Budget and Summary
         await wallet.UpdateTransactionAsync(refundTx.Id, "u1", new UpdateTransactionDto
         {
             AccountId = 1,
             CategoryId = 1,
             Amount = 400m,
             Type = "Deposit",
-            Tags = null,
+            Tags = "refund",
             TransactionDate = new DateTime(2026, 5, 12, 12, 0, 0, DateTimeKind.Utc)
         });
 
@@ -744,7 +743,7 @@ public class ExpenseToBudgetFlowTests
             CategoryId = 1,
             Amount = 400m,
             Type = "Deposit",
-            Tags = null,
+            Tags = "refund",
             TransactionDate = new DateTime(2026, 6, 3, 12, 0, 0, DateTimeKind.Utc)
         });
 
