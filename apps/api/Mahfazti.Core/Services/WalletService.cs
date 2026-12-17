@@ -364,15 +364,22 @@ namespace Mahfazti.Core.Services
                 var type = filter.Type;
                 if (type.Equals("Income", StringComparison.OrdinalIgnoreCase))
                 {
-                    predicate = predicate.AndAlso(t => t.Type == "Deposit" || t.Type == "Income");
+                    predicate = predicate.AndAlso(t =>
+                        (t.Type == "Deposit" || t.Type == "Income") &&
+                        (t.Tags == null || !t.Tags.Contains("balance_adjustment")));
                 }
                 else if (type.Equals("Expense", StringComparison.OrdinalIgnoreCase))
                 {
-                    predicate = predicate.AndAlso(t => t.Type == "Withdrawal" || t.Type == "Expense");
+                    predicate = predicate.AndAlso(t =>
+                        (t.Type == "Withdrawal" || t.Type == "Expense") &&
+                        (t.Tags == null || !t.Tags.Contains("balance_adjustment")));
                 }
                 else
                 {
-                    predicate = predicate.AndAlso(t => t.Type == type);
+                    predicate = predicate.AndAlso(t =>
+                        t.Type == type &&
+                        (type != "Deposit" && type != "Withdrawal" ||
+                         t.Tags == null || !t.Tags.Contains("balance_adjustment")));
                 }
             }
 
@@ -419,7 +426,7 @@ namespace Mahfazti.Core.Services
                     (SpendingAccountingRules.IsTransfer(t) && t.TransferFee > 0m &&
                      (!filter.AccountId.HasValue || t.AccountId == filter.AccountId.Value)) ||
                     SpendingAccountingRules.IsExpense(t) ||
-                    SpendingAccountingRules.IsRefundOnExpenseCategory(t) ||
+                    SpendingAccountingRules.IsRefund(t) ||
                     SpendingAccountingRules.IsDepositOrIncome(t))
                 .Where(t => !SpendingAccountingRules.TryResolveBaseRate(t, out _))
                 .Select(t => t.Currency?.Trim().ToUpperInvariant())
@@ -448,43 +455,7 @@ namespace Mahfazti.Core.Services
 
         private static (decimal TotalDeposits, decimal TotalWithdrawals) ComputeCashflowTotals(
             IEnumerable<WalletTransaction> transactions,
-            int? accountId)
-        {
-            decimal periodDeposits = 0m;
-            decimal periodWithdrawals = 0m;
-            foreach (var t in transactions)
-            {
-                if (SpendingAccountingRules.IsExcludedFromSpending(t))
-                    continue;
-
-                if (!SpendingAccountingRules.TryResolveBaseRate(t, out var rate))
-                    continue;
-
-                if (SpendingAccountingRules.IsTransfer(t))
-                {
-                    if (t.TransferFee > 0m && (!accountId.HasValue || t.AccountId == accountId.Value))
-                    {
-                        periodWithdrawals += SpendingAccountingRules.RoundBase(t.TransferFee * rate);
-                    }
-                    continue;
-                }
-
-                if (SpendingAccountingRules.IsExpense(t))
-                {
-                    periodWithdrawals += SpendingAccountingRules.RoundBase((t.Amount + Math.Max(0m, t.TransferFee)) * rate);
-                }
-                else if (SpendingAccountingRules.IsRefundOnExpenseCategory(t))
-                {
-                    periodWithdrawals -= SpendingAccountingRules.RoundBase(t.Amount * rate);
-                }
-                else if (SpendingAccountingRules.IsDepositOrIncome(t))
-                {
-                    periodDeposits += SpendingAccountingRules.RoundBase(t.Amount * rate);
-                }
-            }
-            if (periodWithdrawals < 0m) periodWithdrawals = 0m;
-            return (periodDeposits, periodWithdrawals);
-        }
+            int? accountId) => SpendingAccountingRules.ComputeCashflowTotals(transactions, accountId);
 
         public async Task<WalletTransactionDto> AddTransactionAsync(string userId, AddTransactionDto dto)
         {
@@ -640,6 +611,10 @@ namespace Mahfazti.Core.Services
 
             if (transaction == null)
                 throw new KeyNotFoundException("Transaction not found");
+
+            if (SpendingAccountingRules.HasExactTag(transaction.Tags, "balance_adjustment") ||
+                SpendingAccountingRules.HasExactTag(transaction.Tags, "opening_balance"))
+                throw new InvalidOperationException("Balance adjustments have fixed amounts. Delete the adjustment and create a new one instead.");
 
             await EnsureNoSavingsGoalLinkAsync(transaction);
             await EnsureNoPortfolioLinkAsync(transaction.Id, userId);
@@ -872,6 +847,15 @@ namespace Mahfazti.Core.Services
             foreach (var entry in pendingAccounts.Values)
             {
                 EnsureCreditCardDebtValid(entry.Account, entry.PendingBalance);
+                if (effectiveType.Equals("Transfer", StringComparison.OrdinalIgnoreCase) &&
+                    effectiveAccountId == entry.Account.Id)
+                {
+                    if (!IsCreditCardAccount(entry.Account) && entry.PendingBalance < 0m)
+                        throw new InvalidOperationException($"Insufficient balance in {entry.Account.Name} for this transfer.");
+                    if (IsCreditCardAccount(entry.Account) && entry.Account.CreditLimit.HasValue &&
+                        entry.PendingBalance > entry.Account.CreditLimit.Value)
+                        throw new InvalidOperationException($"Credit card transfer exceeds available credit in {entry.Account.Name}.");
+                }
                 if (effectiveAccountId == entry.Account.Id &&
                     (effectiveType.Equals("Withdrawal", StringComparison.OrdinalIgnoreCase) ||
                      effectiveType.Equals("Expense", StringComparison.OrdinalIgnoreCase)) &&
@@ -931,8 +915,44 @@ namespace Mahfazti.Core.Services
             return MapToDto(updated ?? transaction);
         }
 
+        public async Task<WalletTransactionDto> UpdateBalanceAdjustmentMetadataAsync(
+            int id, string userId, UpdateBalanceAdjustmentMetadataDto dto)
+        {
+            var transaction = await _transactionRepository.GetAsync(
+                t => t.Id == id && t.UserId == userId && !t.IsDeleted,
+                isTracking: true);
+            if (transaction == null)
+                throw new KeyNotFoundException("Transaction not found");
+            if (!SpendingAccountingRules.HasExactTag(transaction.Tags, "balance_adjustment") &&
+                !SpendingAccountingRules.HasExactTag(transaction.Tags, "opening_balance"))
+                throw new InvalidOperationException("This transaction is not a balance adjustment.");
+            if (string.IsNullOrWhiteSpace(dto.Title))
+                throw new InvalidOperationException("Description is required.");
+            if (dto.TransactionDate == default)
+                throw new InvalidOperationException("Transaction date is required.");
+
+            transaction.Title = dto.Title.Trim();
+            transaction.Description = string.IsNullOrWhiteSpace(dto.Description)
+                ? null
+                : dto.Description.Trim();
+            transaction.TransactionDate = NormalizeUtc(dto.TransactionDate)!.Value;
+            transaction.UpdatedAt = DateTime.UtcNow;
+            await _transactionRepository.UpdateAsync(transaction);
+            await _transactionRepository.SaveAsync();
+            var updated = await _transactionRepository.GetAsync(
+                t => t.Id == id && t.UserId == userId && !t.IsDeleted,
+                includeProperties: "Category,Account,ToAccount",
+                isTracking: false);
+            return MapToDto(updated ?? transaction);
+        }
+
         public async Task<WalletTransactionDto> TransferAsync(string userId, TransferRequestDto dto)
         {
+            if (dto.FromAccountId == dto.ToAccountId)
+                throw new InvalidOperationException("Source and destination accounts must be different.");
+            if (dto.Amount <= 0m || dto.TransferFee < 0m)
+                throw new InvalidOperationException("Transfer amount must be positive and the fee cannot be negative.");
+
             var fromAccount = await _accountRepository.GetAsync(a => a.Id == dto.FromAccountId && a.UserId == userId, isTracking: true);
             var toAccount = await _accountRepository.GetAsync(a => a.Id == dto.ToAccountId && a.UserId == userId, isTracking: true);
 
@@ -972,9 +992,16 @@ namespace Mahfazti.Core.Services
             var nextToBalance = CalculateNextBalance(toAccount, dto.Amount);
             EnsureCreditCardDebtValid(fromAccount, nextFromBalance);
             EnsureCreditCardDebtValid(toAccount, nextToBalance);
-            if (string.Equals(fromAccount.Type, "certificate", StringComparison.OrdinalIgnoreCase) && nextFromBalance < 0m)
+            if (!IsCreditCardAccount(fromAccount) && nextFromBalance < 0m)
             {
-                throw new InvalidOperationException("Transfer amount exceeds available certificate principal.");
+                throw new InvalidOperationException(
+                    $"Insufficient balance in {fromAccount.Name}. Available balance is {fromAccount.Balance:0.##} {fromAccount.Currency}; transfer plus fee requires {(dto.Amount + dto.TransferFee):0.##} {fromAccount.Currency}.");
+            }
+            if (IsCreditCardAccount(fromAccount) && fromAccount.CreditLimit.HasValue &&
+                nextFromBalance > fromAccount.CreditLimit.Value)
+            {
+                throw new InvalidOperationException(
+                    $"Credit card transfer exceeds available credit ({Math.Max(0m, fromAccount.CreditLimit.Value - fromAccount.Balance):0.##} {fromAccount.Currency}).");
             }
 
             var title = !string.IsNullOrWhiteSpace(dto.Title)
@@ -1320,6 +1347,22 @@ namespace Mahfazti.Core.Services
                     }
                 }
 
+                if (SpendingAccountingRules.HasExactTag(transaction.Tags, "opening_balance"))
+                {
+                    var openingAccountId = transaction.ToAccountId ?? transaction.AccountId;
+                    if (openingAccountId.HasValue)
+                    {
+                        var openingAccount = await _accountRepository.GetAsync(
+                            a => a.Id == openingAccountId.Value && a.UserId == userId,
+                            isTracking: true);
+                        if (openingAccount != null)
+                        {
+                            openingAccount.InitialBalance = 0m;
+                            await _accountRepository.UpdateAsync(openingAccount);
+                        }
+                    }
+                }
+
                 transaction.IsDeleted = true;
                 transaction.UpdatedAt = DateTime.UtcNow;
 
@@ -1390,7 +1433,7 @@ namespace Mahfazti.Core.Services
 
                 var isTransfer = SpendingAccountingRules.IsTransfer(t);
                 var isExpense = SpendingAccountingRules.IsExpense(t);
-                var isRefund = SpendingAccountingRules.IsRefundOnExpenseCategory(t);
+                var isRefund = SpendingAccountingRules.IsRefund(t);
                 var isPureIncome = SpendingAccountingRules.IsDepositOrIncome(t) && !isRefund;
 
                 var isRelevantExpenseOrTransferFee = isExpense || isRefund || (isTransfer && t.TransferFee > 0m);
@@ -1540,7 +1583,6 @@ namespace Mahfazti.Core.Services
                 CategoryId = entity.CategoryId,
                 CategoryNameAr = entity.Category?.NameAr,
                 CategoryNameEn = entity.Category?.NameEn,
-                CategoryType = entity.Category?.Type,
                 ReceiptImageUrl = entity.ReceiptImageUrl,
                 RecurringBillId = entity.RecurringBillId,
                 IsRecurring = entity.IsRecurring,
@@ -1713,6 +1755,11 @@ namespace Mahfazti.Core.Services
             {
                 var nextFromBalance = CalculateNextBalance(account, -sign * (amount + transferFee));
                 EnsureCreditCardDebtValid(account, nextFromBalance);
+                if (sign > 0 && !IsCreditCardAccount(account) && nextFromBalance < 0m)
+                    throw new InvalidOperationException($"Insufficient balance in {account.Name} for this transfer.");
+                if (sign > 0 && IsCreditCardAccount(account) && account.CreditLimit.HasValue &&
+                    nextFromBalance > account.CreditLimit.Value)
+                    throw new InvalidOperationException($"Credit card transfer exceeds available credit in {account.Name}.");
 
                 Account? toAccount = null;
                 decimal? nextToBalance = null;

@@ -363,6 +363,46 @@ namespace Mahfazti.Core.Services
                 await _accountRepo.CreateAsync(entity);
                 await _accountRepo.SaveAsync();
 
+                // Opening cash is already reflected in Account.Balance. Persist a
+                // matching ledger row so deleting it can reverse that balance.
+                if (_walletTxRepo != null && CreditCardService.IsLiquidPaymentAccount(entity) && dto.Balance != 0m)
+                {
+                    Account? source = null;
+                    if (dto.InitialFinancialAccountId.HasValue)
+                    {
+                        if (dto.Balance < 0m)
+                            throw new InvalidOperationException("A negative opening balance cannot be funded from another account.");
+                        source = await _accountRepo.GetAsync(
+                            a => a.Id == dto.InitialFinancialAccountId.Value && a.UserId == userId && !a.IsDeleted,
+                            isTracking: true);
+                        if (source == null || !CreditCardService.IsLiquidPaymentAccount(source))
+                            throw new InvalidOperationException("The opening balance source must be an active cash, bank, or e-wallet account.");
+                        if (!string.Equals(source.Currency, entity.Currency, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException("Opening balance transfers require accounts in the same currency.");
+                        if (source.Balance < dto.Balance)
+                            throw new InvalidOperationException("The source account has insufficient balance for the opening transfer.");
+                        source.Balance -= dto.Balance;
+                        await _accountRepo.UpdateAsync(source);
+                        await _accountRepo.SaveAsync();
+                    }
+
+                    await _walletTxRepo.CreateAsync(new WalletTransaction
+                    {
+                        UserId = userId,
+                        AccountId = source?.Id ?? entity.Id,
+                        ToAccountId = source == null ? null : entity.Id,
+                        Amount = Math.Abs(dto.Balance),
+                        DestinationAmount = source == null ? null : dto.Balance,
+                        Currency = entity.Currency,
+                        Type = source != null ? "Transfer" : dto.Balance > 0m ? "Deposit" : "Withdrawal",
+                        Title = "Initial Balance",
+                        Tags = "opening_balance,balance_adjustment",
+                        TransactionDate = entity.CreatedAt,
+                        CreatedAt = entity.CreatedAt
+                    });
+                    await _walletTxRepo.SaveAsync();
+                }
+
                 // If this is a precious metal account and user specified initial grams, record initial transaction
                 if (IsMetalAccount(entity.Type) && dto.MetalWeightGrams.HasValue && dto.MetalWeightGrams.Value > 0 && _metalTxRepo != null)
                 {
@@ -703,6 +743,11 @@ namespace Mahfazti.Core.Services
                 dto.DefaultPaymentAccountId,
                 selfAccountId: id);
 
+            var previousLiquidBalance = CreditCardService.IsLiquidPaymentAccount(entity)
+                ? entity.Balance
+                : (decimal?)null;
+            var previousCurrency = entity.Currency;
+
             await EnsureDefaultAccountAsync(userId);
 
             if (dto.IsMain && !entity.IsMain)
@@ -787,8 +832,77 @@ namespace Mahfazti.Core.Services
                 await RefreshMetalAccountValuationAsync(entity);
             }
 
-            await _accountRepo.UpdateAsync(entity);
-            await _accountRepo.SaveAsync();
+            var adjustmentDelta = previousLiquidBalance.HasValue &&
+                CreditCardService.IsLiquidPaymentAccount(entity)
+                ? entity.Balance - previousLiquidBalance.Value
+                : 0m;
+            if (adjustmentDelta != 0m &&
+                !string.Equals(previousCurrency, entity.Currency, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Change the account currency and balance in separate steps.");
+
+            Account? adjustmentSource = null;
+            if (adjustmentDelta != 0m && dto.InitialFinancialAccountId.HasValue &&
+                CreditCardService.IsLiquidPaymentAccount(entity))
+            {
+                if (adjustmentDelta < 0m || dto.InitialFinancialAccountId.Value == entity.Id)
+                    throw new InvalidOperationException("Only a positive balance adjustment can be funded by another account.");
+                adjustmentSource = await _accountRepo.GetAsync(
+                    a => a.Id == dto.InitialFinancialAccountId.Value && a.UserId == userId && !a.IsDeleted,
+                    isTracking: true);
+                if (adjustmentSource == null || !CreditCardService.IsLiquidPaymentAccount(adjustmentSource))
+                    throw new InvalidOperationException("The adjustment source must be an active cash, bank, or e-wallet account.");
+                if (!string.Equals(adjustmentSource.Currency, entity.Currency, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Balance transfers require accounts in the same currency.");
+                if (adjustmentSource.Balance < adjustmentDelta)
+                    throw new InvalidOperationException("The source account has insufficient balance for this adjustment.");
+            }
+
+            var adjustmentTransaction = adjustmentDelta != 0m && _walletTxRepo != null
+                ? await _accountRepo.BeginTransactionAsync()
+                : null;
+            try
+            {
+                await _accountRepo.UpdateAsync(entity);
+                await _accountRepo.SaveAsync();
+                if (adjustmentDelta != 0m && _walletTxRepo != null)
+                {
+                    if (adjustmentSource != null)
+                    {
+                        adjustmentSource.Balance -= adjustmentDelta;
+                        await _accountRepo.UpdateAsync(adjustmentSource);
+                        await _accountRepo.SaveAsync();
+                    }
+                    var now = DateTime.UtcNow;
+                    await _walletTxRepo.CreateAsync(new WalletTransaction
+                    {
+                        UserId = userId,
+                        AccountId = adjustmentSource?.Id ?? entity.Id,
+                        ToAccountId = adjustmentSource == null ? null : entity.Id,
+                        Amount = Math.Abs(adjustmentDelta),
+                        DestinationAmount = adjustmentSource == null ? null : adjustmentDelta,
+                        Currency = entity.Currency,
+                        Type = adjustmentSource != null ? "Transfer" : adjustmentDelta > 0m ? "Deposit" : "Withdrawal",
+                        Title = "Balance Adjustment",
+                        Tags = "balance_adjustment",
+                        TransactionDate = now,
+                        CreatedAt = now
+                    });
+                    await _walletTxRepo.SaveAsync();
+                    if (adjustmentTransaction != null)
+                        await _accountRepo.CommitTransactionAsync();
+                }
+            }
+            catch
+            {
+                if (adjustmentTransaction != null)
+                    await _accountRepo.RollbackTransactionAsync();
+                throw;
+            }
+            finally
+            {
+                if (adjustmentTransaction != null)
+                    await adjustmentTransaction.DisposeAsync();
+            }
 
             if (!string.IsNullOrEmpty(entity.InstitutionId))
             {
