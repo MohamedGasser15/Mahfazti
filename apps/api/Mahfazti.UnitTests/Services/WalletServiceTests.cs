@@ -29,6 +29,90 @@ public class WalletServiceTests
     }
 
     [Fact]
+    public async Task UpdateBalanceAdjustmentMetadataAsync_ChangesOnlyTextAndDate()
+    {
+        var transaction = new WalletTransaction
+        {
+            Id = 7, UserId = "user1", AccountId = 1, ToAccountId = 2,
+            Title = "Initial Balance", Description = "Old note", Amount = 200m,
+            Type = "Transfer", Currency = "EGP", Tags = "opening_balance,balance_adjustment",
+            TransactionDate = new DateTime(2026, 12, 14, 10, 0, 0, DateTimeKind.Utc)
+        };
+        _txRepoMock.Setup(x => x.GetAsync(
+                It.IsAny<System.Linq.Expressions.Expression<System.Func<WalletTransaction, bool>>>(),
+                It.IsAny<string>(), It.IsAny<bool>(), default))
+            .ReturnsAsync(transaction);
+
+        var result = await _sut.UpdateBalanceAdjustmentMetadataAsync(7, "user1",
+            new UpdateBalanceAdjustmentMetadataDto
+            {
+                Title = "Opening wallet", Description = "Updated note",
+                TransactionDate = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc)
+            });
+
+        Assert.Equal("Opening wallet", result.Title);
+        Assert.Equal("Updated note", result.Description);
+        Assert.Equal(200m, result.Amount);
+        Assert.Equal(1, result.AccountId);
+        Assert.Equal(2, result.ToAccountId);
+        Assert.Equal("opening_balance,balance_adjustment", result.Tags);
+        Assert.Equal(15, result.TransactionDate.Day);
+        _accountRepoMock.Verify(x => x.UpdateAsync(It.IsAny<Account>(), default), Times.Never);
+        _txRepoMock.Verify(x => x.UpdateAsync(transaction, default), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdateBalanceAdjustmentMetadataAsync_RejectsOrdinaryTransaction()
+    {
+        _txRepoMock.Setup(x => x.GetAsync(
+                It.IsAny<System.Linq.Expressions.Expression<System.Func<WalletTransaction, bool>>>(),
+                It.IsAny<string>(), It.IsAny<bool>(), default))
+            .ReturnsAsync(new WalletTransaction
+            {
+                Id = 8, UserId = "user1", Title = "Coffee", Amount = 20m,
+                Type = "Withdrawal", TransactionDate = DateTime.UtcNow
+            });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _sut.UpdateBalanceAdjustmentMetadataAsync(8, "user1",
+                new UpdateBalanceAdjustmentMetadataDto
+                {
+                    Title = "Changed", TransactionDate = DateTime.UtcNow
+                }));
+        _txRepoMock.Verify(x => x.UpdateAsync(It.IsAny<WalletTransaction>(), default), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(101, 0)]
+    [InlineData(100, 1)]
+    public async Task TransferAsync_RejectsAmountAndFeeAboveSourceBalance_WithoutWriting(
+        decimal amount, decimal fee)
+    {
+        var source = new Account { Id = 1, UserId = "user1", Name = "Main Wallet", Type = "cash", Currency = "EGP", Balance = 100m };
+        var destination = new Account { Id = 2, UserId = "user1", Name = "Other Wallet", Type = "cash", Currency = "EGP", Balance = 20m };
+        _accountRepoMock.SetupSequence(x => x.GetAsync(
+                It.IsAny<System.Linq.Expressions.Expression<System.Func<Account, bool>>>(),
+                null, true, default))
+            .ReturnsAsync(source)
+            .ReturnsAsync(destination);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _sut.TransferAsync("user1", new TransferRequestDto
+            {
+                FromAccountId = source.Id,
+                ToAccountId = destination.Id,
+                Amount = amount,
+                TransferFee = fee
+            }));
+
+        Assert.Contains("Insufficient balance", error.Message);
+        Assert.Equal(100m, source.Balance);
+        Assert.Equal(20m, destination.Balance);
+        _accountRepoMock.Verify(x => x.UpdateAsync(It.IsAny<Account>(), default), Times.Never);
+        _txRepoMock.Verify(x => x.CreateAsync(It.IsAny<WalletTransaction>(), default), Times.Never);
+    }
+
+    [Fact]
     public async Task GetBalanceAsync_WithTransactions_ShouldCalculateCorrectly()
     {
         var userId = "user1";
@@ -73,7 +157,7 @@ public class WalletServiceTests
         var userId = "user1";
         var transactions = new List<WalletTransaction>
         {
-            new() { Id = 1, UserId = userId, Type = "Deposit", Amount = 500, Title = "Income", TransactionDate = DateTime.UtcNow, IsDeleted = false, Category = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary", Type = "Income" } },
+            new() { Id = 1, UserId = userId, Type = "Deposit", Amount = 500, Title = "Income", TransactionDate = DateTime.UtcNow, IsDeleted = false, Category = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary" } },
             new() { Id = 2, UserId = userId, Type = "Withdrawal", Amount = 100, Title = "Food", TransactionDate = DateTime.UtcNow.AddHours(-1), IsDeleted = false, Category = new Category { Id = 2, NameAr = "طعام", NameEn = "Food" } },
         };
 
@@ -299,8 +383,8 @@ public class WalletServiceTests
         var userId = "user1";
         var transactions = new List<WalletTransaction>
         {
-            new() { UserId = userId, Type = "Deposit", Amount = 1000, IsDeleted = false, TransactionDate = DateTime.UtcNow, CategoryId = 1, Category = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary", Type = "Income" } },
-            new() { UserId = userId, Type = "Deposit", Amount = 200, IsDeleted = false, TransactionDate = DateTime.UtcNow, CategoryId = 1, Category = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary", Type = "Income" } },
+            new() { UserId = userId, Type = "Deposit", Amount = 1000, IsDeleted = false, TransactionDate = DateTime.UtcNow, CategoryId = 1, Category = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary" } },
+            new() { UserId = userId, Type = "Deposit", Amount = 200, IsDeleted = false, TransactionDate = DateTime.UtcNow, CategoryId = 1, Category = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary" } },
             new() { UserId = userId, Type = "Withdrawal", Amount = 300, IsDeleted = false, TransactionDate = DateTime.UtcNow, CategoryId = 2, Category = new Category { Id = 2, NameAr = "طعام", NameEn = "Food" } },
             new() { UserId = userId, Type = "Withdrawal", Amount = 150, IsDeleted = false, TransactionDate = DateTime.UtcNow, CategoryId = 3, Category = new Category { Id = 3, NameAr = "مواصلات", NameEn = "Transport" } },
         };
@@ -369,21 +453,22 @@ public class WalletServiceTests
     }
 
     [Fact]
-    public async Task GetSummaryAsync_TreatsDepositOnExpenseCategoryWithoutRefundTagAsRefundAndClampsAtZero()
+    public async Task GetSummaryAsync_CountsDepositWithoutRefundTagAsIncome_AndClampsExplicitRefundAtZero()
     {
         var userId = "user1";
         var now = DateTime.UtcNow;
-        var foodCat = new Category { Id = 2, NameAr = "طعام", NameEn = "Food", Type = "Expense" };
-        var transportCat = new Category { Id = 3, NameAr = "مواصلات", NameEn = "Transport", Type = "Expense" };
+        var foodCat = new Category { Id = 2, NameAr = "طعام", NameEn = "Food" };
+        var transportCat = new Category { Id = 3, NameAr = "مواصلات", NameEn = "Transport" };
 
         var transactions = new List<WalletTransaction>
         {
-            // Food: 300 + 20 fee - 50 Deposit (NO "refund" tag!) = 270
+            // Food: 300 + 20 fee = 320 expense; 50 Deposit (NO "refund" tag) + 30 Deposit ("refunded" non-exact tag) = 80 income
             new() { UserId = userId, Type = "Withdrawal", Amount = 300m, TransferFee = 20m, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 2, Category = foodCat },
             new() { UserId = userId, Type = "Deposit", Amount = 50m, Tags = null, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 2, Category = foodCat },
-            // Transport: 100 - 300 Deposit (refund > spend, NO "refund" tag) = clamped at 0
+            new() { UserId = userId, Type = "Deposit", Amount = 30m, Tags = "refunded", Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 2, Category = foodCat },
+            // Transport: 100 - 300 Deposit (explicit "refund" tag) = clamped at 0
             new() { UserId = userId, Type = "Withdrawal", Amount = 100m, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 3, Category = transportCat },
-            new() { UserId = userId, Type = "Deposit", Amount = 300m, Tags = null, Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 3, Category = transportCat },
+            new() { UserId = userId, Type = "Deposit", Amount = 300m, Tags = "refund", Currency = "EGP", IsDeleted = false, TransactionDate = now, CategoryId = 3, Category = transportCat },
         };
 
         _txRepoMock.Setup(x => x.GetAllAsync(
@@ -395,17 +480,17 @@ public class WalletServiceTests
         var dict = ((object)result).GetType().GetProperties()
             .ToDictionary(p => p.Name, p => p.GetValue(result));
 
-        Assert.Equal(270m, dict["TotalExpenses"]);
-        Assert.Equal(0m, dict["TotalIncome"]);
+        Assert.Equal(320m, dict["TotalExpenses"]);
+        Assert.Equal(80m, dict["TotalIncome"]);
         var byCat = ((System.Collections.IEnumerable)dict["ExpensesByCategory"]!)
             .Cast<object>()
             .Select(item => item.GetType().GetProperties().ToDictionary(p => p.Name, p => p.GetValue(item)))
             .ToList();
         Assert.Single(byCat);
         Assert.Equal(2, byCat[0]["CategoryId"]);
-        Assert.Equal(270m, byCat[0]["Total"]);
+        Assert.Equal(320m, byCat[0]["Total"]);
         Assert.Equal(320m, byCat[0]["GrossTotal"]);
-        Assert.Equal(50m, byCat[0]["RefundTotal"]);
+        Assert.Equal(0m, byCat[0]["RefundTotal"]);
     }
 
     [Fact]
@@ -413,8 +498,8 @@ public class WalletServiceTests
     {
         var userId = "user1";
         var now = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
-        var salaryCat = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary", Type = "Income" };
-        var foodCat = new Category { Id = 2, NameAr = "طعام", NameEn = "Food", Type = "Expense" };
+        var salaryCat = new Category { Id = 1, NameAr = "راتب", NameEn = "Salary" };
+        var foodCat = new Category { Id = 2, NameAr = "طعام", NameEn = "Food" };
 
         // Cash (AccountId=1): Income 15,000, Expense 250, Refund 50 -> Net Out 200, In 15,000, Kept 14,800
         // Bank (AccountId=2): Income 8,000, Expense 1,000, Transfer Bank->Cash 5,000 (fee 25), CC Repayment 1,200 (fee 10)
@@ -605,8 +690,8 @@ public class WalletServiceTests
         var monthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
         var monthEnd = monthStart.AddMonths(1).AddTicks(-1);
 
-        var expenseCat = new Category { Id = 1, NameEn = "Food", NameAr = "طعام", Type = "Expense" };
-        var incomeCat = new Category { Id = 2, NameEn = "Salary", NameAr = "راتب", Type = "Income" };
+        var expenseCat = new Category { Id = 1, NameEn = "Food", NameAr = "طعام" };
+        var incomeCat = new Category { Id = 2, NameEn = "Salary", NameAr = "راتب" };
 
         var transactions = new List<WalletTransaction>
         {
@@ -676,16 +761,16 @@ public class WalletServiceTests
         var homeAll = await _sut.GetHomeDataAsync(userId, null, monthStart, monthEnd);
         var txAll = await _sut.GetTransactionsAsync(userId, new TransactionFilterDto { FromDate = monthStart, ToDate = monthEnd });
 
-        Assert.Equal(5000m, homeAll.Balance.TotalDeposits);
-        Assert.Equal(1825m, homeAll.Balance.TotalWithdrawals);
+        Assert.Equal(5200m, homeAll.Balance.TotalDeposits);
+        Assert.Equal(2025m, homeAll.Balance.TotalWithdrawals);
         Assert.Equal(txAll.TotalReceived, homeAll.Balance.TotalDeposits);
         Assert.Equal(txAll.TotalSpent, homeAll.Balance.TotalWithdrawals);
 
         var homeSingle = await _sut.GetHomeDataAsync(userId, 2, monthStart, monthEnd);
         var txSingle = await _sut.GetTransactionsAsync(userId, new TransactionFilterDto { AccountId = 2, FromDate = monthStart, ToDate = monthEnd });
 
-        Assert.Equal(5000m, homeSingle.Balance.TotalDeposits);
-        Assert.Equal(1525m, homeSingle.Balance.TotalWithdrawals);
+        Assert.Equal(5200m, homeSingle.Balance.TotalDeposits);
+        Assert.Equal(1725m, homeSingle.Balance.TotalWithdrawals);
         Assert.Equal(txSingle.TotalReceived, homeSingle.Balance.TotalDeposits);
         Assert.Equal(txSingle.TotalSpent, homeSingle.Balance.TotalWithdrawals);
     }
