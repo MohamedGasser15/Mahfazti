@@ -20,7 +20,6 @@ namespace Mahfazti.Core.DTOs.Wallet
         public int? CategoryId { get; set; }
         public string? CategoryNameAr { get; set; }
         public string? CategoryNameEn { get; set; }
-        public string? CategoryType { get; set; }
         public decimal TransferFee { get; set; }
         public DateTime TransactionDate { get; set; }
         public string? ReceiptImageUrl { get; set; }

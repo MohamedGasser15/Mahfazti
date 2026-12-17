@@ -111,6 +111,27 @@ namespace Mahfazti.Api.Controllers
             }
         }
 
+        // PUT: api/wallet/transactions/{id}/adjustment-metadata
+        [HttpPut("transactions/{id}/adjustment-metadata")]
+        public async Task<IActionResult> UpdateAdjustmentMetadata(
+            int id, [FromBody] UpdateBalanceAdjustmentMetadataDto dto)
+        {
+            if (!ModelState.IsValid) return BadRequest(ModelState);
+            var userId = GetUserId();
+            try
+            {
+                return Ok(await _walletService.UpdateBalanceAdjustmentMetadataAsync(id, userId, dto));
+            }
+            catch (KeyNotFoundException)
+            {
+                return NotFound(new { message = "Transaction not found" });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+        }
+
         // POST: api/wallet/transfer
         [HttpPost("transfer")]
         public async Task<IActionResult> Transfer([FromBody] TransferRequestDto dto)

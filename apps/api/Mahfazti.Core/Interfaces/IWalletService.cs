@@ -18,6 +18,7 @@ namespace Mahfazti.Core.Interfaces
         Task<WalletTransactionDto> AddTransactionAsync(string userId, AddTransactionDto dto);
         Task<bool> DeleteTransactionAsync(int id, string userId); // soft delete
         Task<WalletTransactionDto> UpdateTransactionAsync(int id, string userId, AddTransactionDto dto);
+        Task<WalletTransactionDto> UpdateBalanceAdjustmentMetadataAsync(int id, string userId, UpdateBalanceAdjustmentMetadataDto dto);
         
         // Transfers between accounts
         Task<WalletTransactionDto> TransferAsync(string userId, TransferRequestDto dto);
