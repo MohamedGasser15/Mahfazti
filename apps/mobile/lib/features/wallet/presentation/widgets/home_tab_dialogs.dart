@@ -74,9 +74,18 @@ mixin _HomeTabDialogs on _HomeTabState {
     final isAssetSaleTx =
         (transaction.tags?.contains('asset_sale') ?? false) ||
         (transaction.tags?.contains('asset_liquidation') ?? false);
-    final confirmMsg = isAssetSaleTx
-        ? context.l10n.confirmUndoAssetSaleTransaction(transaction.title)
-        : context.l10n.confirmDeleteTransaction(transaction.title);
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final confirmMsg = transaction.isBalanceAdjustment
+        ? transaction.isTransfer
+            ? (isAr
+                ? 'حذف العملية هيشيل المبلغ من الحساب الجديد ويرجّعه لحساب المصدر. تكمل؟'
+                : 'Deleting this entry removes the amount from the new account and returns it to the source account. Continue?')
+            : (isAr
+                ? 'حذف العملية هيعكس تأثيرها على رصيد الحساب الحالي. تكمل؟'
+                : 'Deleting this entry reverses its effect on the account balance. Continue?')
+        : isAssetSaleTx
+            ? context.l10n.confirmUndoAssetSaleTransaction(transaction.title)
+            : context.l10n.confirmDeleteTransaction(transaction.title);
     if (Platform.isIOS) {
       NeoAlertDialog.show(
         context: context,
@@ -225,15 +234,47 @@ mixin _HomeTabDialogs on _HomeTabState {
         return;
       }
       try {
+        final fundingSourceId = newAccount.initialFinancialAccountId;
+        final sourceBeforeCreation = fundingSourceId == null
+            ? null
+            : _customAccounts.cast<AccountItem?>().firstWhere(
+                (account) => account?.id == fundingSourceId,
+                orElse: () => null,
+              );
         final created = await AccountRepository().createAccount(newAccount);
         if (mounted) {
           setState(() {
-            _customAccounts.add(created);
+            // The repository notifies Home before returning. Only apply the
+            // local deduction if a concurrent account refresh has not already
+            // delivered the new source balance.
+            if (sourceBeforeCreation != null &&
+                sourceBeforeCreation.currency == created.currency) {
+              final sourceIndex = _customAccounts.indexWhere(
+                (account) => account.id == sourceBeforeCreation.id,
+              );
+              if (sourceIndex >= 0 &&
+                  (_customAccounts[sourceIndex].balance -
+                              sourceBeforeCreation.balance)
+                          .abs() <
+                      0.005) {
+                final source = _customAccounts[sourceIndex];
+                final updatedBalance = source.balance - created.balance;
+                _customAccounts[sourceIndex] = source.copyWith(
+                  balance: updatedBalance,
+                );
+                _accountBalancesOverrides.remove(source.id);
+              }
+            }
+            if (!_customAccounts.any((account) => account.id == created.id)) {
+              _customAccounts.add(created);
+            }
             if (_selectedAccountId == 'main' && created.isMain) {
               _selectedAccountId = created.id;
             }
           });
-          _saveAccountOverrides();
+          await _saveAccountOverrides();
+          await _loadAccountOverrides();
+          if (!mounted) return;
           _refreshHeroSpend();
           MessageService.showSuccess(
             context: context,
@@ -258,21 +299,42 @@ mixin _HomeTabDialogs on _HomeTabState {
   //#endregion
 
   //#region All Transactions Page Navigation
-  void _showAllTransactionsModal(List<WalletTransaction> transactions) {
+  void _showAllTransactionsModal(List<WalletTransaction>? transactions) {
     if (_isOpeningAllTransactions) return;
     _isOpeningAllTransactions = true;
+    final resolvedAcc = _selectedAccountId == 'all'
+        ? null
+        : _accounts
+              .where(
+                (a) =>
+                    a.id == _selectedAccountId ||
+                    (_selectedAccountId == 'main' && a.isMain),
+              )
+              .firstOrNull;
+    final initialAccountId =
+        int.tryParse(_selectedAccountId)?.toString() ??
+        (resolvedAcc != null ? int.tryParse(resolvedAcc.id)?.toString() : null);
+    final initialAccountName = resolvedAcc?.name;
     Navigator.push(
       context,
       Platform.isIOS
           ? CupertinoPageRoute(
               builder: (_) => TransactionsPage(
                 initialTransactions: transactions,
+                initialAccountId: initialAccountId,
+                initialAccountName: initialAccountName,
+                initialFromDate: _startDate,
+                initialToDate: _endDate,
                 onEditTransaction: _showEditTransactionDialog,
               ),
             )
           : MaterialPageRoute(
               builder: (_) => TransactionsPage(
                 initialTransactions: transactions,
+                initialAccountId: initialAccountId,
+                initialAccountName: initialAccountName,
+                initialFromDate: _startDate,
+                initialToDate: _endDate,
                 onEditTransaction: _showEditTransactionDialog,
               ),
             ),
@@ -1178,6 +1240,12 @@ mixin _HomeTabDialogs on _HomeTabState {
       context,
       account: acc,
       onSave: (newBal) => _updateAccountBalance(acc.id, newBal),
+      availableSourceAccounts: _customAccounts,
+      onSaveWithSource: (newBal, sourceId) => _updateAccountBalance(
+        acc.id,
+        newBal,
+        sourceAccountId: sourceId,
+      ),
     );
   }
   //#endregion
@@ -1286,50 +1354,6 @@ mixin _HomeTabDialogs on _HomeTabState {
     final nameFocusNode = FocusNode();
     var draft = acc;
     final pageContext = context;
-    final parsedAccountId = int.tryParse(acc.id);
-    var accountTxs = <WalletTransaction>[];
-    var txLoading = parsedAccountId != null;
-    var txOffline = false;
-    DateTime? txUpdatedAt;
-    StreamSubscription<ResourceState<TransactionListResponse>>? txSub;
-    StateSetter? modalSetState;
-
-    void startAccountTxSubscription() {
-      if (parsedAccountId == null) return;
-      txSub?.cancel();
-      txSub = _walletRepository
-          .loadTransactionsSwr(
-            accountId: parsedAccountId,
-            page: 1,
-            pageSize: 5,
-            priority: RequestPriority.high,
-          )
-          .listen((state) {
-            final apply = modalSetState;
-            if (apply == null) return;
-            if (state.hasData && state.data != null) {
-              apply(() {
-                accountTxs = state.data!.transactions;
-                txLoading = false;
-                txOffline = state.isOffline;
-                txUpdatedAt = state.updatedAt;
-              });
-            } else if (!state.isRefreshing) {
-              apply(() {
-                txLoading = false;
-                txOffline = state.isOffline;
-              });
-            }
-          });
-    }
-
-    startAccountTxSubscription();
-    WalletDataSyncService.onDataChanged.listen((_) {
-      if (modalSetState != null) {
-        startAccountTxSubscription();
-      }
-    });
-
     _showAdaptiveBottomSheet<void>(
       isScrollControlled: true,
       showDragHandle: true,
@@ -1348,8 +1372,7 @@ mixin _HomeTabDialogs on _HomeTabState {
       builder: (sheetContext, isGlass, sheetController) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            modalSetState = setModalState;
-            final isAccountOffline = txOffline || _isOffline;
+            final isAccountOffline = _isOffline;
             final foreground = isDarkMode ? Colors.white : Colors.black;
             final secondary = isDarkMode
                 ? const Color(0xFFA1A1AA)
@@ -2105,7 +2128,7 @@ mixin _HomeTabDialogs on _HomeTabState {
               );
               final ok = await _showCreditNumberEditorDialog(
                 hostContext: sheetContext,
-                title: isAr ? 'الحد الائتماني' : 'Credit Limit',
+                title: context.l10n.creditLimitLabel,
                 hint: '0.00',
                 prefixText: draft.currency,
                 controller: ctrl,
@@ -2210,7 +2233,7 @@ mixin _HomeTabDialogs on _HomeTabState {
                 wallets: liquidAccounts,
                 selectedAccountId: draft.defaultPaymentAccountId,
                 isAr: isAr,
-                title: isAr ? 'مصدر التمويل' : 'Funding source',
+                title: context.l10n.fundingSourceLabel,
                 subtitle: isAr
                     ? 'الحساب الذي تسدد منه هذه البطاقة عادةً'
                     : 'The account you usually pay this card from',
@@ -2298,7 +2321,7 @@ mixin _HomeTabDialogs on _HomeTabState {
             final manageRows = <Widget>[
               if (draft.type == 'credit_card') ...[
                 row(
-                  isAr ? 'تتبع قسط' : 'Track an installment',
+                  context.l10n.trackAnInstallment,
                   const SizedBox.shrink(),
                   leading: Icon(
                     CupertinoIcons.calendar,
@@ -2317,7 +2340,7 @@ mixin _HomeTabDialogs on _HomeTabState {
                   chevron: false,
                 ),
                 row(
-                  isAr ? 'تحديث الرصيد المتاح' : 'Update available credit',
+                  context.l10n.updateAvailableCreditLabel,
                   const SizedBox.shrink(),
                   leading: Icon(
                     CupertinoIcons.arrow_up_arrow_down,
@@ -2480,7 +2503,7 @@ mixin _HomeTabDialogs on _HomeTabState {
             if (draft.type == 'credit_card') {
               detailRows.add(
                 row(
-                  isAr ? 'الحد الائتماني' : 'Credit Limit',
+                  context.l10n.creditLimitLabel,
                   textValue(
                     draft.creditLimit != null && draft.creditLimit! > 0
                         ? MoneyFormatter.format(draft.creditLimit!)
@@ -2492,7 +2515,7 @@ mixin _HomeTabDialogs on _HomeTabState {
               );
               detailRows.add(
                 row(
-                  isAr ? 'يوم السداد' : 'Payment due',
+                  context.l10n.paymentDueLabel,
                   textValue(
                     draft.dueDay != null
                         ? '${draft.dueDay}'
@@ -2500,7 +2523,7 @@ mixin _HomeTabDialogs on _HomeTabState {
                     muted: draft.dueDay == null,
                   ),
                   onTap: () => editDayField(
-                    title: isAr ? 'يوم السداد' : 'Payment due',
+                    title: context.l10n.paymentDueLabel,
                     currentDay: draft.dueDay,
                     onSave: (day) =>
                         updateDraftAndPersist(draft.copyWith(dueDay: day)),
@@ -2509,7 +2532,7 @@ mixin _HomeTabDialogs on _HomeTabState {
               );
               detailRows.add(
                 row(
-                  isAr ? 'يوم الفاتورة' : 'Bill day',
+                  context.l10n.billDayLabel,
                   textValue(
                     draft.billingDay != null
                         ? '${draft.billingDay}'
@@ -2517,7 +2540,7 @@ mixin _HomeTabDialogs on _HomeTabState {
                     muted: draft.billingDay == null,
                   ),
                   onTap: () => editDayField(
-                    title: isAr ? 'يوم الفاتورة' : 'Bill day',
+                    title: context.l10n.billDayLabel,
                     currentDay: draft.billingDay,
                     onSave: (day) =>
                         updateDraftAndPersist(draft.copyWith(billingDay: day)),
@@ -2526,7 +2549,7 @@ mixin _HomeTabDialogs on _HomeTabState {
               );
               detailRows.add(
                 row(
-                  isAr ? 'الحد الأدنى للسداد (%)' : 'Minimum payment (%)',
+                  context.l10n.minimumPaymentPct,
                   textValue(
                     draft.minPaymentPercentage != null
                         ? (draft.minPaymentPercentage! % 1 == 0
@@ -2583,14 +2606,14 @@ mixin _HomeTabDialogs on _HomeTabState {
                   : null;
               detailRows.add(
                 row(
-                  isAr ? 'مصدر التمويل' : 'Funding source',
+                  context.l10n.fundingSourceLabel,
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Flexible(
                         child: textValue(
                           fundingAccount?.name ??
-                              (isAr ? 'بدون حساب' : 'None'),
+                              (context.l10n.noAccountLabel),
                           muted: fundingAccount == null,
                         ),
                       ),
@@ -2801,14 +2824,13 @@ mixin _HomeTabDialogs on _HomeTabState {
                                     Expanded(
                                       child: Text(
                                         () {
-                                          final ts = (txUpdatedAt ?? _lastUpdatedAt)
-                                              ?.toLocal();
+                                          final ts = _lastUpdatedAt?.toLocal();
                                           final label = ts != null
                                               ? DateFormat(
                                                   'd MMM, h:mm a',
                                                   isAr ? 'ar' : 'en',
                                                 ).format(ts)
-                                              : (isAr ? 'غير معروف' : 'Unknown');
+                                              : (context.l10n.unknownLabel);
                                           return isAr
                                               ? 'وضع عدم الاتصال · آخر تحديث: $label'
                                               : 'Offline · Last updated: $label';
@@ -2924,56 +2946,6 @@ mixin _HomeTabDialogs on _HomeTabState {
                             sectionTitle(context.l10n.manage),
                             group(manageRows),
                             const SizedBox(height: 22),
-
-                            if (parsedAccountId != null) ...[
-                              sectionTitle(
-                                isAr ? 'آخر الحركات' : 'Recent Activity',
-                              ),
-                              group(
-                                txLoading && accountTxs.isEmpty
-                                    ? [
-                                        Padding(
-                                          padding: const EdgeInsets.all(16),
-                                          child: Center(
-                                            child: Text(
-                                              isAr ? 'جاري التحميل...' : 'Loading...',
-                                              style: TextStyle(color: secondary),
-                                            ),
-                                          ),
-                                        ),
-                                      ]
-                                    : accountTxs.isEmpty
-                                    ? [
-                                        Padding(
-                                          padding: const EdgeInsets.all(16),
-                                          child: Center(
-                                            child: Text(
-                                              isAccountOffline
-                                                  ? (isAr
-                                                        ? 'لا توجد حركات محفوظة دون اتصال'
-                                                        : 'No cached transactions offline')
-                                                  : (isAr
-                                                        ? 'لا توجد حركات بعد'
-                                                        : 'No transactions yet'),
-                                              style: TextStyle(color: secondary),
-                                            ),
-                                          ),
-                                        ),
-                                      ]
-                                    : accountTxs
-                                          .take(5)
-                                          .map(
-                                            (tx) => row(
-                                              tx.title,
-                                              textValue(
-                                                '${tx.type.toLowerCase() == 'deposit' || tx.type.toLowerCase() == 'income' ? '+' : '-'}${MoneyFormatter.format(tx.amount)} ${tx.currency}',
-                                              ),
-                                            ),
-                                          )
-                                          .toList(),
-                              ),
-                              const SizedBox(height: 22),
-                            ],
 
                             // Details Section
                             sectionTitle(context.l10n.details),
@@ -4050,6 +4022,7 @@ class _UnifiedAddTransactionSheetState
   late final FocusNode descriptionFocusNode;
   late final FocusNode convertedAmountFocusNode;
   late final FocusNode categorySearchFocusNode;
+  bool _allowInitialAmountAutoFocus = true;
   List<CategoryGroup> _sheetGroups = [];
   Map<int, String> _sheetCategoryGroupMap = {};
   final bool _sheetGlassEnabled = false;
@@ -4066,19 +4039,48 @@ class _UnifiedAddTransactionSheetState
   String walletPickTarget = 'single';
 
   int currentPage = 0;
+  int? _pressedQuickAmount;
   DateTime selectedDate = DateTime.now();
   int? selectedCategoryId;
   bool isSubmitting = false;
-  final Map<int, int> categoryUsageCounts = {};
+  final Map<int, int> _expenseCategoryUsage = {};
+  final Map<int, int> _incomeCategoryUsage = {};
+  StreamSubscription<ResourceState<TransactionListResponse>>?
+      _categoryUsageSubscription;
+  final ValueNotifier<List<String>> _descriptionSuggestions = ValueNotifier([]);
+  List<WalletTransaction> _recentDescriptionTransactions = [];
+  Timer? _descriptionSearchTimer;
+  int _descriptionSearchSeq = 0;
+  bool _descriptionSuggestionSelected = false;
+  bool _descriptionEditedByUser = false;
   final Map<String, double> _localBalanceOverrides = {};
   List<Category> _standaloneCategories = [];
 
   double _effectiveWalletBalance(AccountItem acc) =>
       _localBalanceOverrides[acc.id] ?? acc.balance;
 
+  bool _isEligibleTransactionAccount(AccountItem a) {
+    if (a.isAll || a.isArchived) return false;
+    final editing = widget.editing;
+    if (editing != null &&
+        (a.id == editing.accountId?.toString() ||
+            a.id == editing.toAccountId?.toString())) {
+      return true;
+    }
+    return a.isFinancialAccount &&
+        !a.isPortfolio &&
+        !a.isCertificate &&
+        !a.isSavingsGoal;
+  }
+
   List<AccountItem> get availableAccounts =>
       widget.accountsOverride ??
-      (widget.homeState?._accounts.where((a) => !a.isAll).toList() ?? const []);
+      (widget.homeState?._accounts
+              .where(_isEligibleTransactionAccount)
+              .toList() ??
+          const []);
+
+  List<AccountItem> get _pickerAccounts => availableAccounts;
 
   List<Category> get _allCategories {
     final homeCats = widget.homeState?._categories;
@@ -4093,7 +4095,6 @@ class _UnifiedAddTransactionSheetState
           id: editing!.categoryId!,
           nameAr: editing.categoryNameAr ?? 'تصنيف #${editing.categoryId}',
           nameEn: editing.categoryNameEn ?? 'Category #${editing.categoryId}',
-          type: editing.type.toLowerCase() == 'deposit' ? 'Income' : 'Expense',
         ),
         ...base,
       ];
@@ -4182,9 +4183,12 @@ class _UnifiedAddTransactionSheetState
     categorySearchFocusNode = FocusNode();
     _loadSheetCategoryGroups();
 
-    if (widget.prefillFromVoice == null) {
+    if (widget.prefillFromVoice == null && widget.editing == null) {
       Future<void>.delayed(const Duration(milliseconds: 350), () {
-        if (mounted && currentPage == 0 && amountFocusNode.canRequestFocus) {
+        if (mounted &&
+            _allowInitialAmountAutoFocus &&
+            currentPage == 0 &&
+            amountFocusNode.canRequestFocus) {
           amountFocusNode.requestFocus();
         }
       });
@@ -4203,29 +4207,208 @@ class _UnifiedAddTransactionSheetState
       amountController.text = editParts.length > 1
           ? '${_formatThousands(editParts[0])}.${editParts[1]}'
           : _formatThousands(editParts[0]);
-      // The sheet's text field is the note/description, not the title.
-      descriptionController.text = editing.description?.trim() ?? '';
+      if (editing.isBalanceAdjustment) {
+        final rawDesc = editing.description?.trim() ?? '';
+        final rawTitle = editing.title.trim();
+        final isDefaultTitle =
+            rawTitle.isEmpty ||
+            rawTitle.toLowerCase() == 'initial balance' ||
+            rawTitle.toLowerCase() == 'balance adjustment' ||
+            rawTitle == 'رصيد افتتاحي' ||
+            rawTitle == 'تسوية رصيد';
+        descriptionController.text =
+            rawDesc.isNotEmpty ? rawDesc : (!isDefaultTitle ? rawTitle : '');
+      } else {
+        // The sheet's text field is the note/description, not the title.
+        descriptionController.text = editing.description?.trim() ?? '';
+      }
       selectedCategoryId = editing.categoryId ?? selectedCategoryId;
       selectedDate = editing.transactionDate.toLocal();
-      if (editing.accountId != null) {
-        selectedAccountId = editing.accountId.toString();
+      final editableAccountId = editing.isBalanceAdjustment
+          ? (editing.toAccountId ?? editing.accountId)
+          : editing.accountId;
+      if (editableAccountId != null) {
+        selectedAccountId = editableAccountId.toString();
       }
     }
     _tabTextActiveType = activeType;
 
-    // Build usage counts from ALL available transactions (recent + any loaded).
-    // This ensures "most used" categories reflect real user history.
-    final allTx = [...widget.homeState?._homeData?.recentTransactions ?? []];
-    for (final t in allTx) {
-      if (t.categoryId != null) {
-        categoryUsageCounts[t.categoryId!] =
-            (categoryUsageCounts[t.categoryId!] ?? 0) + 1;
+    _setCategoryUsage(widget.homeState?._homeData?.recentTransactions ?? []);
+    _recentDescriptionTransactions =
+        widget.homeState?._homeData?.recentTransactions ?? [];
+    _loadCategoryUsage();
+  }
+
+  List<String> _matchingDescriptions(
+    String query,
+    Iterable<WalletTransaction> transactions,
+  ) {
+    final matches = <String>[];
+    final seen = <String>{};
+    final needle = query.trim().toLowerCase();
+    if (needle.isEmpty) return matches;
+    for (final transaction in transactions) {
+      if (transaction.id == widget.editing?.id) continue;
+      final description = transaction.description?.trim() ?? '';
+      final normalized = description.toLowerCase();
+      if (description.isEmpty ||
+          !normalized.contains(needle) ||
+          !seen.add(normalized)) {
+        continue;
       }
+      matches.add(description);
+      if (matches.length == 6) break;
     }
+    return matches;
+  }
+
+  void _onDescriptionChanged(String value) {
+    _descriptionEditedByUser = true;
+    _descriptionSuggestionSelected = false;
+    final seq = ++_descriptionSearchSeq;
+    _descriptionSearchTimer?.cancel();
+    final query = value.trim();
+    if (query.isEmpty) {
+      _descriptionSuggestions.value = [];
+      return;
+    }
+    _descriptionSuggestions.value =
+        _matchingDescriptions(query, _recentDescriptionTransactions);
+    final expectedUser = WalletCacheService.resolveCurrentUserScope();
+    _descriptionSearchTimer = Timer(const Duration(milliseconds: 350), () async {
+      try {
+        final repository = widget.homeState?._walletRepository ?? WalletRepository();
+        final result = await repository.getTransactions(
+          pageSize: 50,
+          searchQuery: query,
+          priority: RequestPriority.low,
+        );
+        if (!mounted ||
+            seq != _descriptionSearchSeq ||
+            _descriptionSuggestionSelected ||
+            WalletCacheService.resolveCurrentUserScope() != expectedUser) {
+          return;
+        }
+        _descriptionSuggestions.value = _matchingDescriptions(
+          query,
+          [..._recentDescriptionTransactions, ...result.transactions],
+        );
+      } catch (_) {
+        // Keep locally cached matches when search is unavailable.
+      }
+    });
+  }
+
+  Widget _buildDescriptionSuggestions(bool isIOSSheet, bool isDarkMode, String fontFamily) {
+    return ValueListenableBuilder<List<String>>(
+      valueListenable: _descriptionSuggestions,
+      builder: (context, suggestions, _) {
+        if (suggestions.isEmpty) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 9),
+          child: SizedBox(
+            height: 34,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: suggestions.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 7),
+              itemBuilder: (context, index) {
+                final suggestion = suggestions[index];
+                return ActionChip(
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    _descriptionSuggestionSelected = true;
+                    ++_descriptionSearchSeq;
+                    _descriptionSearchTimer?.cancel();
+                    descriptionController.value = TextEditingValue(
+                      text: suggestion,
+                      selection: TextSelection.collapsed(offset: suggestion.length),
+                    );
+                    _descriptionSuggestions.value = [];
+                  },
+                  label: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.65,
+                    ),
+                    child: Text(
+                      suggestion,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: fontFamily,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: isDarkMode ? Colors.white : const Color(0xFF1C1C1E),
+                      ),
+                    ),
+                  ),
+                  backgroundColor: isIOSSheet
+                      ? (isDarkMode ? const Color(0xFF2C2C2E) : const Color(0xFFE5E5EA))
+                      : (isDarkMode ? const Color(0xFF2C2C34) : const Color(0xFFF0F0F3)),
+                  side: BorderSide.none,
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _setCategoryUsage(List<WalletTransaction> transactions) {
+    final expense = <int, int>{};
+    final income = <int, int>{};
+    for (final transaction in transactions) {
+      final id = transaction.categoryId;
+      if (id == null || transaction.isBalanceAdjustment) continue;
+      final counts = transaction.isWithdrawal
+          ? expense
+          : transaction.isDeposit
+              ? income
+              : null;
+      if (counts != null) counts[id] = (counts[id] ?? 0) + 1;
+    }
+    _expenseCategoryUsage
+      ..clear()
+      ..addAll(expense);
+    _incomeCategoryUsage
+      ..clear()
+      ..addAll(income);
+  }
+
+  void _loadCategoryUsage() {
+    final expectedUser = WalletCacheService.resolveCurrentUserScope();
+    final repository = widget.homeState?._walletRepository ?? WalletRepository();
+    _categoryUsageSubscription = repository
+        .loadTransactionsSwr(pageSize: 100, priority: RequestPriority.low)
+        .listen((state) {
+          if (!mounted || state.data == null ||
+              WalletCacheService.resolveCurrentUserScope() != expectedUser) {
+            return;
+          }
+          setState(() => _setCategoryUsage(state.data!.transactions));
+          _recentDescriptionTransactions = state.data!.transactions;
+          if (!_descriptionSuggestionSelected &&
+              (widget.editing == null || _descriptionEditedByUser) &&
+              descriptionController.text.isNotEmpty) {
+            _descriptionSuggestions.value = _matchingDescriptions(
+              descriptionController.text,
+              _recentDescriptionTransactions,
+            );
+          }
+        }, onError: (Object _) {});
   }
 
   @override
   void dispose() {
+    _categoryUsageSubscription?.cancel();
+    _descriptionSearchTimer?.cancel();
+    _descriptionSuggestions.dispose();
     _tabTextReleaseTimer?.cancel();
     _tabTextSettleTimer?.cancel();
     amountFocusNode.dispose();
@@ -4348,10 +4531,9 @@ class _UnifiedAddTransactionSheetState
 
   String _defaultAssetTitle(BuildContext ctx, bool isIncome) {
     if (widget.isCapitalMode) {
-      final isAr = Localizations.localeOf(ctx).languageCode == 'ar';
       return isIncome
-          ? (isAr ? 'إيداع رأس مال' : 'Top up')
-          : (isAr ? 'سحب رأس مال' : 'Withdraw');
+          ? ctx.l10n.topUpLabel
+          : ctx.l10n.withdrawCapitalShort;
     }
     final cat = widget.assetAccount?.propertyCategory?.toLowerCase();
     if (isIncome) {
@@ -4432,8 +4614,39 @@ class _UnifiedAddTransactionSheetState
     final isIOSSheet = widget.isGlass;
     final isGlass = _sheetGlassEnabled;
     final isPage = widget.isPage;
+    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    Color iosSystemColor(CupertinoDynamicColor color) {
+      final highContrast = MediaQuery.highContrastOf(context);
+      final elevated = isIOSSheet ||
+          CupertinoUserInterfaceLevel.maybeOf(context) ==
+              CupertinoUserInterfaceLevelData.elevated;
+      if (elevated) {
+        if (isDarkMode) {
+          return highContrast
+              ? color.darkHighContrastElevatedColor
+              : color.darkElevatedColor;
+        }
+        return highContrast
+            ? color.highContrastElevatedColor
+            : color.elevatedColor;
+      }
+      if (isDarkMode) {
+        return highContrast ? color.darkHighContrastColor : color.darkColor;
+      }
+      return highContrast ? color.highContrastColor : color.color;
+    }
+    final iosGroupedBackground =
+        iosSystemColor(CupertinoColors.systemGroupedBackground);
+    final iosCardBackground =
+        iosSystemColor(CupertinoColors.secondarySystemGroupedBackground);
+    final iosInsetBackground =
+        iosSystemColor(CupertinoColors.tertiarySystemGroupedBackground);
+    final iosSeparatorColor = isDarkMode
+        ? Colors.white.withValues(alpha: 0.12)
+        : Colors.black.withValues(alpha: 0.08);
 
     void returnToPage0() {
+      _allowInitialAmountAutoFocus = false;
       amountFocusNode.canRequestFocus = false;
       descriptionFocusNode.canRequestFocus = false;
       amountFocusNode.unfocus();
@@ -4449,14 +4662,12 @@ class _UnifiedAddTransactionSheetState
             if (!mounted) return;
             amountFocusNode.canRequestFocus = true;
             descriptionFocusNode.canRequestFocus = true;
-            if (amountFocusNode.canRequestFocus) {
-              amountFocusNode.requestFocus();
-            }
           });
     }
 
-    final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final inputFontFamily = Theme.of(context).textTheme.bodyMedium?.fontFamily ??
+        (isAr ? 'Cairo' : 'Inter');
     final currencySymbol =
         currencySymbols[widget.currencyOverride ??
             widget.homeState?._currencyCode ??
@@ -4466,6 +4677,7 @@ class _UnifiedAddTransactionSheetState
     final isIncome = activeType == TransactionType.income;
     final isExpense = activeType == TransactionType.expense;
     final isTransfer = activeType == TransactionType.transfer;
+    final isAdjustment = widget.editing?.isBalanceAdjustment == true;
 
     Widget tabLabel(String label, TransactionType type) {
       final isOnIndicator = _tabTextActiveType == type;
@@ -4490,6 +4702,11 @@ class _UnifiedAddTransactionSheetState
     final Color themeColor = isIncome
         ? const Color(0xFF10B981)
         : (isExpense ? const Color(0xFFF43F5E) : const Color(0xFF3B82F6));
+    final Color amountAccent = isIncome
+        ? (isDarkMode ? const Color(0xFF72C4A7) : const Color(0xFF23836B))
+        : isExpense
+        ? (isDarkMode ? const Color(0xFFE78A92) : const Color(0xFFB55460))
+        : (isDarkMode ? const Color(0xFF8FB4E0) : const Color(0xFF4C76AC));
     final Color neutralColor = isDarkMode ? Colors.white : Colors.black;
 
     Future<double?> openSetBalanceForWallet(AccountItem wallet) {
@@ -4606,6 +4823,41 @@ class _UnifiedAddTransactionSheetState
           context: context,
           message: context.l10n.enterValidAmount,
         );
+        return;
+      }
+
+      if (isAdjustment) {
+        final original = widget.editing!;
+        final note = descriptionController.text.trim();
+        final effectiveTitle = note.isNotEmpty ? note : original.title;
+        if (widget.homeState?._isOffline == true) {
+          MessageService.showErrorAlert(
+            context: context,
+            message: OfflineSessionService.formatOfflineMutationError(isAr),
+          );
+          return;
+        }
+        setState(() => isSubmitting = true);
+        try {
+          final repository =
+              widget.homeState?._walletRepository ?? WalletRepository();
+          await repository.updateBalanceAdjustmentMetadata(
+            original,
+            title: effectiveTitle,
+            description: note,
+            transactionDate: selectedDate,
+          );
+          if (context.mounted) Navigator.pop(context);
+        } catch (error) {
+          if (context.mounted) {
+            MessageService.showErrorAlert(
+              context: context,
+              message: error.toString().replaceFirst('Exception: ', ''),
+            );
+          }
+        } finally {
+          if (mounted) setState(() => isSubmitting = false);
+        }
         return;
       }
 
@@ -4735,20 +4987,53 @@ class _UnifiedAddTransactionSheetState
           );
           return;
         }
+        final source = availableAccounts
+            .where((account) => account.id == fromAccountId)
+            .firstOrNull;
+        final destination = availableAccounts
+            .where((account) => account.id == toAccountId)
+            .firstOrNull;
+        if (source == null || destination == null) {
+          MessageService.showErrorAlert(
+            context: context,
+            message: Localizations.localeOf(context).languageCode == 'ar'
+                ? 'اختار حساب المصدر وحساب الاستلام.'
+                : 'Choose a source and destination account.',
+          );
+          return;
+        }
+        if (source.isCreditCard) {
+          final availableCredit = source.creditLimit == null
+              ? null
+              : math.max(0.0, source.creditLimit! - _effectiveWalletBalance(source));
+          if (availableCredit != null && amount > availableCredit) {
+            MessageService.showErrorAlert(
+              context: context,
+              message: Localizations.localeOf(context).languageCode == 'ar'
+                  ? 'المتاح للتحويل من البطاقة ${MoneyFormatter.format(availableCredit)} ${source.currency} فقط.'
+                  : 'Only ${MoneyFormatter.format(availableCredit)} ${source.currency} is available to transfer from this card.',
+            );
+            return;
+          }
+        } else if (amount > _effectiveWalletBalance(source)) {
+          await showInsufficientBalanceAlert(source, amount);
+          return;
+        }
         setState(() => isSubmitting = true);
         try {
           final fromId = int.tryParse(fromAccountId);
           final toId = int.tryParse(toAccountId);
-          if (fromId != null && toId != null) {
-            await widget.homeState!._walletRepository.transferFunds(
-              fromAccountId: fromId,
-              toAccountId: toId,
-              amount: amount,
-              notes: descriptionController.text.trim().isNotEmpty
-                  ? descriptionController.text.trim()
-                  : null,
-            );
+          if (fromId == null || toId == null || widget.homeState == null) {
+            throw StateError('A valid source and destination account are required.');
           }
+          await widget.homeState!._walletRepository.transferFunds(
+            fromAccountId: fromId,
+            toAccountId: toId,
+            amount: amount,
+            notes: descriptionController.text.trim().isNotEmpty
+                ? descriptionController.text.trim()
+                : null,
+          );
           await widget.homeState!._loadHomeData();
           if (!context.mounted) return;
           Navigator.pop(context);
@@ -5026,7 +5311,9 @@ class _UnifiedAddTransactionSheetState
             ),
     );
     final flowsFromAsset = widget.isCapitalMode ? !isIncome : isIncome;
-    final sourceCurrency = isAssetOperatingMode
+    final sourceCurrency = isAdjustment
+        ? widget.editing!.currency
+        : isAssetOperatingMode
         ? (flowsFromAsset ? assetAcc.currency : selectedAccount.currency)
         : (widget.currencyOverride ?? widget.homeState?._currencyCode ?? 'EGP');
     final sourceCurrencySymbol =
@@ -5062,6 +5349,7 @@ class _UnifiedAddTransactionSheetState
     );
 
     void openWalletPicker(String target) {
+      _allowInitialAmountAutoFocus = false;
       amountFocusNode.unfocus();
       descriptionFocusNode.unfocus();
       FocusScope.of(context).unfocus();
@@ -5079,16 +5367,18 @@ class _UnifiedAddTransactionSheetState
 
     Widget buildCategoryGroup(List<Category> categories) {
       if (categories.isEmpty) return const SizedBox.shrink();
-      const double cardRadius = 18.0;
+      final double cardRadius = isIOSSheet ? 14.0 : 18.0;
       return Container(
         decoration: BoxDecoration(
-          color: isGlass
+          color: isIOSSheet
+              ? iosCardBackground
+              : isGlass
               ? (isDarkMode
                     ? Colors.white.withValues(alpha: 0.07)
                     : Colors.white.withValues(alpha: 0.55))
               : (isDarkMode ? const Color(0xFF141418) : Colors.white),
           borderRadius: BorderRadius.circular(cardRadius),
-          border: Border.all(
+          border: isIOSSheet ? null : Border.all(
             color: isGlass
                 ? (isDarkMode
                       ? Colors.white.withValues(alpha: 0.12)
@@ -5098,7 +5388,7 @@ class _UnifiedAddTransactionSheetState
                       : const Color(0xFFE4E4E7)),
             width: isGlass ? 0.8 : 1,
           ),
-          boxShadow: isDarkMode
+          boxShadow: isIOSSheet ? null : isDarkMode
               ? (isGlass
                     ? [
                         BoxShadow(
@@ -5133,11 +5423,11 @@ class _UnifiedAddTransactionSheetState
               if (categories.length == 1) {
                 itemRadius = BorderRadius.circular(cardRadius - 0.5);
               } else if (index == 0) {
-                itemRadius = const BorderRadius.vertical(
+                itemRadius = BorderRadius.vertical(
                   top: Radius.circular(cardRadius - 0.5),
                 );
               } else if (isLast) {
-                itemRadius = const BorderRadius.vertical(
+                itemRadius = BorderRadius.vertical(
                   bottom: Radius.circular(cardRadius - 0.5),
                 );
               } else {
@@ -5147,7 +5437,9 @@ class _UnifiedAddTransactionSheetState
               return Column(
                 children: [
                   Material(
-                    color: isGlass
+                    color: isIOSSheet
+                        ? iosCardBackground
+                        : isGlass
                         ? Colors.transparent
                         : (isDarkMode ? const Color(0xFF141418) : Colors.white),
                     borderRadius: itemRadius,
@@ -5167,22 +5459,26 @@ class _UnifiedAddTransactionSheetState
                       highlightColor: (isDarkMode ? Colors.white : Colors.black)
                           .withValues(alpha: 0.02),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(
+                        padding: EdgeInsets.symmetric(
                           horizontal: 16,
-                          vertical: 12,
+                          vertical: isIOSSheet ? 10 : 12,
                         ),
                         child: Row(
                           children: [
-                            // Monochrome Category Icon Box
+                            // Keep category glyphs monochrome on iOS.
                             Container(
-                              width: 40,
-                              height: 40,
+                              width: isIOSSheet ? 38 : 40,
+                              height: isIOSSheet ? 38 : 40,
                               decoration: BoxDecoration(
-                                color: isDarkMode
+                                color: isIOSSheet
+                                    ? iosInsetBackground
+                                    : isDarkMode
                                     ? const Color(0xFF27272A)
                                     : const Color(0xFFE4E4E7),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
+                                borderRadius: BorderRadius.circular(
+                                  isIOSSheet ? 19 : 12,
+                                ),
+                                border: isIOSSheet ? null : Border.all(
                                   color: isDarkMode
                                       ? const Color(0xFF3F3F46)
                                       : const Color(0xFFD4D4D8),
@@ -5192,7 +5488,11 @@ class _UnifiedAddTransactionSheetState
                               child: Icon(
                                 meta.icon,
                                 size: 20,
-                                color: isDarkMode
+                                color: isIOSSheet
+                                    ? (isDarkMode
+                                        ? const Color(0xFFE4E4E7)
+                                        : const Color(0xFF27272A))
+                                    : isDarkMode
                                     ? Colors.white
                                     : const Color(0xFF09090B),
                               ),
@@ -5207,10 +5507,12 @@ class _UnifiedAddTransactionSheetState
                                   color: isDarkMode
                                       ? const Color(0xFFE4E4E7)
                                       : const Color(0xFF09090B),
-                                  fontSize: 15.5,
+                                  fontSize: isIOSSheet ? 16 : 15.5,
                                   fontWeight: isSelected
                                       ? FontWeight.w700
-                                      : FontWeight.w600,
+                                      : (isIOSSheet
+                                          ? FontWeight.w500
+                                          : FontWeight.w600),
                                   letterSpacing: -0.1,
                                 ),
                               ),
@@ -5232,14 +5534,16 @@ class _UnifiedAddTransactionSheetState
                   ),
                   if (!isLast)
                     Padding(
-                      padding: const EdgeInsetsDirectional.only(
-                        start: 70,
-                        end: 16,
+                      padding: EdgeInsetsDirectional.only(
+                        start: isIOSSheet ? 0 : 70,
+                        end: isIOSSheet ? 0 : 16,
                       ),
                       child: Divider(
                         height: 1,
-                        thickness: 1,
-                        color: isGlass
+                        thickness: isIOSSheet ? 0.5 : 1,
+                        color: isIOSSheet
+                            ? iosSeparatorColor
+                            : isGlass
                             ? (isDarkMode
                                   ? Colors.white.withValues(alpha: 0.08)
                                   : Colors.black.withValues(alpha: 0.05))
@@ -5273,7 +5577,11 @@ class _UnifiedAddTransactionSheetState
               height: isPage
                   ? double.infinity
                   : math.min(screenHeight * 0.93, screenHeight - 28),
-              decoration: (isIOSSheet || isPage)
+              decoration: isIOSSheet
+                  ? BoxDecoration(
+                      color: iosGroupedBackground,
+                    )
+                  : (isIOSSheet || isPage)
                   ? const BoxDecoration(color: Colors.transparent)
                   : BoxDecoration(
                       color: isDarkMode
@@ -5334,8 +5642,8 @@ class _UnifiedAddTransactionSheetState
                                 padding: EdgeInsets.only(
                                   top: isPage
                                       ? 14.0
-                                      : (isIOSSheet ? 16.0 : 8.0),
-                                  bottom: 20.0,
+                                      : (isIOSSheet ? 12.0 : 8.0),
+                                  bottom: 12.0,
                                 ),
                                 child: Row(
                                   mainAxisAlignment:
@@ -5435,28 +5743,53 @@ class _UnifiedAddTransactionSheetState
                                     ),
 
                                     // Confirm Button (✓)
-                                    if (isIOSSheet)
+                                    if (isIOSSheet && isDarkMode)
+                                      Semantics(
+                                        label: context.l10n.save,
+                                        button: true,
+                                        child: Material(
+                                          color: Colors.white,
+                                          shape: const CircleBorder(),
+                                          elevation: 2,
+                                          shadowColor: Colors.black.withValues(alpha: 0.2),
+                                          child: InkWell(
+                                            customBorder: const CircleBorder(),
+                                            onTap: isSubmitting
+                                                ? null
+                                                : () {
+                                                    HapticFeedback.selectionClick();
+                                                    submitTransaction();
+                                                  },
+                                            child: SizedBox(
+                                              width: 44,
+                                              height: 44,
+                                              child: Center(
+                                                child: isSubmitting
+                                                    ? AppProgressIndicator.small(
+                                                        color: const Color(0xFF111111),
+                                                      )
+                                                    : const Icon(
+                                                        CupertinoIcons.check_mark,
+                                                        size: 23,
+                                                        color: Color(0xFF111111),
+                                                      ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                    else if (isIOSSheet)
                                       GlassButton.custom(
                                         width: 44,
                                         height: 44,
                                         shape: const LiquidOval(),
                                         useOwnLayer: true,
                                         quality: GlassQuality.premium,
-                                        settings: isDarkMode
-                                            ? LiquidGlassSettings.ios27Dark
-                                                  .copyWith(
-                                                    glassColor: const Color(
-                                                      0xE6FFFFFF,
-                                                    ),
-                                                    frostOpacity: 0.85,
-                                                  )
-                                            : LiquidGlassSettings.ios27Light
-                                                  .copyWith(
-                                                    glassColor: const Color(
-                                                      0xEB111111,
-                                                    ),
-                                                    frostOpacity: 0.90,
-                                                  ),
+                                        settings: LiquidGlassSettings.ios27Light
+                                            .copyWith(
+                                              glassColor: const Color(0xEB111111),
+                                              frostOpacity: 0.90,
+                                            ),
                                         onTap: () {
                                           if (isSubmitting) return;
                                           HapticFeedback.selectionClick();
@@ -5465,16 +5798,12 @@ class _UnifiedAddTransactionSheetState
                                         child: Center(
                                           child: isSubmitting
                                               ? AppProgressIndicator.small(
-                                                  color: isDarkMode
-                                                      ? const Color(0xFF111111)
-                                                      : Colors.white,
+                                                  color: Colors.white,
                                                 )
                                               : Icon(
                                                   CupertinoIcons.check_mark,
                                                   size: 23,
-                                                  color: isDarkMode
-                                                      ? const Color(0xFF111111)
-                                                      : Colors.white,
+                                                  color: Colors.white,
                                                 ),
                                         ),
                                       )
@@ -5534,9 +5863,9 @@ class _UnifiedAddTransactionSheetState
                                           CrossAxisAlignment.stretch,
                                       children: [
                                         // 3 Tabs Switcher (Expense, Income, Transfer)
-                                        if (isIOSSheet)
+                                        if (isIOSSheet && !isAdjustment)
                                           const SizedBox(height: 12),
-                                        if (isIOSSheet)
+                                        if (isIOSSheet && !isAdjustment)
                                           GlassSegmentedControl(
                                             selectedIndex: isExpense
                                                 ? 0
@@ -5588,7 +5917,6 @@ class _UnifiedAddTransactionSheetState
                                                           : 'Top up')
                                                     : context.l10n.income,
                                               ),
-                                              // A transfer is not an editable transaction type.
                                               if (!widget.hideTransferTab &&
                                                   widget.editing == null)
                                                 GlassSegment(
@@ -5636,7 +5964,7 @@ class _UnifiedAddTransactionSheetState
                                                     ),
                                             ),
                                           )
-                                        else
+                                        else if (!isAdjustment)
                                           Container(
                                             height: 48,
                                             padding: const EdgeInsets.all(3.5),
@@ -5667,7 +5995,6 @@ class _UnifiedAddTransactionSheetState
                                                     : (isIncome ? 1 : 2);
                                                 return Stack(
                                                   children: [
-                                                    // Sliding Pill Indicator (Directionality-aware for LTR & RTL)
                                                     AnimatedPositionedDirectional(
                                                       duration: const Duration(
                                                         milliseconds: 250,
@@ -5707,7 +6034,6 @@ class _UnifiedAddTransactionSheetState
                                                         ),
                                                       ),
                                                     ),
-                                                    // 3 Tabs
                                                     Row(
                                                       children: [
                                                         _buildSegmentTab(
@@ -5737,7 +6063,6 @@ class _UnifiedAddTransactionSheetState
                                                                 TransactionType
                                                                     .expense,
                                                               );
-                                                              // Keep selectedCategoryId — vanilla categories
                                                             });
                                                           },
                                                         ),
@@ -5768,7 +6093,6 @@ class _UnifiedAddTransactionSheetState
                                                                 TransactionType
                                                                     .income,
                                                               );
-                                                              // Keep selectedCategoryId — vanilla categories
                                                             });
                                                           },
                                                         ),
@@ -5805,7 +6129,29 @@ class _UnifiedAddTransactionSheetState
                                             ),
                                           ),
 
-                                        const SizedBox(height: 18),
+                                        SizedBox(height: isAdjustment ? 6 : 18),
+
+                                        if (isAdjustment) ...[
+                                          Container(
+                                            key: const ValueKey(
+                                              'adjustment_fixed_notice',
+                                            ),
+                                            padding: const EdgeInsets.all(14),
+                                            decoration: BoxDecoration(
+                                              color: isDarkMode
+                                                  ? const Color(0xFF153746)
+                                                  : const Color(0xFFE5F3F8),
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                            ),
+                                            child: Text(
+                                              isAr
+                                                  ? 'قيمة التسوية ثابتة. لتغيير المبلغ احذف العملية واعمل تسوية جديدة.'
+                                                  : 'Adjustment amounts are fixed. Delete and readjust to change the amount.',
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                        ],
 
                                         // Amount Display Area (Dynamic auto-scaling, max 12 digits)
                                         Padding(
@@ -5873,7 +6219,7 @@ class _UnifiedAddTransactionSheetState
                                                               symbolFontSize,
                                                           fontWeight:
                                                               FontWeight.w600,
-                                                          color: themeColor,
+                                                          color: amountAccent,
                                                         ),
                                                         child: Text(
                                                           sourceCurrencySymbol,
@@ -5883,11 +6229,20 @@ class _UnifiedAddTransactionSheetState
                                                       Flexible(
                                                         fit: FlexFit.loose,
                                                         child: IntrinsicWidth(
-                                                          child: TextField(
-                                                            controller:
-                                                                amountController,
-                                                            focusNode:
-                                                                amountFocusNode,
+                                                          child: IgnorePointer(
+                                                            ignoring:
+                                                                isAdjustment,
+                                                            child: TextField(
+                                                              controller:
+                                                                  amountController,
+                                                              readOnly:
+                                                                  isAdjustment,
+                                                              enableInteractiveSelection:
+                                                                  !isAdjustment,
+                                                              showCursor:
+                                                                  !isAdjustment,
+                                                              focusNode:
+                                                                  amountFocusNode,
                                                             keyboardType:
                                                                 const TextInputType.numberWithOptions(
                                                                   decimal: true,
@@ -5902,7 +6257,7 @@ class _UnifiedAddTransactionSheetState
                                                             textAlign: TextAlign
                                                                 .center,
                                                             cursorColor:
-                                                                themeColor,
+                                                                amountAccent,
                                                             cursorWidth: 2.2,
                                                             cursorRadius:
                                                                 const Radius.circular(
@@ -5914,6 +6269,7 @@ class _UnifiedAddTransactionSheetState
                                                               ),
                                                             ],
                                                             style: TextStyle(
+                                                              fontFamily: inputFontFamily,
                                                               fontSize:
                                                                   amountFontSize,
                                                               fontWeight:
@@ -5933,6 +6289,7 @@ class _UnifiedAddTransactionSheetState
                                                                   .transparent,
                                                               hintText: '0',
                                                               hintStyle: TextStyle(
+                                                                fontFamily: inputFontFamily,
                                                                 fontSize:
                                                                     amountFontSize,
                                                                 fontWeight:
@@ -5971,12 +6328,13 @@ class _UnifiedAddTransactionSheetState
                                                             ),
                                                           ),
                                                         ),
+                                                        ),
                                                       ),
                                                     ],
                                                   );
                                                 },
                                               ),
-                                              Padding(
+                                              if (!isAdjustment) Padding(
                                                 padding: const EdgeInsets.only(
                                                   top: 14,
                                                 ),
@@ -5995,8 +6353,18 @@ class _UnifiedAddTransactionSheetState
                                                             const EdgeInsets.symmetric(
                                                               horizontal: 4,
                                                             ),
-                                                        child: InkWell(
+                                                        child: AnimatedScale(
+                                                          scale: _pressedQuickAmount == val ? 0.92 : 1,
+                                                          duration: const Duration(milliseconds: 110),
+                                                          curve: Curves.easeOutCubic,
+                                                          child: InkWell(
+                                                          onTapDown: (_) => setState(() => _pressedQuickAmount = val),
+                                                          onTapUp: (_) => setState(() => _pressedQuickAmount = null),
+                                                          onTapCancel: () => setState(() => _pressedQuickAmount = null),
+                                                          splashColor: amountAccent.withValues(alpha: 0.12),
+                                                          highlightColor: amountAccent.withValues(alpha: 0.08),
                                                           onTap: () {
+                                                            HapticFeedback.selectionClick();
                                                             setState(() {
                                                               final normalized =
                                                                   _cleanNumberString(
@@ -6127,6 +6495,7 @@ class _UnifiedAddTransactionSheetState
                                                             ),
                                                           ),
                                                         ),
+                                                        ),
                                                       );
                                                     }).toList(),
                                                   ),
@@ -6191,7 +6560,356 @@ class _UnifiedAddTransactionSheetState
                                                     child: child,
                                                   );
                                                 },
-                                            child: isAssetOperatingMode
+                                            child: isAdjustment
+                                                ? Builder(
+                                                    builder: (context) {
+                                                      final editingTx =
+                                                          widget.editing!;
+                                                      final hasSourceAccount =
+                                                          editingTx.toAccountId !=
+                                                              null &&
+                                                          editingTx.accountId !=
+                                                              null &&
+                                                          editingTx.toAccountId !=
+                                                              editingTx
+                                                                  .accountId;
+                                                      final sourceAccountName =
+                                                          hasSourceAccount
+                                                          ? availableAccounts
+                                                                .where(
+                                                                  (a) =>
+                                                                      a.id ==
+                                                                      editingTx
+                                                                          .accountId
+                                                                          .toString(),
+                                                                )
+                                                                .map((a) => a.name)
+                                                                .firstOrNull
+                                                          : null;
+                                                      final lockedCardDecoration = BoxDecoration(
+                                                        color: isGlass
+                                                            ? (isDarkMode
+                                                                  ? Colors.white
+                                                                        .withValues(
+                                                                          alpha:
+                                                                              0.07,
+                                                                        )
+                                                                  : Colors.white
+                                                                        .withValues(
+                                                                          alpha:
+                                                                              0.52,
+                                                                        ))
+                                                            : (isDarkMode
+                                                                  ? const Color(
+                                                                      0xFF18181B,
+                                                                    )
+                                                                  : const Color(
+                                                                      0xFFF4F4F5,
+                                                                    )),
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              18,
+                                                            ),
+                                                        border: Border.all(
+                                                          color: isGlass
+                                                              ? (isDarkMode
+                                                                    ? Colors.white.withValues(
+                                                                        alpha:
+                                                                            0.12,
+                                                                      )
+                                                                    : Colors.white.withValues(
+                                                                        alpha:
+                                                                            0.85,
+                                                                      ))
+                                                              : (isDarkMode
+                                                                    ? const Color(
+                                                                        0xFF27272A,
+                                                                      )
+                                                                    : const Color(
+                                                                        0xFFE4E4E7,
+                                                                      )),
+                                                          width: isGlass
+                                                              ? 0.8
+                                                              : 1.0,
+                                                        ),
+                                                        boxShadow: isGlass
+                                                            ? [
+                                                                BoxShadow(
+                                                                  color: Colors.black.withValues(
+                                                                    alpha: isDarkMode
+                                                                        ? 0.12
+                                                                        : 0.03,
+                                                                  ),
+                                                                  blurRadius: 8,
+                                                                  offset:
+                                                                      const Offset(
+                                                                        0,
+                                                                        2,
+                                                                      ),
+                                                                ),
+                                                              ]
+                                                            : null,
+                                                      );
+                                                      final badgeBg = isGlass
+                                                          ? (isDarkMode
+                                                                ? Colors.white
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            0.10,
+                                                                      )
+                                                                : Colors.black
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            0.05,
+                                                                      ))
+                                                          : (isDarkMode
+                                                                ? const Color(
+                                                                    0xFF27272A,
+                                                                  )
+                                                                : const Color(
+                                                                    0xFFE4E4E7,
+                                                                  ));
+                                                      final lockColor = isGlass
+                                                          ? (isDarkMode
+                                                                ? Colors.white
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            0.45,
+                                                                      )
+                                                                : Colors.black
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            0.35,
+                                                                      ))
+                                                          : (isDarkMode
+                                                                ? Colors.grey[400]
+                                                                : Colors.grey[500]);
+                                                      return Column(
+                                                        key: const ValueKey(
+                                                          'fixed_adjustment_fields',
+                                                        ),
+                                                        crossAxisAlignment:
+                                                            CrossAxisAlignment
+                                                                .start,
+                                                        mainAxisSize:
+                                                            MainAxisSize.min,
+                                                        children: [
+                                                          Padding(
+                                                            padding:
+                                                                const EdgeInsets.only(
+                                                                  left: 4,
+                                                                  right: 4,
+                                                                  bottom: 7,
+                                                                ),
+                                                            child: Text(
+                                                              context
+                                                                  .l10n
+                                                                  .category2,
+                                                              style: TextStyle(
+                                                                fontSize: 13.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                                color: isDarkMode
+                                                                    ? Colors
+                                                                          .grey[400]
+                                                                    : Colors
+                                                                          .grey[600],
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          Container(
+                                                            key: const ValueKey(
+                                                              'adjustment_locked_category',
+                                                            ),
+                                                            padding:
+                                                                const EdgeInsets.symmetric(
+                                                                  horizontal:
+                                                                      16,
+                                                                  vertical: 14,
+                                                                ),
+                                                            decoration:
+                                                                lockedCardDecoration,
+                                                            child: Row(
+                                                              children: [
+                                                                Container(
+                                                                  width: 40,
+                                                                  height: 40,
+                                                                  decoration: BoxDecoration(
+                                                                    color:
+                                                                        badgeBg,
+                                                                    borderRadius:
+                                                                        BorderRadius.circular(
+                                                                          12,
+                                                                        ),
+                                                                  ),
+                                                                  child: Icon(
+                                                                    isIOSSheet
+                                                                        ? CupertinoIcons
+                                                                              .ellipsis
+                                                                        : Icons
+                                                                              .more_horiz_rounded,
+                                                                    size: 20,
+                                                                    color: isDarkMode
+                                                                        ? const Color(
+                                                                            0xFFB794F6,
+                                                                          )
+                                                                        : const Color(
+                                                                            0xFF7C3AED,
+                                                                          ),
+                                                                  ),
+                                                                ),
+                                                                const SizedBox(
+                                                                  width: 12,
+                                                                ),
+                                                                Expanded(
+                                                                  child: Text(
+                                                                    isAr
+                                                                        ? 'تعديل الرصيد'
+                                                                        : 'Balance Adjustment',
+                                                                    style: TextStyle(
+                                                                      fontSize:
+                                                                          15.5,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w700,
+                                                                      color: isDarkMode
+                                                                          ? Colors
+                                                                                .white
+                                                                          : Colors
+                                                                                .black,
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                                Icon(
+                                                                  Icons
+                                                                      .lock_outline_rounded,
+                                                                  size: 18,
+                                                                  color:
+                                                                      lockColor,
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                          const SizedBox(
+                                                            height: 14,
+                                                          ),
+                                                          Padding(
+                                                            padding:
+                                                                const EdgeInsets.only(
+                                                                  left: 4,
+                                                                  right: 4,
+                                                                  bottom: 7,
+                                                                ),
+                                                            child: Text(
+                                                              context
+                                                                  .l10n
+                                                                  .account,
+                                                              style: TextStyle(
+                                                                fontSize: 13.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                                color: isDarkMode
+                                                                    ? Colors
+                                                                          .grey[400]
+                                                                    : Colors
+                                                                          .grey[600],
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          Container(
+                                                            key: const ValueKey(
+                                                              'adjustment_locked_account',
+                                                            ),
+                                                            padding:
+                                                                const EdgeInsets.symmetric(
+                                                                  horizontal:
+                                                                      16,
+                                                                  vertical: 14,
+                                                                ),
+                                                            decoration:
+                                                                lockedCardDecoration,
+                                                            child: Row(
+                                                              children: [
+                                                                Container(
+                                                                  width: 40,
+                                                                  height: 40,
+                                                                  decoration: BoxDecoration(
+                                                                    color:
+                                                                        badgeBg,
+                                                                    borderRadius:
+                                                                        BorderRadius.circular(
+                                                                          12,
+                                                                        ),
+                                                                  ),
+                                                                  child: Icon(
+                                                                    selectedAccount
+                                                                        .icon,
+                                                                    size: 21,
+                                                                    color: isDarkMode
+                                                                        ? Colors
+                                                                              .white
+                                                                        : Colors
+                                                                              .black,
+                                                                  ),
+                                                                ),
+                                                                const SizedBox(
+                                                                  width: 12,
+                                                                ),
+                                                                Expanded(
+                                                                  child: Column(
+                                                                    crossAxisAlignment:
+                                                                        CrossAxisAlignment
+                                                                            .start,
+                                                                    children: [
+                                                                      Text(
+                                                                        selectedAccount
+                                                                            .name,
+                                                                        style: TextStyle(
+                                                                          fontSize:
+                                                                              15.5,
+                                                                          fontWeight:
+                                                                              FontWeight.w700,
+                                                                          color: isDarkMode
+                                                                              ? Colors.white
+                                                                              : Colors.black,
+                                                                        ),
+                                                                      ),
+                                                                      if (sourceAccountName !=
+                                                                          null)
+                                                                        Text(
+                                                                          isAr
+                                                                              ? 'المصدر: $sourceAccountName'
+                                                                              : 'Source: $sourceAccountName',
+                                                                          style: TextStyle(
+                                                                            fontSize:
+                                                                                12.5,
+                                                                            fontWeight:
+                                                                                FontWeight.w500,
+                                                                            color: isDarkMode
+                                                                                ? Colors.grey[400]
+                                                                                : Colors.grey[600],
+                                                                          ),
+                                                                        ),
+                                                                    ],
+                                                                  ),
+                                                                ),
+                                                                Icon(
+                                                                  Icons
+                                                                      .lock_outline_rounded,
+                                                                  size: 18,
+                                                                  color:
+                                                                      lockColor,
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      );
+                                                    },
+                                                  )
+                                                : isAssetOperatingMode
                                                 ? _buildAssetOperatingDirectionSection(
                                                     asset: assetAcc,
                                                     wallet: selectedAccount,
@@ -6277,7 +6995,7 @@ class _UnifiedAddTransactionSheetState
                                                                 vertical: 14,
                                                               ),
                                                           decoration: BoxDecoration(
-                                                            color: isGlass
+                                                            color: isIOSSheet ? iosCardBackground : isGlass
                                                                 ? (isDarkMode
                                                                       ? Colors.white.withValues(
                                                                           alpha:
@@ -6346,13 +7064,7 @@ class _UnifiedAddTransactionSheetState
                                                                 width: 40,
                                                                 height: 40,
                                                                 decoration: BoxDecoration(
-                                                                  color:
-                                                                      const Color(
-                                                                        0xFFF43F5E,
-                                                                      ).withValues(
-                                                                        alpha:
-                                                                            0.12,
-                                                                      ),
+                                                                  color: isIOSSheet ? iosInsetBackground : const Color(0xFFF43F5E).withValues(alpha: 0.12),
                                                                   borderRadius:
                                                                       BorderRadius.circular(
                                                                         12,
@@ -6362,9 +7074,7 @@ class _UnifiedAddTransactionSheetState
                                                                   fromAccount
                                                                       .icon,
                                                                   size: 20,
-                                                                  color: const Color(
-                                                                    0xFFF43F5E,
-                                                                  ),
+                                                                  color: isIOSSheet ? (isDarkMode ? Colors.white70 : const Color(0xFF27272A)) : const Color(0xFFF43F5E),
                                                                 ),
                                                               ),
                                                               const SizedBox(
@@ -6380,9 +7090,7 @@ class _UnifiedAddTransactionSheetState
                                                                   style: TextStyle(
                                                                     fontSize:
                                                                         15.5,
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .w700,
+                                                                    fontWeight: isIOSSheet ? FontWeight.w500 : FontWeight.w700,
                                                                     color:
                                                                         isDarkMode
                                                                         ? Colors
@@ -6549,7 +7257,7 @@ class _UnifiedAddTransactionSheetState
                                                                 vertical: 14,
                                                               ),
                                                           decoration: BoxDecoration(
-                                                            color: isGlass
+                                                            color: isIOSSheet ? iosCardBackground : isGlass
                                                                 ? (isDarkMode
                                                                       ? Colors.white.withValues(
                                                                           alpha:
@@ -6618,13 +7326,7 @@ class _UnifiedAddTransactionSheetState
                                                                 width: 40,
                                                                 height: 40,
                                                                 decoration: BoxDecoration(
-                                                                  color:
-                                                                      const Color(
-                                                                        0xFF10B981,
-                                                                      ).withValues(
-                                                                        alpha:
-                                                                            0.12,
-                                                                      ),
+                                                                  color: isIOSSheet ? iosInsetBackground : const Color(0xFF10B981).withValues(alpha: 0.12),
                                                                   borderRadius:
                                                                       BorderRadius.circular(
                                                                         12,
@@ -6634,9 +7336,7 @@ class _UnifiedAddTransactionSheetState
                                                                   toAccount
                                                                       .icon,
                                                                   size: 20,
-                                                                  color: const Color(
-                                                                    0xFF10B981,
-                                                                  ),
+                                                                  color: isIOSSheet ? (isDarkMode ? Colors.white70 : const Color(0xFF27272A)) : const Color(0xFF10B981),
                                                                 ),
                                                               ),
                                                               const SizedBox(
@@ -6652,9 +7352,7 @@ class _UnifiedAddTransactionSheetState
                                                                   style: TextStyle(
                                                                     fontSize:
                                                                         15.5,
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .w700,
+                                                                    fontWeight: isIOSSheet ? FontWeight.w500 : FontWeight.w700,
                                                                     color:
                                                                         isDarkMode
                                                                         ? Colors
@@ -6718,13 +7416,13 @@ class _UnifiedAddTransactionSheetState
                                                       ),
                                                       InkWell(
                                                         onTap: () {
-                                                          amountFocusNode
-                                                              .unfocus();
-                                                          descriptionFocusNode
-                                                              .unfocus();
-                                                          FocusScope.of(
-                                                            context,
-                                                          ).unfocus();
+                                                          _allowInitialAmountAutoFocus = false;
+                                                          amountFocusNode.unfocus();
+                                                          titleFocusNode.unfocus();
+                                                          descriptionFocusNode.unfocus();
+                                                          convertedAmountFocusNode.unfocus();
+                                                          FocusScope.of(context).unfocus();
+                                                          FocusManager.instance.primaryFocus?.unfocus();
                                                           HapticFeedback.selectionClick();
                                                           setState(
                                                             () =>
@@ -6744,16 +7442,18 @@ class _UnifiedAddTransactionSheetState
                                                         },
                                                         borderRadius:
                                                             BorderRadius.circular(
-                                                              18,
+                                                              isIOSSheet ? 16 : 18,
                                                             ),
                                                         child: Container(
                                                           padding:
-                                                              const EdgeInsets.symmetric(
+                                                              EdgeInsets.symmetric(
                                                                 horizontal: 16,
-                                                                vertical: 14,
+                                                                vertical: isIOSSheet ? 11 : 14,
                                                               ),
                                                           decoration: BoxDecoration(
-                                                            color: isGlass
+                                                            color: isIOSSheet
+                                                                ? iosCardBackground
+                                                                : isGlass
                                                                 ? (isDarkMode
                                                                       ? Colors.white.withValues(
                                                                           alpha:
@@ -6772,9 +7472,9 @@ class _UnifiedAddTransactionSheetState
                                                                         )),
                                                             borderRadius:
                                                                 BorderRadius.circular(
-                                                                  18,
+                                                                  isIOSSheet ? 16 : 18,
                                                                 ),
-                                                            border: Border.all(
+                                                            border: isIOSSheet ? null : Border.all(
                                                               color: isGlass
                                                                   ? (isDarkMode
                                                                         ? Colors.white.withValues(
@@ -6819,11 +7519,13 @@ class _UnifiedAddTransactionSheetState
                                                           child: Row(
                                                             children: [
                                                               Container(
-                                                                width: 40,
-                                                                height: 40,
+                                                                width: isIOSSheet ? 36 : 40,
+                                                                height: isIOSSheet ? 36 : 40,
                                                                 decoration: BoxDecoration(
                                                                   color:
-                                                                      isDarkMode
+                                                                      isIOSSheet
+                                                                      ? iosInsetBackground
+                                                                      : isDarkMode
                                                                       ? const Color(
                                                                           0xFF27272A,
                                                                         )
@@ -6832,9 +7534,9 @@ class _UnifiedAddTransactionSheetState
                                                                         ),
                                                                   borderRadius:
                                                                       BorderRadius.circular(
-                                                                        12,
+                                                                        isIOSSheet ? 18 : 12,
                                                                       ),
-                                                                  border: Border.all(
+                                                                  border: isIOSSheet ? null : Border.all(
                                                                     color:
                                                                         isDarkMode
                                                                         ? const Color(
@@ -6958,16 +7660,18 @@ class _UnifiedAddTransactionSheetState
                                                             ),
                                                         borderRadius:
                                                             BorderRadius.circular(
-                                                              18,
+                                                              isIOSSheet ? 16 : 18,
                                                             ),
                                                         child: Container(
                                                           padding:
-                                                              const EdgeInsets.symmetric(
+                                                              EdgeInsets.symmetric(
                                                                 horizontal: 16,
-                                                                vertical: 14,
+                                                                vertical: isIOSSheet ? 11 : 14,
                                                               ),
                                                           decoration: BoxDecoration(
-                                                            color: isGlass
+                                                            color: isIOSSheet
+                                                                ? iosCardBackground
+                                                                : isGlass
                                                                 ? (isDarkMode
                                                                       ? Colors.white.withValues(
                                                                           alpha:
@@ -6986,9 +7690,9 @@ class _UnifiedAddTransactionSheetState
                                                                         )),
                                                             borderRadius:
                                                                 BorderRadius.circular(
-                                                                  18,
+                                                                  isIOSSheet ? 16 : 18,
                                                                 ),
-                                                            border: Border.all(
+                                                            border: isIOSSheet ? null : Border.all(
                                                               color: isGlass
                                                                   ? (isDarkMode
                                                                         ? Colors.white.withValues(
@@ -7033,10 +7737,12 @@ class _UnifiedAddTransactionSheetState
                                                           child: Row(
                                                             children: [
                                                               Container(
-                                                                width: 40,
-                                                                height: 40,
+                                                                width: isIOSSheet ? 36 : 40,
+                                                                height: isIOSSheet ? 36 : 40,
                                                                 decoration: BoxDecoration(
-                                                                  color: isGlass
+                                                                  color: isIOSSheet
+                                                                      ? iosInsetBackground
+                                                                      : isGlass
                                                                       ? (isDarkMode
                                                                             ? Colors.white.withValues(
                                                                                 alpha: 0.10,
@@ -7053,7 +7759,7 @@ class _UnifiedAddTransactionSheetState
                                                                               )),
                                                                   borderRadius:
                                                                       BorderRadius.circular(
-                                                                        12,
+                                                                        isIOSSheet ? 18 : 12,
                                                                       ),
                                                                 ),
                                                                 child: Icon(
@@ -7229,6 +7935,7 @@ class _UnifiedAddTransactionSheetState
                                                             ? Brightness.dark
                                                             : Brightness.light,
                                                         style: TextStyle(
+                                                          fontFamily: inputFontFamily,
                                                           fontSize: 15,
                                                           fontWeight:
                                                               FontWeight.w600,
@@ -7244,6 +7951,7 @@ class _UnifiedAddTransactionSheetState
                                                               .l10n
                                                               .title,
                                                           hintStyle: TextStyle(
+                                                            fontFamily: inputFontFamily,
                                                             fontSize: 14.5,
                                                             fontWeight:
                                                                 FontWeight.w500,
@@ -7289,8 +7997,9 @@ class _UnifiedAddTransactionSheetState
                                                                   left: 6,
                                                                 ),
                                                             child: Icon(
-                                                              Icons
-                                                                  .cancel_rounded,
+                                                              isIOSSheet
+                                                                  ? CupertinoIcons.clear_circled_solid
+                                                                  : Icons.cancel_rounded,
                                                               size: 19,
                                                               color: isDarkMode
                                                                   ? Colors
@@ -7425,6 +8134,8 @@ class _UnifiedAddTransactionSheetState
                                           const SizedBox(height: 14),
                                         ],
 
+                                        const SizedBox(height: 14),
+
                                         // Note / Description Input Field (hidden for asset operating mode)
                                         if (!isAssetOperatingMode) ...[
                                           Padding(
@@ -7468,7 +8179,9 @@ class _UnifiedAddTransactionSheetState
                                                       vertical: 11,
                                                     ),
                                                 decoration: BoxDecoration(
-                                                  color: isGlass
+                                                  color: isIOSSheet
+                                                      ? iosCardBackground
+                                                      : isGlass
                                                       ? (isDarkMode
                                                             ? Colors.white
                                                                   .withValues(
@@ -7485,7 +8198,9 @@ class _UnifiedAddTransactionSheetState
                                                             : Colors.white),
                                                   borderRadius:
                                                       BorderRadius.circular(16),
-                                                  border: Border.all(
+                                                  border: isIOSSheet
+                                                      ? null
+                                                      : Border.all(
                                                     color: isDarkMode
                                                         ? const Color(
                                                             0xFF2C2C34,
@@ -7502,33 +8217,72 @@ class _UnifiedAddTransactionSheetState
                                                       width: 36,
                                                       height: 36,
                                                       decoration: BoxDecoration(
-                                                        color: typeAccent
-                                                            .withValues(
-                                                              alpha: 0.11,
-                                                            ),
+                                                        color: isIOSSheet
+                                                            ? iosInsetBackground
+                                                            : typeAccent.withValues(
+                                                                alpha: 0.11,
+                                                              ),
                                                         borderRadius:
                                                             BorderRadius.circular(
-                                                              10,
+                                                              isIOSSheet ? 18 : 10,
                                                             ),
                                                       ),
                                                       child: Icon(
                                                         Icons.edit_note_rounded,
                                                         size: 20,
-                                                        color: typeAccent,
+                                                        color: isIOSSheet
+                                                            ? (isDarkMode
+                                                                  ? const Color(0xFFE4E4E7)
+                                                                  : const Color(0xFF27272A))
+                                                            : typeAccent,
                                                       ),
                                                     ),
                                                     const SizedBox(width: 12),
                                                     Expanded(
-                                                      child: TextField(
+                                                      child: isIOSSheet
+                                                          ? CupertinoTextField(
+                                                              controller: descriptionController,
+                                                              focusNode: descriptionFocusNode,
+                                                              onChanged: _onDescriptionChanged,
+                                                              keyboardAppearance: isDarkMode
+                                                                  ? Brightness.dark
+                                                                  : Brightness.light,
+                                                              textInputAction: TextInputAction.done,
+                                                              padding: EdgeInsets.zero,
+                                                              decoration: null,
+                                                              cursorColor: isDarkMode
+                                                                  ? Colors.white
+                                                                  : const Color(0xFF09090B),
+                                                              clearButtonMode: OverlayVisibilityMode.never,
+                                                              style: TextStyle(
+                                                                fontFamily: inputFontFamily,
+                                                                fontSize: 16,
+                                                                fontWeight: FontWeight.w400,
+                                                                color: isDarkMode
+                                                                    ? Colors.white
+                                                                    : const Color(0xFF09090B),
+                                                              ),
+                                                              placeholder: context.l10n.noteDescriptionOptional,
+                                                              placeholderStyle: TextStyle(
+                                                                fontFamily: inputFontFamily,
+                                                                fontSize: 15.5,
+                                                                color: isDarkMode
+                                                                    ? const Color(0xFF9898A2)
+                                                                    : const Color(0xFF8E8E93),
+                                                              ),
+                                                            )
+                                                          : TextField(
                                                         controller:
                                                             descriptionController,
                                                         focusNode:
                                                             descriptionFocusNode,
+                                                        onChanged: _onDescriptionChanged,
                                                         keyboardAppearance:
                                                             isDarkMode
                                                             ? Brightness.dark
                                                             : Brightness.light,
                                                         style: TextStyle(
+                                                          fontFamily: inputFontFamily,
                                                           fontSize: 15,
                                                           fontWeight:
                                                               FontWeight.w600,
@@ -7544,6 +8298,7 @@ class _UnifiedAddTransactionSheetState
                                                               .l10n
                                                               .noteDescriptionOptional,
                                                           hintStyle: TextStyle(
+                                                            fontFamily: inputFontFamily,
                                                             fontSize: 14.5,
                                                             fontWeight:
                                                                 FontWeight.w500,
@@ -7579,9 +8334,10 @@ class _UnifiedAddTransactionSheetState
                                                           return const SizedBox.shrink();
                                                         }
                                                         return GestureDetector(
-                                                          onTap: () =>
-                                                              descriptionController
-                                                                  .clear(),
+                                                          onTap: () {
+                                                            descriptionController.clear();
+                                                            _onDescriptionChanged('');
+                                                          },
                                                           child: Padding(
                                                             padding:
                                                                 const EdgeInsets.only(
@@ -7606,6 +8362,12 @@ class _UnifiedAddTransactionSheetState
                                                 ),
                                               );
                                             },
+                                          ),
+
+                                          _buildDescriptionSuggestions(
+                                            isIOSSheet,
+                                            isDarkMode,
+                                            inputFontFamily,
                                           ),
 
                                           const SizedBox(height: 14),
@@ -7656,15 +8418,17 @@ class _UnifiedAddTransactionSheetState
                                                   }
                                                 },
                                                 borderRadius:
-                                                    BorderRadius.circular(18),
+                                                    BorderRadius.circular(isIOSSheet ? 16 : 18),
                                                 child: Container(
                                                   padding:
-                                                      const EdgeInsets.symmetric(
+                                                      EdgeInsets.symmetric(
                                                         horizontal: 16,
-                                                        vertical: 14,
+                                                        vertical: isIOSSheet ? 11 : 14,
                                                       ),
                                                   decoration: BoxDecoration(
-                                                    color: isGlass
+                                                    color: isIOSSheet
+                                                        ? iosCardBackground
+                                                        : isGlass
                                                         ? (isDarkMode
                                                               ? Colors.white
                                                                     .withValues(
@@ -7685,9 +8449,9 @@ class _UnifiedAddTransactionSheetState
                                                                 )),
                                                     borderRadius:
                                                         BorderRadius.circular(
-                                                          18,
+                                                          isIOSSheet ? 16 : 18,
                                                         ),
-                                                    border: Border.all(
+                                                    border: isIOSSheet ? null : Border.all(
                                                       color: isGlass
                                                           ? (isDarkMode
                                                                 ? Colors.white
@@ -7734,14 +8498,30 @@ class _UnifiedAddTransactionSheetState
                                                   ),
                                                   child: Row(
                                                     children: [
-                                                      Icon(
-                                                        Icons
-                                                            .calendar_month_outlined,
-                                                        size: 24,
-                                                        color: isDarkMode
-                                                            ? Colors.grey[300]
-                                                            : Colors.grey[700],
-                                                      ),
+                                                      if (isIOSSheet)
+                                                        Container(
+                                                          width: 36,
+                                                          height: 36,
+                                                          decoration: BoxDecoration(
+                                                            color: iosInsetBackground,
+                                                            shape: BoxShape.circle,
+                                                          ),
+                                                          child: Icon(
+                                                            CupertinoIcons.calendar,
+                                                            size: 20,
+                                                            color: isDarkMode
+                                                                ? const Color(0xFFE4E4E7)
+                                                                : const Color(0xFF27272A),
+                                                          ),
+                                                        )
+                                                      else
+                                                        Icon(
+                                                          Icons.calendar_month_outlined,
+                                                          size: 24,
+                                                          color: isDarkMode
+                                                              ? Colors.grey[300]
+                                                              : Colors.grey[700],
+                                                        ),
                                                       const SizedBox(width: 10),
                                                       Expanded(
                                                         child: Text(
@@ -7797,7 +8577,9 @@ class _UnifiedAddTransactionSheetState
                                                                     vertical: 7,
                                                                   ),
                                                               decoration: BoxDecoration(
-                                                                color: isGlass
+                                                                color: isIOSSheet
+                                                                    ? iosInsetBackground
+                                                                    : isGlass
                                                                     ? (isDarkMode
                                                                           ? Colors.white.withValues(
                                                                               alpha: 0.10,
@@ -7816,7 +8598,7 @@ class _UnifiedAddTransactionSheetState
                                                                     BorderRadius.circular(
                                                                       16,
                                                                     ),
-                                                                border: Border.all(
+                                                                border: isIOSSheet ? null : Border.all(
                                                                   color: isGlass
                                                                       ? (isDarkMode
                                                                             ? Colors.white.withValues(
@@ -7837,7 +8619,7 @@ class _UnifiedAddTransactionSheetState
                                                                       : 1.0,
                                                                 ),
                                                                 boxShadow:
-                                                                    isGlass
+                                                                    isIOSSheet ? null : isGlass
                                                                     ? [
                                                                         BoxShadow(
                                                                           color: Colors.black.withValues(
@@ -7884,20 +8666,6 @@ class _UnifiedAddTransactionSheetState
                                                                           -0.2,
                                                                     ),
                                                                   ),
-                                                                  const SizedBox(
-                                                                    width: 4,
-                                                                  ),
-                                                                  Icon(
-                                                                    Icons
-                                                                        .keyboard_arrow_down_rounded,
-                                                                    size: 16,
-                                                                    color:
-                                                                        isDarkMode
-                                                                        ? Colors
-                                                                              .white70
-                                                                        : Colors
-                                                                              .black54,
-                                                                  ),
                                                                 ],
                                                               ),
                                                             ),
@@ -7930,12 +8698,20 @@ class _UnifiedAddTransactionSheetState
                                                           title: context
                                                               .l10n
                                                               .deleteTransaction,
-                                                          message: context.l10n
-                                                              .confirmDeleteTransaction(
-                                                                widget
-                                                                    .editing!
-                                                                    .title,
-                                                              ),
+                                                          message: isAdjustment
+                                                              ? (widget.editing!.isTransfer
+                                                                    ? (isAr
+                                                                          ? 'حذف العملية هيشيل المبلغ من الحساب الجديد ويرجّعه لحساب المصدر. تكمل؟'
+                                                                          : 'Deleting this entry removes the amount from the new account and returns it to the source account. Continue?')
+                                                                    : (isAr
+                                                                          ? 'حذف العملية هيعكس تأثيرها على رصيد الحساب الحالي. تكمل؟'
+                                                                          : 'Deleting this entry reverses its effect on the account balance. Continue?'))
+                                                              : context.l10n
+                                                                    .confirmDeleteTransaction(
+                                                                      widget
+                                                                          .editing!
+                                                                          .title,
+                                                                    ),
                                                           isDark: isDarkMode,
                                                           actions: [
                                                             DialogAction(
@@ -7970,12 +8746,20 @@ class _UnifiedAddTransactionSheetState
                                                                   .deleteTransaction,
                                                             ),
                                                             content: Text(
-                                                              context.l10n
-                                                                  .confirmDeleteTransaction(
-                                                                    widget
-                                                                        .editing!
-                                                                        .title,
-                                                                  ),
+                                                              isAdjustment
+                                                                  ? (widget.editing!.isTransfer
+                                                                        ? (isAr
+                                                                              ? 'حذف العملية هيشيل المبلغ من الحساب الجديد ويرجّعه لحساب المصدر. تكمل؟'
+                                                                              : 'Deleting this entry removes the amount from the new account and returns it to the source account. Continue?')
+                                                                        : (isAr
+                                                                              ? 'حذف العملية هيعكس تأثيرها على رصيد الحساب الحالي. تكمل؟'
+                                                                              : 'Deleting this entry reverses its effect on the account balance. Continue?'))
+                                                                  : context.l10n
+                                                                        .confirmDeleteTransaction(
+                                                                          widget
+                                                                              .editing!
+                                                                              .title,
+                                                                        ),
                                                             ),
                                                             actions: [
                                                               TextButton(
@@ -8030,21 +8814,28 @@ class _UnifiedAddTransactionSheetState
                                                       }
                                                     },
                                               style: OutlinedButton.styleFrom(
-                                                foregroundColor: const Color(
-                                                  0xFFF43F5E,
-                                                ),
+                                                foregroundColor: isIOSSheet
+                                                    ? (isDarkMode
+                                                        ? const Color(0xFFFF6961)
+                                                        : const Color(0xFFCC3038))
+                                                    : const Color(0xFFF43F5E),
+                                                backgroundColor: isIOSSheet
+                                                    ? iosCardBackground
+                                                    : null,
                                                 side: BorderSide(
-                                                  color: const Color(
+                                                  color: isIOSSheet ? Colors.transparent : const Color(
                                                     0xFFF43F5E,
                                                   ).withValues(alpha: 0.35),
                                                 ),
                                                 padding:
-                                                    const EdgeInsets.symmetric(
-                                                      vertical: 14,
+                                                    EdgeInsets.symmetric(
+                                                      vertical: isIOSSheet ? 7 : 14,
                                                     ),
+                                                minimumSize: isIOSSheet ? const Size(0, 40) : null,
+                                                tapTargetSize: isIOSSheet ? MaterialTapTargetSize.shrinkWrap : null,
                                                 shape: RoundedRectangleBorder(
                                                   borderRadius:
-                                                      BorderRadius.circular(16),
+                                                      BorderRadius.circular(isIOSSheet ? 14 : 16),
                                                 ),
                                               ),
                                               icon: const Icon(
@@ -8053,9 +8844,9 @@ class _UnifiedAddTransactionSheetState
                                               ),
                                               label: Text(
                                                 context.l10n.deleteTransaction,
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                   fontSize: 14.5,
-                                                  fontWeight: FontWeight.w700,
+                                                  fontWeight: isIOSSheet ? FontWeight.w600 : FontWeight.w700,
                                                 ),
                                               ),
                                             ),
@@ -8080,8 +8871,8 @@ class _UnifiedAddTransactionSheetState
                                 padding: EdgeInsets.only(
                                   top: isPage
                                       ? 14.0
-                                      : (isIOSSheet ? 16.0 : 8.0),
-                                  bottom: 12.0,
+                                      : (isIOSSheet ? 12.0 : 8.0),
+                                  bottom: 8.0,
                                 ),
                                 child: Row(
                                   mainAxisAlignment:
@@ -8183,7 +8974,7 @@ class _UnifiedAddTransactionSheetState
                                 ),
                               ),
 
-                              const SizedBox(height: 12),
+                              const SizedBox(height: 8),
 
                               // Scrollable Content & Floating Add Button
                               Expanded(
@@ -8200,7 +8991,10 @@ class _UnifiedAddTransactionSheetState
                                           crossAxisAlignment:
                                               CrossAxisAlignment.stretch,
                                           children: [
-                                            AppAdaptiveSearchField(
+                                            SizedBox(
+                                              height: isIOSSheet ? 50 : null,
+                                              child: AppAdaptiveSearchField(
+                                              centerContent: isIOSSheet,
                                               controller:
                                                   categorySearchController,
                                               focusNode:
@@ -8208,16 +9002,23 @@ class _UnifiedAddTransactionSheetState
                                               placeholder: context
                                                   .l10n
                                                   .searchCategories2,
-                                              backgroundColor: isDarkMode
+                                              backgroundColor: isIOSSheet
+                                                  ? iosCardBackground
+                                                  : isDarkMode
                                                   ? const Color(0xFF1F1F26)
                                                   : const Color(0xFFF4F4F5),
                                               textColor: isDarkMode
                                                   ? Colors.white
                                                   : const Color(0xFF09090B),
                                               hintColor: isDarkMode
-                                                  ? const Color(0xFFA1A1AA)
-                                                  : const Color(0xFF71717A),
-                                              border: Border.all(
+                                                  ? const Color(0xFF9898A2)
+                                                  : const Color(0xFF8E8E93),
+                                              border: isIOSSheet
+                                                  ? Border.all(
+                                                      color: Colors.transparent,
+                                                      width: 0,
+                                                    )
+                                                  : Border.all(
                                                 color: isDarkMode
                                                     ? Colors.white.withValues(
                                                         alpha: 0.14,
@@ -8233,6 +9034,7 @@ class _UnifiedAddTransactionSheetState
                                                       value,
                                                 );
                                               },
+                                              ),
                                             ),
 
                                             // Grouped Categories Cards (Matching Categories Management screen)
@@ -8315,6 +9117,29 @@ class _UnifiedAddTransactionSheetState
                                                   }
                                                 }
 
+                                                final usage = isIncome
+                                                    ? _incomeCategoryUsage
+                                                    : _expenseCategoryUsage;
+                                                final mostUsed = q.isEmpty &&
+                                                        !isTransfer
+                                                    ? (filteredCategories
+                                                          .where((c) =>
+                                                              (usage[c.id] ?? 0) > 0)
+                                                          .toList()
+                                                        ..sort((a, b) {
+                                                          final byCount =
+                                                              (usage[b.id] ?? 0)
+                                                                  .compareTo(
+                                                                    usage[a.id] ?? 0,
+                                                                  );
+                                                          return byCount != 0
+                                                              ? byCount
+                                                              : a.id.compareTo(b.id);
+                                                        }))
+                                                        .take(6)
+                                                        .toList()
+                                                    : <Category>[];
+
                                                 if (matchingGroups.isEmpty &&
                                                     ungroupedCats.isEmpty) {
                                                   return Container(
@@ -8377,6 +9202,31 @@ class _UnifiedAddTransactionSheetState
                                                       CrossAxisAlignment
                                                           .stretch,
                                                   children: [
+                                                    if (mostUsed.isNotEmpty) ...[
+                                                      Padding(
+                                                        padding:
+                                                            const EdgeInsets.only(
+                                                              left: 4,
+                                                              right: 4,
+                                                              bottom: 8,
+                                                            ),
+                                                        child: Text(
+                                                          isAr
+                                                              ? 'الأكثر استخدامًا'
+                                                              : 'MOST USED',
+                                                          style: TextStyle(
+                                                            fontSize: 12.5,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color: isDarkMode
+                                                                ? Colors.grey[300]
+                                                                : Colors.grey[700],
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      buildCategoryGroup(mostUsed),
+                                                      const SizedBox(height: 20),
+                                                    ],
                                                     for (final entry
                                                         in matchingGroups) ...[
                                                       Padding(
@@ -8392,13 +9242,11 @@ class _UnifiedAddTransactionSheetState
                                                               width: 20,
                                                               height: 20,
                                                               decoration: BoxDecoration(
-                                                                color: entry
-                                                                    .group
-                                                                    .color
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.16,
-                                                                    ),
+                                                                color: isIOSSheet
+                                                                    ? iosInsetBackground
+                                                                    : entry.group.color.withValues(
+                                                                        alpha: 0.16,
+                                                                      ),
                                                                 borderRadius:
                                                                     BorderRadius.circular(
                                                                       6,
@@ -8417,9 +9265,11 @@ class _UnifiedAddTransactionSheetState
                                                                           1,
                                                                     )],
                                                                 size: 12,
-                                                                color: entry
-                                                                    .group
-                                                                    .color,
+                                                                color: isIOSSheet
+                                                                    ? (isDarkMode
+                                                                        ? const Color(0xFFB4B4BC)
+                                                                        : const Color(0xFF71717A))
+                                                                    : entry.group.color,
                                                               ),
                                                             ),
                                                             const SizedBox(
@@ -8430,7 +9280,8 @@ class _UnifiedAddTransactionSheetState
                                                                 entry.group
                                                                     .localizedName(
                                                                       isAr,
-                                                                    ),
+                                                                    )
+                                                                    .toUpperCase(),
                                                                 style: TextStyle(
                                                                   fontSize:
                                                                       12.5,
@@ -8469,7 +9320,7 @@ class _UnifiedAddTransactionSheetState
                                                         child: Text(
                                                           isAr
                                                               ? 'غير مصنفة'
-                                                              : 'Uncategorized',
+                                                              : 'UNCATEGORIZED',
                                                           style: TextStyle(
                                                             fontSize: 12.5,
                                                             fontWeight:
@@ -8693,8 +9544,8 @@ class _UnifiedAddTransactionSheetState
                                 padding: EdgeInsets.only(
                                   top: isPage
                                       ? 14.0
-                                      : (isIOSSheet ? 16.0 : 8.0),
-                                  bottom: 12.0,
+                                      : (isIOSSheet ? 12.0 : 8.0),
+                                  bottom: isIOSSheet ? 8.0 : 12.0,
                                 ),
                                 child: Row(
                                   mainAxisAlignment:
@@ -8800,11 +9651,11 @@ class _UnifiedAddTransactionSheetState
                                 ),
                               ),
 
-                              const SizedBox(height: 14),
+                              SizedBox(height: isIOSSheet ? 8 : 14),
 
                               // Direct Wallets List (Clean, No Search, No Recently Used)
                               Expanded(
-                                child: availableAccounts.isEmpty
+                                child: _pickerAccounts.isEmpty
                                     ? Center(
                                         child: Text(
                                           context.l10n.noAccountsAvailable,
@@ -8816,16 +9667,135 @@ class _UnifiedAddTransactionSheetState
                                           ),
                                         ),
                                       )
+                                    : isIOSSheet
+                                    ? ListView(
+                                        padding: const EdgeInsets.only(bottom: 8),
+                                        physics: const BouncingScrollPhysics(),
+                                        children: [
+                                          ClipRRect(
+                                            borderRadius: BorderRadius.circular(14),
+                                            child: ColoredBox(
+                                              color: iosCardBackground,
+                                              child: Column(
+                                                children: [
+                                                  for (var index = 0;
+                                                      index < _pickerAccounts.length;
+                                                      index++) ...[
+                                                    Builder(builder: (context) {
+                                                      final acc = _pickerAccounts[index];
+                                                      final isSelected = walletPickTarget == 'from'
+                                                          ? acc.id == fromAccountId
+                                                          : walletPickTarget == 'to'
+                                                              ? acc.id == toAccountId
+                                                              : acc.id == selectedAccountId;
+                                                      return Material(
+                                                        color: Colors.transparent,
+                                                        child: InkWell(
+                                                          onTap: () {
+                                                            HapticFeedback.selectionClick();
+                                                            setState(() {
+                                                              if (walletPickTarget == 'from') {
+                                                                fromAccountId = acc.id;
+                                                              } else if (walletPickTarget == 'to') {
+                                                                toAccountId = acc.id;
+                                                              } else {
+                                                                selectedAccountId = acc.id;
+                                                              }
+                                                            });
+                                                            returnToPage0();
+                                                          },
+                                                          child: Padding(
+                                                            padding: const EdgeInsets.symmetric(
+                                                              horizontal: 16,
+                                                              vertical: 13,
+                                                            ),
+                                                            child: Row(
+                                                              children: [
+                                                                Container(
+                                                                  width: 38,
+                                                                  height: 38,
+                                                                  decoration: BoxDecoration(
+                                                                    color: iosInsetBackground,
+                                                                    shape: BoxShape.circle,
+                                                                  ),
+                                                                  child: Icon(
+                                                                    acc.icon,
+                                                                    size: 20,
+                                                                    color: isDarkMode
+                                                                        ? const Color(0xFFE4E4E7)
+                                                                        : const Color(0xFF27272A),
+                                                                  ),
+                                                                ),
+                                                                const SizedBox(width: 14),
+                                                                Expanded(
+                                                                  child: Column(
+                                                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                                                    children: [
+                                                                      Text(
+                                                                        acc.name,
+                                                                        maxLines: 1,
+                                                                        overflow: TextOverflow.ellipsis,
+                                                                        style: TextStyle(
+                                                                          fontSize: 16,
+                                                                          fontWeight: FontWeight.w500,
+                                                                          color: isDarkMode
+                                                                              ? Colors.white
+                                                                              : const Color(0xFF09090B),
+                                                                        ),
+                                                                      ),
+                                                                      const SizedBox(height: 3),
+                                                                      Text(
+                                                                        acc.currency,
+                                                                        style: TextStyle(
+                                                                          fontSize: 13,
+                                                                          color: isDarkMode
+                                                                              ? const Color(0xFF9898A2)
+                                                                              : const Color(0xFF8E8E93),
+                                                                        ),
+                                                                      ),
+                                                                    ],
+                                                                  ),
+                                                                ),
+                                                                if (isSelected)
+                                                                  Icon(
+                                                                    CupertinoIcons.check_mark,
+                                                                    size: 20,
+                                                                    color: isDarkMode
+                                                                        ? Colors.white
+                                                                        : const Color(0xFF09090B),
+                                                                  ),
+                                                              ],
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      );
+                                                    }),
+                                                    if (index < _pickerAccounts.length - 1)
+                                                      Padding(
+                                                        padding: const EdgeInsetsDirectional.only(start: 68),
+                                                        child: Divider(
+                                                          height: 1,
+                                                          thickness: 0.5,
+                                                          color: iosSeparatorColor,
+                                                        ),
+                                                      ),
+                                                  ],
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      )
                                     : ListView.separated(
                                         padding: const EdgeInsets.only(
                                           bottom: 8,
                                         ),
                                         physics: const BouncingScrollPhysics(),
-                                        itemCount: availableAccounts.length,
+                                        itemCount: _pickerAccounts.length,
                                         separatorBuilder: (_, _) =>
                                             const SizedBox(height: 8),
                                         itemBuilder: (context, index) {
-                                          final acc = availableAccounts[index];
+                                          final acc = _pickerAccounts[index];
                                           final isSelected =
                                               walletPickTarget == 'from'
                                               ? acc.id == fromAccountId
@@ -9084,6 +10054,7 @@ class _UnifiedAddTransactionSheetState
                         child: InkWell(
                           borderRadius: BorderRadius.circular(20),
                           onTap: () {
+                            _allowInitialAmountAutoFocus = false;
                             HapticFeedback.selectionClick();
                             FocusScope.of(context).unfocus();
                           },
@@ -9388,7 +10359,7 @@ class _UnifiedAddTransactionSheetState
               children: [
                 Flexible(
                   child: Text(
-                    isAr ? 'رأس المال القابل للاسترداد' : 'Recoverable capital',
+                    context.l10n.recoverableCapital,
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -9874,14 +10845,14 @@ Future<bool?> _showCreditNumberEditorDialog({
           TextButton(
             onPressed: () => Navigator.pop(dlgCtx, false),
             child: Text(
-              isAr ? 'إلغاء' : 'Cancel',
+              dlgCtx.l10n.cancel,
               style: TextStyle(color: muted),
             ),
           ),
           TextButton(
             onPressed: () => Navigator.pop(dlgCtx, true),
             child: Text(
-              isAr ? 'حفظ' : 'Save',
+              dlgCtx.l10n.save,
               style: TextStyle(color: fg, fontWeight: FontWeight.w700),
             ),
           ),
@@ -10000,7 +10971,7 @@ class _ConvertToCreditCardSheetState extends State<_ConvertToCreditCardSheet> {
           ? int.tryParse(_paidFromAccount!.id)
           : null,
       isAr: widget.isAr,
-      title: widget.isAr ? 'الدفع من' : 'Paid from',
+      title: context.l10n.paidFromLabel,
       subtitle: widget.isAr
           ? 'اختر الحساب الذي تسدد منه هذه البطاقة عادةً'
           : 'The account you usually pay this card from',
@@ -10146,7 +11117,7 @@ class _ConvertToCreditCardSheetState extends State<_ConvertToCreditCardSheet> {
             textBaseline: TextBaseline.alphabetic,
             children: [
               Text(
-                isAr ? 'يوم' : 'Day',
+                context.l10n.dayLabel,
                 style: TextStyle(
                   color: fg,
                   fontSize: 20,
@@ -10307,7 +11278,7 @@ class _ConvertToCreditCardSheetState extends State<_ConvertToCreditCardSheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isAr ? 'الحد الائتماني' : 'CREDIT LIMIT',
+                              context.l10n.creditLimitUpper,
                               style: TextStyle(
                                 color: muted,
                                 fontSize: 11.5,
@@ -10458,7 +11429,7 @@ class _ConvertToCreditCardSheetState extends State<_ConvertToCreditCardSheet> {
                                 const Spacer(),
                                 if (computedOwed != null)
                                   Text(
-                                    '${isAr ? 'المستحق' : 'Owed'}: ${MoneyFormatter.format(computedOwed)}',
+                                    '${context.l10n.owedLabel}: ${MoneyFormatter.format(computedOwed)}',
                                     style: TextStyle(
                                       color: isDark
                                           ? const Color(0xFFFBBF24)
@@ -10491,7 +11462,7 @@ class _ConvertToCreditCardSheetState extends State<_ConvertToCreditCardSheet> {
                         children: [
                           Expanded(
                             child: dayPillCard(
-                              label: isAr ? 'يوم السداد' : 'PAYMENT DUE',
+                              label: context.l10n.paymentDueUpper,
                               controller: _dueDayCtrl,
                               hint: '28',
                             ),
@@ -10499,7 +11470,7 @@ class _ConvertToCreditCardSheetState extends State<_ConvertToCreditCardSheet> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: dayPillCard(
-                              label: isAr ? 'يوم الفاتورة' : 'BILL DAY',
+                              label: context.l10n.billDayUpper,
                               controller: _billDayCtrl,
                               hint: '10',
                             ),
@@ -10528,7 +11499,7 @@ class _ConvertToCreditCardSheetState extends State<_ConvertToCreditCardSheet> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        isAr ? 'الدفع من' : 'PAID FROM',
+                                        context.l10n.paidFromUpper,
                                         style: TextStyle(
                                           color: muted,
                                           fontSize: 11.5,

@@ -19,6 +19,7 @@ import 'package:my_wallet/core/services/api_service.dart';
 import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/themes/app_surfaces.dart';
+import 'package:my_wallet/core/themes/ios_system_colors.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
@@ -45,6 +46,10 @@ import 'package:my_wallet/features/wallet/presentation/widgets/inferred_wallet_l
 /// type tabs, date range filter, and swipe-to-delete.
 class TransactionsPage extends StatefulWidget {
   final List<WalletTransaction>? initialTransactions;
+  final String? initialAccountId;
+  final String? initialAccountName;
+  final DateTime? initialFromDate;
+  final DateTime? initialToDate;
 
   /// Opens the transaction editor (same sheet as "Add Transaction").
   /// Provided by the caller — typically the Home tab state.
@@ -56,6 +61,10 @@ class TransactionsPage extends StatefulWidget {
   const TransactionsPage({
     super.key,
     this.initialTransactions,
+    this.initialAccountId,
+    this.initialAccountName,
+    this.initialFromDate,
+    this.initialToDate,
     this.onEditTransaction,
     this.walletRepository,
     this.accountRepository,
@@ -81,12 +90,14 @@ class _CategoryFilterItem {
   final String nameEn;
   final String nameAr;
   final IconData icon;
+  final int transactionCount;
 
   const _CategoryFilterItem({
     this.id,
     required this.nameEn,
     required this.nameAr,
     required this.icon,
+    required this.transactionCount,
   });
 }
 
@@ -164,6 +175,17 @@ class _TransactionsPageState extends State<TransactionsPage> {
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _fromDate = widget.initialFromDate ?? DateTime(now.year, now.month, 1);
+    _toDate = widget.initialToDate ??
+        DateTime(now.year, now.month + 1, 0, 23, 59, 59, 999);
+    final initialAccId = widget.initialAccountId?.trim();
+    if (initialAccId != null &&
+        initialAccId.isNotEmpty &&
+        initialAccId != 'all') {
+      _selectedAccountId = initialAccId;
+      _selectedAccountName = widget.initialAccountName?.trim() ?? '';
+    }
     if (widget.initialTransactions != null &&
         widget.initialTransactions!.isNotEmpty) {
       _transactions = List.from(widget.initialTransactions!);
@@ -174,9 +196,12 @@ class _TransactionsPageState extends State<TransactionsPage> {
     SharedPrefs.currencyNotifier.addListener(_onCurrencyPreferenceChanged);
     _loadAccounts();
     _loadCategories();
-    if (widget.initialTransactions == null) {
-      _loadTransactions(page: 1);
-    }
+    _loadTransactions(
+      page: 1,
+      preserveInitialRows:
+          widget.initialTransactions != null &&
+          widget.initialTransactions!.isNotEmpty,
+    );
     _syncSubscription = WalletDataSyncService.onMutation.listen((event) {
       if (mounted) {
         final currentScope = WalletCacheService.resolveCurrentUserScope();
@@ -204,7 +229,8 @@ class _TransactionsPageState extends State<TransactionsPage> {
     }
     if (_selectedType != null &&
         _selectedType!.isNotEmpty &&
-        tx.type.toLowerCase() != _selectedType!.toLowerCase()) {
+        (tx.isBalanceAdjustment ||
+            tx.type.toLowerCase() != _selectedType!.toLowerCase())) {
       return false;
     }
     if (_selectedCategoryId != null && tx.categoryId != _selectedCategoryId) {
@@ -415,15 +441,12 @@ class _TransactionsPageState extends State<TransactionsPage> {
   Future<void> _loadTransactions({
     int page = 1,
     bool forceRefresh = false,
+    bool preserveInitialRows = false,
   }) async {
     if (!mounted) return;
 
     if (page > 1) {
       await _fetchMoreTransactions(page);
-      return;
-    }
-
-    if (widget.initialTransactions != null && !forceRefresh) {
       return;
     }
 
@@ -470,7 +493,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
     // When switching scopes (non-forceRefresh), clear previous scope rows/totals
     // immediately so rows/totals from another filter/account never leak.
-    if (!forceRefresh) {
+    if (!forceRefresh && !preserveInitialRows) {
       setState(() {
         _transactions = [];
         _filteredTransactions = [];
@@ -815,215 +838,595 @@ class _TransactionsPageState extends State<TransactionsPage> {
     }
   }
 
-  void _showFilterDialog() {
+  void _showFilterDialog({bool byMonth = false}) {
     if (Platform.isIOS) {
       showGlassModalSheet(
         context: context,
-        halfSize: 0.58,
+        halfSize: byMonth ? 0.50 : 0.52,
         fullSize: 0.78,
-        builder: (context) => _buildFilterSheet(isGlass: true),
+        builder: (context) =>
+            _buildFilterSheet(isGlass: true, byMonth: byMonth),
       );
     } else {
       showModalBottomSheet(
         context: context,
         isScrollControlled: true,
         backgroundColor: Colors.transparent,
-        builder: (context) => _buildFilterSheet(isGlass: false),
+        builder: (context) =>
+            _buildFilterSheet(isGlass: false, byMonth: byMonth),
       );
     }
   }
 
-  Widget _buildFilterSheet({bool isGlass = false}) {
+  Widget _buildFilterSheet({bool isGlass = false, bool byMonth = false}) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    DateTime? tempFromDate = _fromDate;
-    DateTime? tempToDate = _toDate;
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final labelColor = isGlass
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : (isDarkMode ? Colors.white : const Color(0xFF09090B));
+    final secondaryColor = isGlass
+        ? resolveIosSystemColor(context, CupertinoColors.secondaryLabel)
+        : (isDarkMode ? const Color(0xFFA1A1AA) : const Color(0xFF71717A));
+    final separatorColor = isGlass
+        ? resolveIosSystemColor(context, CupertinoColors.separator)
+        : (isDarkMode ? const Color(0xFF27272A) : const Color(0xFFE4E4E7));
+    final cardSurfaceColor = isGlass
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.secondarySystemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF141418) : Colors.white);
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    DateTime tempStart = _fromDate != null
+        ? DateTime(_fromDate!.year, _fromDate!.month, _fromDate!.day)
+        : DateTime(today.year, today.month, 1);
+    if (tempStart.isAfter(today)) tempStart = today;
+
+    DateTime tempEnd = _toDate != null
+        ? DateTime(_toDate!.year, _toDate!.month, _toDate!.day)
+        : today;
+    if (tempEnd.isAfter(today)) tempEnd = today;
+    if (tempEnd.isBefore(tempStart)) tempEnd = tempStart;
+
+    int selectedYear = tempStart.year.clamp(2020, now.year).toInt();
+    int selectedMonth = tempStart.month.clamp(
+      1,
+      selectedYear == now.year ? now.month : 12,
+    );
+
+    final monthNamesAr = [
+      'يناير',
+      'فبراير',
+      'مارس',
+      'أبريل',
+      'مايو',
+      'يونيو',
+      'يوليو',
+      'أغسطس',
+      'سبتمبر',
+      'أكتوبر',
+      'نوفمبر',
+      'ديسمبر',
+    ];
+    final monthNamesEn = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final monthNames = isAr ? monthNamesAr : monthNamesEn;
+    final years = List.generate(now.year - 2020 + 1, (i) => 2020 + i);
+    final GlobalKey fromCardKey = GlobalKey();
+    final GlobalKey toCardKey = GlobalKey();
+
+    String formatDatePill(DateTime d) =>
+        DateFormat('d MMM yyyy', isAr ? 'ar' : 'en').format(d);
 
     return StatefulBuilder(
-      builder: (context, setSheetState) {
-        final content = Padding(
-          padding: EdgeInsets.fromLTRB(20, isGlass ? 8 : 24, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!isGlass) ...[
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: isDarkMode ? Colors.grey[800] : Colors.grey[300],
-                      borderRadius: BorderRadius.circular(2),
+      builder: (ctx, setSheetState) {
+        final dayCount = tempEnd.difference(tempStart).inDays + 1;
+
+        void applyDaysPreset(int days) {
+          HapticFeedback.selectionClick();
+          setSheetState(() {
+            tempEnd = today;
+            tempStart = today.subtract(Duration(days: days - 1));
+          });
+        }
+
+        void applyThisMonthPreset() {
+          HapticFeedback.selectionClick();
+          setSheetState(() {
+            tempStart = DateTime(today.year, today.month, 1);
+            tempEnd = today;
+          });
+        }
+
+        Future<void> openDatePicker(bool isFrom) async {
+          HapticFeedback.selectionClick();
+          DateTime? picked;
+          if (Platform.isIOS) {
+            final key = isFrom ? fromCardKey : toCardKey;
+            final renderBox =
+                key.currentContext?.findRenderObject() as RenderBox?;
+            picked = await showCupertinoCalendarPicker(
+              ctx,
+              widgetRenderBox: renderBox,
+              minimumDate: isFrom ? DateTime(2020) : tempStart,
+              maximumDate: today,
+              initialDate: isFrom
+                  ? tempStart
+                  : (tempEnd.isBefore(tempStart) ? tempStart : tempEnd),
+              currentDate: today,
+              mainColor: isDarkMode ? Colors.white : const Color(0xFF09090B),
+            );
+          } else {
+            picked = await showDatePicker(
+              context: ctx,
+              initialDate: isFrom
+                  ? tempStart
+                  : (tempEnd.isBefore(tempStart) ? tempStart : tempEnd),
+              firstDate: isFrom ? DateTime(2020) : tempStart,
+              lastDate: today,
+            );
+          }
+          if (picked != null) {
+            final clamped = picked.isAfter(today) ? today : picked;
+            setSheetState(() {
+              if (isFrom) {
+                tempStart = clamped;
+                if (tempEnd.isBefore(tempStart)) {
+                  tempEnd = tempStart;
+                }
+              } else {
+                tempEnd = clamped;
+              }
+            });
+          }
+        }
+
+        Widget buildPresetChip(String label, VoidCallback onTap) {
+          return Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: isGlass
+                      ? resolveIosSystemColor(
+                          context,
+                          CupertinoColors.tertiarySystemGroupedBackground,
+                        )
+                      : (isDarkMode
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.black.withValues(alpha: 0.05)),
+                  borderRadius: BorderRadius.circular(20),
+                  border: isGlass
+                      ? null
+                      : Border.all(color: separatorColor, width: 0.8),
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: labelColor,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        Widget buildDateCard({
+          required Key cardKey,
+          required String label,
+          required DateTime date,
+          required VoidCallback onTap,
+        }) {
+          return Expanded(
+            child: Material(
+              key: cardKey,
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cardSurfaceColor,
+                    borderRadius: BorderRadius.circular(16),
+                    border: isGlass
+                        ? null
+                        : Border.all(color: separatorColor, width: 0.9),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: secondaryColor,
+                            ),
+                          ),
+                          Icon(
+                            CupertinoIcons.calendar,
+                            size: 15,
+                            color: labelColor,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        formatDatePill(date),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.2,
+                          color: labelColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        final content = Material(
+          type: MaterialType.transparency,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, isGlass ? 10 : 24, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!isGlass) ...[
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: isDarkMode ? Colors.grey[800] : Colors.grey[300],
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
                   ),
+                  const SizedBox(height: 16),
+                ],
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      !byMonth
+                          ? context.l10n.customRange
+                          : context.l10n.selectMonth,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                        color: labelColor,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isGlass
+                            ? resolveIosSystemColor(
+                                context,
+                                CupertinoColors.tertiarySystemGroupedBackground,
+                              )
+                            : (isDarkMode
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : Colors.black.withValues(alpha: 0.04)),
+                        borderRadius: BorderRadius.circular(12),
+                        border: isGlass
+                            ? null
+                            : Border.all(color: separatorColor, width: 0.8),
+                      ),
+                      child: Text(
+                        !byMonth
+                            ? context.l10n.daysCount(dayCount)
+                            : '${monthNames[selectedMonth - 1]} $selectedYear',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: labelColor,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 16),
-              ],
-              Text(
-                context.l10n.filterTransactions,
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                  color: isDarkMode ? Colors.white : Colors.black,
-                ),
-              ),
-              const SizedBox(height: 16),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  CupertinoIcons.calendar,
-                  color: isDarkMode ? Colors.white70 : Colors.black87,
-                ),
-                title: Text(
-                  context.l10n.from,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: isDarkMode ? Colors.white : Colors.black,
-                  ),
-                ),
-                trailing: Text(
-                  tempFromDate == null
-                      ? context.l10n.any
-                      : '${tempFromDate!.day}/${tempFromDate!.month}/${tempFromDate!.year}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w500,
-                    color: isDarkMode ? Colors.white70 : Colors.black54,
-                  ),
-                ),
-                onTap: () async {
-                  DateTime? date;
-                  if (Platform.isIOS) {
-                    date = await showCupertinoCalendarPicker(
-                      context,
-                      widgetRenderBox: null,
-                      initialDate: tempFromDate ?? DateTime.now(),
-                      minimumDate: DateTime(2000),
-                      maximumDate: DateTime.now(),
-                    );
-                  } else {
-                    date = await showDatePicker(
-                      context: context,
-                      initialDate: tempFromDate ?? DateTime.now(),
-                      firstDate: DateTime(2000),
-                      lastDate: DateTime.now(),
-                    );
-                  }
-                  if (date != null) {
-                    setSheetState(() => tempFromDate = date);
-                  }
-                },
-              ),
-              Divider(
-                height: 1,
-                color: isDarkMode ? Colors.white12 : Colors.black12,
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  CupertinoIcons.calendar,
-                  color: isDarkMode ? Colors.white70 : Colors.black87,
-                ),
-                title: Text(
-                  context.l10n.to,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: isDarkMode ? Colors.white : Colors.black,
-                  ),
-                ),
-                trailing: Text(
-                  tempToDate == null
-                      ? context.l10n.any
-                      : '${tempToDate!.day}/${tempToDate!.month}/${tempToDate!.year}',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w500,
-                    color: isDarkMode ? Colors.white70 : Colors.black54,
-                  ),
-                ),
-                onTap: () async {
-                  DateTime? date;
-                  if (Platform.isIOS) {
-                    date = await showCupertinoCalendarPicker(
-                      context,
-                      widgetRenderBox: null,
-                      initialDate: tempToDate ?? DateTime.now(),
-                      minimumDate: DateTime(2000),
-                      maximumDate: DateTime.now(),
-                    );
-                  } else {
-                    date = await showDatePicker(
-                      context: context,
-                      initialDate: tempToDate ?? DateTime.now(),
-                      firstDate: DateTime(2000),
-                      lastDate: DateTime.now(),
-                    );
-                  }
-                  if (date != null) {
-                    setSheetState(() => tempToDate = date);
-                  }
-                },
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () {
-                        setSheetState(() {
-                          tempFromDate = null;
-                          tempToDate = null;
-                        });
-                      },
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                if (!byMonth) ...[
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        buildPresetChip(
+                          context.l10n.last7Days,
+                          () => applyDaysPreset(7),
                         ),
-                        side: BorderSide(
-                          color: isDarkMode ? Colors.white24 : Colors.black26,
+                        const SizedBox(width: 8),
+                        buildPresetChip(
+                          context.l10n.last30Days,
+                          () => applyDaysPreset(30),
                         ),
-                      ),
-                      child: Text(
-                        context.l10n.reset,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: isDarkMode ? Colors.white : Colors.black,
+                        const SizedBox(width: 8),
+                        buildPresetChip(
+                          context.l10n.thisMonth,
+                          applyThisMonthPreset,
                         ),
-                      ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () {
-                        setState(() {
-                          _fromDate = tempFromDate;
-                          _toDate = tempToDate;
-                        });
-                        _loadTransactions(page: 1, forceRefresh: true);
-                        Navigator.pop(context);
-                      },
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      buildDateCard(
+                        cardKey: fromCardKey,
+                        label: context.l10n.from,
+                        date: tempStart,
+                        onTap: () => openDatePicker(true),
+                      ),
+                      const SizedBox(width: 12),
+                      buildDateCard(
+                        cardKey: toCardKey,
+                        label: context.l10n.to,
+                        date: tempEnd,
+                        onTap: () => openDatePicker(false),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  Container(
+                    height: 190,
+                    decoration: BoxDecoration(
+                      color: cardSurfaceColor,
+                      borderRadius: BorderRadius.circular(18),
+                      border: isGlass
+                          ? null
+                          : Border.all(color: separatorColor, width: 0.8),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: Builder(
+                            builder: (context) {
+                              final availableMonthsCount =
+                                  selectedYear == now.year ? now.month : 12;
+                              final clampedIndex = (selectedMonth - 1).clamp(
+                                0,
+                                availableMonthsCount - 1,
+                              );
+                              return CupertinoPicker(
+                                key: ValueKey(
+                                  'tx-month-$selectedYear-$availableMonthsCount',
+                                ),
+                                scrollController: FixedExtentScrollController(
+                                  initialItem: clampedIndex,
+                                ),
+                                itemExtent: 44,
+                                diameterRatio: 1.25,
+                                useMagnifier: true,
+                                magnification: 1.10,
+                                selectionOverlay: Container(
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: (isDarkMode
+                                            ? Colors.white
+                                            : Colors.black)
+                                        .withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                onSelectedItemChanged: (index) {
+                                  HapticFeedback.selectionClick();
+                                  setSheetState(
+                                    () => selectedMonth = index + 1,
+                                  );
+                                },
+                                children: List.generate(
+                                  availableMonthsCount,
+                                  (index) => Center(
+                                    child: Text(
+                                      monthNames[index],
+                                      style: TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w700,
+                                        color: labelColor,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                         ),
-                        backgroundColor: isDarkMode
-                            ? Colors.white
-                            : Colors.black,
-                        foregroundColor: isDarkMode
-                            ? Colors.black
-                            : Colors.white,
-                      ),
-                      child: Text(
-                        context.l10n.apply,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
+                        Container(
+                          width: 1,
+                          height: 130,
+                          color: separatorColor,
+                        ),
+                        Expanded(
+                          flex: 2,
+                          child: CupertinoPicker(
+                            scrollController: FixedExtentScrollController(
+                              initialItem: years.indexOf(selectedYear),
+                            ),
+                            itemExtent: 44,
+                            diameterRatio: 1.25,
+                            useMagnifier: true,
+                            magnification: 1.10,
+                            selectionOverlay: Container(
+                              margin: const EdgeInsets.symmetric(horizontal: 8),
+                              decoration: BoxDecoration(
+                                color: (isDarkMode
+                                        ? Colors.white
+                                        : Colors.black)
+                                    .withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onSelectedItemChanged: (index) {
+                              HapticFeedback.selectionClick();
+                              setSheetState(() {
+                                selectedYear = years[index];
+                                final maxMonth = selectedYear == now.year
+                                    ? now.month
+                                    : 12;
+                                if (selectedMonth > maxMonth) {
+                                  selectedMonth = maxMonth;
+                                }
+                              });
+                            },
+                            children: years
+                                .map(
+                                  (y) => Center(
+                                    child: Text(
+                                      '$y',
+                                      style: TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w700,
+                                        color: labelColor,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
-              ),
-            ],
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _fromDate = null;
+                            _toDate = null;
+                          });
+                          _loadTransactions(page: 1, forceRefresh: true);
+                          Navigator.pop(ctx);
+                        },
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          side: BorderSide(color: separatorColor),
+                        ),
+                        child: Text(
+                          context.l10n.reset,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: labelColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: () {
+                          HapticFeedback.mediumImpact();
+                          setState(() {
+                            if (!byMonth) {
+                              _fromDate = tempStart;
+                              _toDate = DateTime(
+                                tempEnd.year,
+                                tempEnd.month,
+                                tempEnd.day,
+                                23,
+                                59,
+                                59,
+                              );
+                            } else {
+                              _fromDate = DateTime(
+                                selectedYear,
+                                selectedMonth,
+                                1,
+                              );
+                              final lastDay = DateTime(
+                                selectedYear,
+                                selectedMonth + 1,
+                                0,
+                              );
+                              final clampedEnd = lastDay.isAfter(today)
+                                  ? today
+                                  : lastDay;
+                              _toDate = DateTime(
+                                clampedEnd.year,
+                                clampedEnd.month,
+                                clampedEnd.day,
+                                23,
+                                59,
+                                59,
+                              );
+                            }
+                          });
+                          _loadTransactions(page: 1, forceRefresh: true);
+                          Navigator.pop(ctx);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          backgroundColor: isDarkMode
+                              ? Colors.white
+                              : Colors.black,
+                          foregroundColor: isDarkMode
+                              ? Colors.black
+                              : Colors.white,
+                        ),
+                        child: Text(
+                          context.l10n.apply,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         );
 
@@ -1056,10 +1459,14 @@ class _TransactionsPageState extends State<TransactionsPage> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final isIOS = Platform.isIOS;
-    final bgColor = isDarkMode
-        ? const Color(0xFF09090B)
-        : const Color(0xFFF8F8FA);
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final bgColor = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.systemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF09090B) : const Color(0xFFF8F8FA));
     final hasActiveDateFilter = _fromDate != null || _toDate != null;
 
     return Scaffold(
@@ -1104,9 +1511,11 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.3,
-                      color: isDarkMode
-                          ? Colors.white
-                          : const Color(0xFF09090B),
+                      color: isIOS
+                          ? resolveIosSystemColor(context, CupertinoColors.label)
+                          : (isDarkMode
+                                ? Colors.white
+                                : const Color(0xFF09090B)),
                     ),
                   ),
                 ),
@@ -1129,11 +1538,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   sigmaY: 20.0 * progress,
                 ),
                 child: Container(
-                  color:
-                      (isDarkMode
-                              ? const Color(0xFF09090B)
-                              : const Color(0xFFF8F8FA))
-                          .withValues(alpha: 0.82 * progress),
+                  color: bgColor.withValues(alpha: 0.82 * progress),
                 ),
               ),
             );
@@ -1141,7 +1546,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
         ),
         actions: [
           isIOS
-              ? _buildIosTopActions(isDarkMode, hasActiveDateFilter)
+              ? _buildIosTopActions(isDarkMode)
               : _buildAndroidTopActions(isDarkMode, hasActiveDateFilter),
         ],
       ),
@@ -1204,6 +1609,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
     required bool hasActiveDateFilter,
   }) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final titleColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : (isDarkMode ? Colors.white : const Color(0xFF09090B));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1240,7 +1648,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 fontWeight: FontWeight.w800,
                 letterSpacing: -0.8,
                 height: 1.15,
-                color: isDarkMode ? Colors.white : const Color(0xFF09090B),
+                color: titleColor,
               ),
             ),
           ),
@@ -1252,8 +1660,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _buildAccountSelector(isDarkMode, isAr),
-              _buildDateSelector(isDarkMode, isAr, hasActiveDateFilter),
+              Flexible(child: _buildAccountSelector(isDarkMode, isAr)),
+              const SizedBox(width: 8),
+              _buildDateSelector(isDarkMode, isAr),
             ],
           ),
         ),
@@ -1287,58 +1696,56 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
   // ================== Account & Category Header Widgets ==================
 
-  List<IosContextMenuItem> _getDateActions(
-    bool isAr,
-    bool hasActiveDateFilter,
-  ) {
-    return [
-      IosContextMenuAction(
-        id: 'date_today',
-        title: context.l10n.today,
-        iconSystemName: 'sun.max',
-        icon: CupertinoIcons.sun_max,
-        showTrailingCheckmark: _isTodayActive,
-      ),
-      IosContextMenuAction(
-        id: 'date_this_week',
-        title: context.l10n.thisWeek,
-        iconSystemName: 'calendar.badge.clock',
-        icon: CupertinoIcons.calendar_badge_plus,
-        showTrailingCheckmark: _isThisWeekActive,
-      ),
-      IosContextMenuAction(
-        id: 'date_this_month',
-        title: context.l10n.thisMonth,
-        iconSystemName: 'calendar',
-        icon: CupertinoIcons.calendar,
-        showTrailingCheckmark: _isThisMonthActive,
-      ),
-      IosContextMenuAction(
-        id: 'date_last_month',
-        title: context.l10n.lastMonth,
-        iconSystemName: 'clock.arrow.circlepath',
-        icon: CupertinoIcons.clock,
-        showTrailingCheckmark: _isLastMonthActive,
-      ),
-      const IosContextMenuDivider(),
-      IosContextMenuAction(
-        id: 'date_picker',
-        title: context.l10n.customRangeDots,
-        iconSystemName: 'calendar.badge.plus',
-        icon: CupertinoIcons.calendar_badge_plus,
-      ),
-      if (hasActiveDateFilter) ...[
-        const IosContextMenuDivider(),
-        IosContextMenuAction(
-          id: 'date_reset',
-          title: context.l10n.reset,
-          iconSystemName: 'arrow.counterclockwise',
-          icon: CupertinoIcons.arrow_counterclockwise,
-          destructive: true,
-        ),
-      ],
-    ];
+  DateTime get _monthNavigationAnchor =>
+      _fromDate ?? _toDate ?? DateTime.now();
+
+  bool get _canNavigateToNextMonth {
+    final anchor = _monthNavigationAnchor;
+    final now = DateTime.now();
+    return anchor.year < now.year ||
+        (anchor.year == now.year && anchor.month < now.month);
   }
+
+  void _navigateMonth(int offset) {
+    final anchor = _monthNavigationAnchor;
+    final month = DateTime(anchor.year, anchor.month + offset, 1);
+    final now = DateTime.now();
+    if (month.isAfter(DateTime(now.year, now.month, 1))) return;
+    setState(() {
+      _fromDate = month;
+      _toDate = DateTime(month.year, month.month + 1, 0, 23, 59, 59, 999);
+    });
+    _loadTransactions(page: 1, forceRefresh: true);
+  }
+
+  List<IosContextMenuItem> _getDateActions() => [
+    IosContextMenuAction(
+      id: 'date_previous_month',
+      title: context.l10n.previousMonth,
+      iconSystemName: 'chevron.left',
+      icon: CupertinoIcons.chevron_left,
+    ),
+    if (_canNavigateToNextMonth)
+      IosContextMenuAction(
+        id: 'date_next_month',
+        title: context.l10n.nextMonth,
+        iconSystemName: 'chevron.right',
+        icon: CupertinoIcons.chevron_right,
+      ),
+    const IosContextMenuDivider(),
+    IosContextMenuAction(
+      id: 'date_by_month',
+      title: context.l10n.byMonth,
+      iconSystemName: 'calendar',
+      icon: CupertinoIcons.calendar,
+    ),
+    IosContextMenuAction(
+      id: 'date_picker',
+      title: context.l10n.customRangeDots,
+      iconSystemName: 'calendar.badge.plus',
+      icon: CupertinoIcons.calendar_badge_plus,
+    ),
+  ];
 
   IconData _getAccountIconData(String accountId) {
     if (accountId == 'all') return CupertinoIcons.creditcard;
@@ -1401,15 +1808,16 @@ class _TransactionsPageState extends State<TransactionsPage> {
       ));
     }
 
+    final l10n = context.l10n;
     addSection(HeroAccountMenuGroup.spendable,
-        isAr ? 'متاح للإنفاق' : 'Spendable', 'banknote',
+        l10n.spendableLabel, 'banknote',
         CupertinoIcons.money_dollar_circle);
     addSection(HeroAccountMenuGroup.invested,
-        isAr ? 'مستثمر' : 'Invested', 'chart.line.uptrend.xyaxis',
+        l10n.investedLabel, 'chart.line.uptrend.xyaxis',
         CupertinoIcons.chart_bar_alt_fill);
     addSection(HeroAccountMenuGroup.debt,
-        isAr ? 'ديون' : 'Debt', 'creditcard', CupertinoIcons.creditcard);
-    addSection(null, isAr ? 'حسابات أخرى' : 'Other accounts',
+        l10n.debt, 'creditcard', CupertinoIcons.creditcard);
+    addSection(null, l10n.otherAccounts,
         'square.grid.2x2', CupertinoIcons.square_grid_2x2);
     return sections;
   }
@@ -1444,52 +1852,107 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final displayName = _selectedAccountName.isNotEmpty
         ? _selectedAccountName
         : (context.l10n.allAccounts2);
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final accountTextColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : (isDarkMode ? Colors.white : const Color(0xFF09090B));
+    final accountSecondaryColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.secondaryLabel)
+        : (isDarkMode
+              ? Colors.white.withValues(alpha: 0.7)
+              : const Color(0xFF71717A));
 
-    final chip = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: isDarkMode
-            ? Colors.white.withValues(alpha: 0.07)
-            : Colors.black.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDarkMode
-              ? Colors.white.withValues(alpha: 0.08)
-              : Colors.black.withValues(alpha: 0.05),
-          width: 0.8,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            _getAccountIconData(_selectedAccountId),
-            size: 14,
-            color: isDarkMode
-                ? Colors.white.withValues(alpha: 0.7)
-                : const Color(0xFF71717A),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            displayName,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.2,
-              color: isDarkMode ? Colors.white : const Color(0xFF09090B),
+    final chip = isIOS
+        ? Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: resolveIosSystemColor(
+                      context,
+                      CupertinoColors.tertiarySystemFill,
+                    ),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    _getAccountIconData(_selectedAccountId),
+                    size: 14,
+                    color: accountTextColor,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: accountTextColor,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Icon(
+                  CupertinoIcons.chevron_down,
+                  size: 10,
+                  color: accountSecondaryColor,
+                ),
+              ],
             ),
-          ),
-          const SizedBox(width: 5),
-          Icon(
-            CupertinoIcons.chevron_down,
-            size: 11,
-            color: isDarkMode
-                ? Colors.white.withValues(alpha: 0.5)
-                : const Color(0xFF71717A),
-          ),
-        ],
-      ),
-    );
+          )
+        : Container(
+            constraints: const BoxConstraints(minHeight: 34),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: isDarkMode
+                  ? Colors.white.withValues(alpha: 0.07)
+                  : Colors.black.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isDarkMode
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.05),
+                width: 0.8,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  _getAccountIconData(_selectedAccountId),
+                  size: 14,
+                  color: accountSecondaryColor,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.2,
+                      color: accountTextColor,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Icon(
+                  CupertinoIcons.chevron_down,
+                  size: 11,
+                  color: accountSecondaryColor,
+                ),
+              ],
+            ),
+          );
 
     if (!Platform.isIOS) {
       return GestureDetector(
@@ -1594,36 +2057,42 @@ class _TransactionsPageState extends State<TransactionsPage> {
   Widget _buildDateSelector(
     bool isDarkMode,
     bool isAr,
-    bool hasActiveDateFilter,
   ) {
-    final now = DateTime.now();
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final secondaryColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.secondaryLabel)
+        : (isDarkMode ? Colors.white.withValues(alpha: 0.5) : const Color(0xFF71717A));
+    final locale = isAr ? 'ar' : context.l10n.enUs;
     String dateText;
-    if (hasActiveDateFilter && _fromDate != null && _toDate != null) {
+    if (_fromDate != null && _toDate != null) {
       if (_isTodayActive) {
         dateText = context.l10n.today;
       } else if (_isThisWeekActive) {
         dateText = context.l10n.thisWeek;
-      } else if (_isThisMonthActive) {
-        dateText = context.l10n.thisMonth;
-      } else if (_isLastMonthActive) {
-        dateText = context.l10n.lastMonth2;
+      } else if (_fromDate!.day == 1 &&
+          _toDate!.year == _fromDate!.year &&
+          _toDate!.month == _fromDate!.month &&
+          _toDate!.day == DateTime(_fromDate!.year, _fromDate!.month + 1, 0).day) {
+        dateText = DateFormat('MMMM yyyy', locale).format(_fromDate!);
       } else {
         dateText =
-            '${DateFormat('d MMM', context.l10n.enUs).format(_fromDate!)} - ${DateFormat('d MMM', context.l10n.enUs).format(_toDate!)}';
+            '${DateFormat('d MMM', locale).format(_fromDate!)} - ${DateFormat('d MMM', locale).format(_toDate!)}';
       }
     } else {
-      dateText = DateFormat('MMMM yyyy', context.l10n.enUs).format(now);
+      if (_fromDate != null) {
+        dateText = '${context.l10n.from} ${DateFormat('d MMM', locale).format(_fromDate!)}';
+      } else if (_toDate != null) {
+        dateText = '${context.l10n.to} ${DateFormat('d MMM', locale).format(_toDate!)}';
+      } else {
+        dateText = context.l10n.allTimeLabel;
+      }
     }
-
-    final dateActions = _getDateActions(isAr, hasActiveDateFilter);
 
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IosSingleTapContextMenu(
-          actions: dateActions,
-          onSelected: _handleMenuAction,
-          child: Padding(
+        Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -1631,11 +2100,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 Icon(
                   CupertinoIcons.calendar,
                   size: 13,
-                  color: hasActiveDateFilter
-                      ? const Color(0xFF3B82F6)
-                      : (isDarkMode
-                            ? Colors.white.withValues(alpha: 0.45)
-                            : const Color(0xFF8E8E93)),
+                  color: secondaryColor,
                 ),
                 const SizedBox(width: 5),
                 Text(
@@ -1644,35 +2109,12 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
                     letterSpacing: -0.2,
-                    color: hasActiveDateFilter
-                        ? const Color(0xFF3B82F6)
-                        : (isDarkMode
-                              ? Colors.white.withValues(alpha: 0.5)
-                              : const Color(0xFF71717A)),
+                    color: secondaryColor,
                   ),
                 ),
               ],
             ),
-          ),
         ),
-        if (hasActiveDateFilter)
-          GestureDetector(
-            onTap: () {
-              setState(() {
-                _fromDate = null;
-                _toDate = null;
-              });
-              _loadTransactions(page: 1, forceRefresh: true);
-            },
-            child: const Padding(
-              padding: EdgeInsets.only(left: 4),
-              child: Icon(
-                CupertinoIcons.clear_circled_solid,
-                size: 14,
-                color: Color(0xFF3B82F6),
-              ),
-            ),
-          ),
       ],
     );
   }
@@ -1762,16 +2204,21 @@ class _TransactionsPageState extends State<TransactionsPage> {
   List<_CategoryFilterItem> _getDistinctCategories() {
     final Map<int, _CategoryFilterItem> map = {};
     for (final c in _categories) {
+      if (c.transactionCount <= 0) continue;
       map[c.id] = _CategoryFilterItem(
         id: c.id,
         nameEn: c.nameEn,
         nameAr: c.nameAr,
         icon: _getCategoryIcon(c.nameEn, c.nameAr, c.id),
+        transactionCount: c.transactionCount,
       );
     }
+    final visibleCounts = <int, int>{};
     for (final t in _transactions) {
       final catId = t.categoryId;
-      if (catId != null && !map.containsKey(catId)) {
+      if (catId == null) continue;
+      visibleCounts[catId] = (visibleCounts[catId] ?? 0) + 1;
+      if (!map.containsKey(catId)) {
         final en = t.categoryNameEn;
         final ar = t.categoryNameAr;
         final fallback = en ?? ar ?? '#$catId';
@@ -1780,10 +2227,22 @@ class _TransactionsPageState extends State<TransactionsPage> {
           nameEn: en ?? fallback,
           nameAr: ar ?? fallback,
           icon: _getCategoryIcon(en, ar, catId),
+          transactionCount: 0,
         );
       }
     }
-    return map.values.toList();
+    final items = map.values.toList()
+      ..sort((a, b) {
+        final aCount = a.transactionCount > 0
+            ? a.transactionCount
+            : (visibleCounts[a.id] ?? 0);
+        final bCount = b.transactionCount > 0
+            ? b.transactionCount
+            : (visibleCounts[b.id] ?? 0);
+        final byCount = bCount.compareTo(aCount);
+        return byCount != 0 ? byCount : a.id!.compareTo(b.id!);
+      });
+    return items;
   }
 
   Widget _buildCategoriesFilterList(bool isDarkMode, bool isAr) {
@@ -1844,6 +2303,40 @@ class _TransactionsPageState extends State<TransactionsPage> {
     required bool isDarkMode,
     required VoidCallback onTap,
   }) {
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final selectedBg = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : (isDarkMode ? Colors.white : const Color(0xFF09090B));
+    final selectedFg = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.systemBackground)
+        : (isDarkMode ? const Color(0xFF09090B) : Colors.white);
+    final unselectedBg = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.secondarySystemGroupedBackground,
+          )
+        : (isDarkMode
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.04));
+    final unselectedFg = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : (isDarkMode
+              ? Colors.white.withValues(alpha: 0.85)
+              : const Color(0xFF27272A));
+    final unselectedIconColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.secondaryLabel)
+        : (isDarkMode
+              ? Colors.white.withValues(alpha: 0.75)
+              : const Color(0xFF52525B));
+    final unselectedBorder = isIOS
+        ? (MediaQuery.highContrastOf(context)
+              ? resolveIosSystemColor(context, CupertinoColors.separator)
+              : Colors.transparent)
+        : (isDarkMode
+              ? Colors.white.withValues(alpha: 0.10)
+              : Colors.black.withValues(alpha: 0.06));
+
     return GestureDetector(
       onTap: () {
         HapticFeedback.selectionClick();
@@ -1854,21 +2347,13 @@ class _TransactionsPageState extends State<TransactionsPage> {
         curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
-          color: isSelected
-              ? (isDarkMode ? Colors.white : const Color(0xFF09090B))
-              : (isDarkMode
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : Colors.black.withValues(alpha: 0.04)),
+          color: isSelected ? selectedBg : unselectedBg,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected
-                ? Colors.transparent
-                : (isDarkMode
-                      ? Colors.white.withValues(alpha: 0.10)
-                      : Colors.black.withValues(alpha: 0.06)),
+            color: isSelected ? Colors.transparent : unselectedBorder,
             width: 0.8,
           ),
-          boxShadow: isSelected
+          boxShadow: isSelected && !isIOS
               ? [
                   BoxShadow(
                     color: (isDarkMode ? Colors.white : Colors.black)
@@ -1904,13 +2389,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       child: Icon(
                         icon,
                         size: 14.5,
-                        color: isSelected
-                            ? (isDarkMode
-                                  ? const Color(0xFF09090B)
-                                  : Colors.white)
-                            : (isDarkMode
-                                  ? Colors.white.withValues(alpha: 0.75)
-                                  : const Color(0xFF52525B)),
+                        color: isSelected ? selectedFg : unselectedIconColor,
                       ),
                     ),
                   ),
@@ -1923,11 +2402,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 fontSize: 13,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                 letterSpacing: -0.2,
-                color: isSelected
-                    ? (isDarkMode ? const Color(0xFF09090B) : Colors.white)
-                    : (isDarkMode
-                          ? Colors.white.withValues(alpha: 0.85)
-                          : const Color(0xFF27272A)),
+                color: isSelected ? selectedFg : unselectedFg,
               ),
             ),
           ],
@@ -1947,61 +2422,25 @@ class _TransactionsPageState extends State<TransactionsPage> {
   ];
 
   bool _isExcludedFromCashflowSummary(WalletTransaction tx) {
-    final tags = tx.tags?.toLowerCase();
-    if (tags == null || tags.trim().isEmpty) return false;
-    return _excludedSummaryTags.any(tags.contains);
-  }
-
-  String _buildSummaryScopeLabel(bool isAr) {
-    final locale = isAr ? 'ar' : 'en';
-    final String periodLabel;
-    if (_fromDate == null && _toDate == null) {
-      periodLabel = isAr ? 'كل الأوقات' : 'All time';
-    } else if (_fromDate != null && _toDate != null) {
-      periodLabel =
-          '${DateFormat('d MMM', locale).format(_fromDate!)} - ${DateFormat('d MMM', locale).format(_toDate!)}';
-    } else if (_fromDate != null) {
-      periodLabel = DateFormat('d MMM', locale).format(_fromDate!);
-    } else {
-      periodLabel = DateFormat('d MMM', locale).format(_toDate!);
-    }
-    final accLabel = _selectedAccountId == 'all'
-        ? (isAr ? 'جميع الحسابات' : 'All Accounts')
-        : (_selectedAccountName.isNotEmpty
-              ? _selectedAccountName
-              : (isAr ? 'حساب محدد' : 'Selected Account'));
-    final filters = <String>[];
-    if (_selectedType != null && _selectedType!.isNotEmpty) {
-      filters.add(_selectedType!);
-    }
-    if (_selectedCategoryId != null) {
-      filters.add(isAr ? 'تصنيف محدد' : 'Category filter');
-    }
-    if (_searchQuery.trim().isNotEmpty) {
-      filters.add('"${_searchQuery.trim()}"');
-    }
-    final base = '$periodLabel · $accLabel';
-    return filters.isEmpty ? base : '$base · ${filters.join(' · ')}';
+    return _excludedSummaryTags.any((tag) => hasExactTag(tx.tags, tag));
   }
 
   Widget _buildOfflineStatusNotice(bool isDarkMode) {
+    final l10n = context.l10n;
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final updatedAt = _lastUpdatedAt?.toLocal();
     final formattedTime = updatedAt != null
         ? DateFormat('d MMM, h:mm a', isAr ? 'ar' : 'en').format(updatedAt)
-        : (isAr ? 'غير معروف' : 'Unknown');
+        : l10n.unknownLabel;
 
     final parts = <String>[
-      if (_isOffline)
-        isAr
-            ? 'وضع عدم الاتصال · آخر تحديث: $formattedTime'
-            : 'Offline · Last updated: $formattedTime',
+      if (_isOffline) l10n.offlineLastUpdated(formattedTime),
       if (_isPartialData)
         _unconvertedCurrencies.isNotEmpty
-            ? (isAr
-                ? 'بيانات جزئية (${_unconvertedCurrencies.join(', ')})'
-                : 'Partial data (${_unconvertedCurrencies.join(', ')})')
-            : (isAr ? 'بيانات جزئية' : 'Partial data'),
+            ? l10n.partialDataWithCurrencies(
+                _unconvertedCurrencies.join(', '),
+              )
+            : l10n.partialDataLabel,
     ];
 
     return Padding(
@@ -2048,6 +2487,25 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 
   Widget _buildSpentReceivedSummary(bool isDarkMode, bool isAr) {
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final cardColor = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.secondarySystemGroupedBackground,
+          )
+        : (isDarkMode ? Colors.white.withValues(alpha: 0.05) : Colors.white);
+    final borderColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.separator)
+        : (isDarkMode
+              ? Colors.white.withValues(alpha: 0.08)
+              : const Color(0xFFE4E4E7));
+    final secondaryColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.secondaryLabel)
+        : (isDarkMode ? const Color(0xFFA1A1AA) : const Color(0xFF71717A));
+    final labelColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : (isDarkMode ? Colors.white : const Color(0xFF09090B));
     final hasServerTotals =
         _hasSummaryTotals &&
         _serverTotalSpent != null &&
@@ -2057,7 +2515,15 @@ class _TransactionsPageState extends State<TransactionsPage> {
     double totalSpent = _serverTotalSpent ?? 0.0;
     double totalReceived = _serverTotalReceived ?? 0.0;
 
-    if (widget.initialTransactions != null && !hasServerTotals) {
+    final shouldFallbackOnZeroSinglePage =
+        hasServerTotals &&
+        totalSpent == 0.0 &&
+        totalReceived == 0.0 &&
+        _totalPages <= 1 &&
+        _filteredTransactions.isNotEmpty;
+
+    if ((widget.initialTransactions != null && !hasServerTotals) ||
+        shouldFallbackOnZeroSinglePage) {
       totalSpent = 0.0;
       totalReceived = 0.0;
       final selectedAccId = int.tryParse(_selectedAccountId);
@@ -2086,13 +2552,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
           totalSpent +=
               (tx.amount + (tx.transferFee > 0 ? tx.transferFee : 0.0)) * rate;
         } else if (t == 'deposit' || t == 'income') {
-          final tags = tx.tags?.toLowerCase() ?? '';
-          final catType = tx.categoryType?.toLowerCase() ?? '';
-          final isRefund = tags.contains('refund') ||
-              (tx.categoryId != null &&
-                  catType.isNotEmpty &&
-                  catType != 'income');
-          if (isRefund) {
+          if (hasExactTag(tx.tags, 'refund')) {
             totalSpent -= tx.amount * rate;
           } else {
             totalReceived += tx.amount * rate;
@@ -2102,22 +2562,94 @@ class _TransactionsPageState extends State<TransactionsPage> {
       if (totalSpent < 0) totalSpent = 0.0;
     }
 
+    Widget iosSummaryTile({
+      required String title,
+      required IconData icon,
+      required String amount,
+      required Color amountColor,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 14, color: amountColor),
+                const SizedBox(width: 6),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: secondaryColor,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                amount,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.4,
+                  color: isSummaryUnavailable ? labelColor : amountColor,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Text(
-            _buildSummaryScopeLabel(isAr),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+        if (isIOS)
+          Container(
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(16),
+              border: MediaQuery.highContrastOf(context)
+                  ? Border.all(color: borderColor)
+                  : null,
             ),
-          ),
-        ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: iosSummaryTile(
+                    title: context.l10n.spent2,
+                    icon: CupertinoIcons.arrow_up_right,
+                    amount: isSummaryUnavailable
+                        ? '—'
+                        : '-${_formatAmount(totalSpent)}',
+                    amountColor: isDarkMode
+                        ? const Color(0xFFEF4444)
+                        : const Color(0xFFDC2626),
+                  ),
+                ),
+                Container(width: 1, height: 46, color: borderColor),
+                Expanded(
+                  child: iosSummaryTile(
+                    title: context.l10n.received,
+                    icon: CupertinoIcons.arrow_down_left,
+                    amount: isSummaryUnavailable
+                        ? '—'
+                        : '+${_formatAmount(totalReceived)}',
+                    amountColor: isDarkMode
+                        ? const Color(0xFF10B981)
+                        : const Color(0xFF059669),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
         Row(
       children: [
         // Spent Card
@@ -2125,17 +2657,13 @@ class _TransactionsPageState extends State<TransactionsPage> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: isDarkMode
-                  ? Colors.white.withValues(alpha: 0.05)
-                  : Colors.white,
+              color: cardColor,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: isDarkMode
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : const Color(0xFFE4E4E7),
+                color: borderColor,
                 width: 0.8,
               ),
-              boxShadow: isDarkMode
+              boxShadow: isDarkMode || isIOS
                   ? null
                   : [
                       BoxShadow(
@@ -2154,8 +2682,8 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       CupertinoIcons.arrow_up_right,
                       size: 13,
                       color: isDarkMode
-                          ? const Color(0xFFA1A1AA)
-                          : const Color(0xFF71717A),
+                          ? const Color(0xFFEF4444)
+                          : const Color(0xFFDC2626),
                     ),
                     const SizedBox(width: 5),
                     Text(
@@ -2163,9 +2691,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
-                        color: isDarkMode
-                            ? const Color(0xFFA1A1AA)
-                            : const Color(0xFF71717A),
+                        color: secondaryColor,
                       ),
                     ),
                   ],
@@ -2177,7 +2703,11 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.4,
-                    color: isDarkMode ? Colors.white : const Color(0xFF09090B),
+                    color: isSummaryUnavailable
+                        ? labelColor
+                        : (isDarkMode
+                            ? const Color(0xFFEF4444)
+                            : const Color(0xFFDC2626)),
                   ),
                 ),
               ],
@@ -2190,17 +2720,13 @@ class _TransactionsPageState extends State<TransactionsPage> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: isDarkMode
-                  ? Colors.white.withValues(alpha: 0.05)
-                  : Colors.white,
+              color: cardColor,
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: isDarkMode
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : const Color(0xFFE4E4E7),
+                color: borderColor,
                 width: 0.8,
               ),
-              boxShadow: isDarkMode
+              boxShadow: isDarkMode || isIOS
                   ? null
                   : [
                       BoxShadow(
@@ -2228,9 +2754,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
-                        color: isDarkMode
-                            ? const Color(0xFFA1A1AA)
-                            : const Color(0xFF71717A),
+                        color: secondaryColor,
                       ),
                     ),
                   ],
@@ -2243,9 +2767,11 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.4,
                     // Same emerald as the Home "Recent Transactions" rows.
-                    color: isDarkMode
-                        ? const Color(0xFF10B981)
-                        : const Color(0xFF059669),
+                    color: isSummaryUnavailable
+                        ? labelColor
+                        : (isDarkMode
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFF059669)),
                   ),
                 ),
               ],
@@ -2294,33 +2820,15 @@ class _TransactionsPageState extends State<TransactionsPage> {
         _fromDate!.day == startOfWeek.day;
   }
 
-  bool get _isThisMonthActive {
-    if (_fromDate == null || _toDate == null) return false;
-    final now = DateTime.now();
-    return _fromDate!.year == now.year &&
-        _fromDate!.month == now.month &&
-        _fromDate!.day == 1 &&
-        _toDate!.year == now.year &&
-        _toDate!.month == now.month;
-  }
-
-  bool get _isLastMonthActive {
-    if (_fromDate == null || _toDate == null) return false;
-    final now = DateTime.now();
-    final lastMonth = DateTime(now.year, now.month - 1, 1);
-    return _fromDate!.year == lastMonth.year &&
-        _fromDate!.month == lastMonth.month &&
-        _fromDate!.day == 1 &&
-        _toDate!.year == lastMonth.year &&
-        _toDate!.month == lastMonth.month;
-  }
-
   // ================== Top Actions (iOS & Android) ==================
 
   IconData _getTransactionCupertinoIcon(
     WalletTransaction transaction,
     bool isIOS,
   ) {
+    if (transaction.isBalanceAdjustment) {
+      return isIOS ? CupertinoIcons.ellipsis : Icons.more_horiz_rounded;
+    }
     if (transaction.isTransfer) {
       return isIOS
           ? CupertinoIcons.arrow_right_arrow_left
@@ -2414,56 +2922,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
         : CupertinoIcons.arrow_up_right;
   }
 
-  Widget _buildIosTopActions(bool isDarkMode, bool hasActiveDateFilter) {
-    final iconColor = isDarkMode ? Colors.white : const Color(0xFF09090B);
+  Widget _buildIosTopActions(bool isDarkMode) {
+    final iconColor = resolveIosSystemColor(context, CupertinoColors.label);
 
-    final dateActions = <IosContextMenuItem>[
-      IosContextMenuAction(
-        id: 'date_today',
-        title: context.l10n.today,
-        iconSystemName: 'sun.max',
-        icon: CupertinoIcons.sun_max,
-        showTrailingCheckmark: _isTodayActive,
-      ),
-      IosContextMenuAction(
-        id: 'date_this_week',
-        title: context.l10n.thisWeek,
-        iconSystemName: 'calendar.badge.clock',
-        icon: CupertinoIcons.calendar_badge_plus,
-        showTrailingCheckmark: _isThisWeekActive,
-      ),
-      IosContextMenuAction(
-        id: 'date_this_month',
-        title: context.l10n.thisMonth,
-        iconSystemName: 'calendar',
-        icon: CupertinoIcons.calendar,
-        showTrailingCheckmark: _isThisMonthActive,
-      ),
-      IosContextMenuAction(
-        id: 'date_last_month',
-        title: context.l10n.lastMonth,
-        iconSystemName: 'clock.arrow.circlepath',
-        icon: CupertinoIcons.clock,
-        showTrailingCheckmark: _isLastMonthActive,
-      ),
-      const IosContextMenuDivider(),
-      IosContextMenuAction(
-        id: 'date_picker',
-        title: context.l10n.customRangeDots,
-        iconSystemName: 'calendar.badge.plus',
-        icon: CupertinoIcons.calendar_badge_plus,
-      ),
-      if (hasActiveDateFilter) ...[
-        const IosContextMenuDivider(),
-        IosContextMenuAction(
-          id: 'date_reset',
-          title: context.l10n.reset,
-          iconSystemName: 'arrow.counterclockwise',
-          icon: CupertinoIcons.arrow_counterclockwise,
-          destructive: true,
-        ),
-      ],
-    ];
+    final dateActions = _getDateActions();
 
     final moreActions = <IosContextMenuItem>[
       // Transaction Type Filters
@@ -2550,31 +3012,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   padding: const EdgeInsets.only(left: 16, right: 12),
                   color: Colors.transparent,
                   child: Center(
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      alignment: Alignment.center,
-                      children: [
-                        Icon(
-                          CupertinoIcons.calendar,
-                          size: 22,
-                          color: hasActiveDateFilter
-                              ? const Color(0xFF3B82F6)
-                              : iconColor,
-                        ),
-                        if (hasActiveDateFilter)
-                          Positioned(
-                            top: -2,
-                            right: -3,
-                            child: Container(
-                              width: 6.5,
-                              height: 6.5,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF3B82F6),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          ),
-                      ],
+                    child: Icon(
+                      CupertinoIcons.calendar,
+                      size: 22,
+                      color: iconColor,
                     ),
                   ),
                 ),
@@ -2675,6 +3116,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   ),
                   const PopupMenuDivider(),
                   PopupMenuItem(
+                    value: 'date_by_month',
+                    child: Text(context.l10n.byMonth),
+                  ),
+                  PopupMenuItem(
                     value: 'date_picker',
                     child: Text(context.l10n.customRangeDots),
                   ),
@@ -2748,6 +3193,12 @@ class _TransactionsPageState extends State<TransactionsPage> {
     HapticFeedback.selectionClick();
     final now = DateTime.now();
     switch (id) {
+      case 'date_previous_month':
+        _navigateMonth(-1);
+        break;
+      case 'date_next_month':
+        _navigateMonth(1);
+        break;
       case 'filter_all':
         _setType(null);
         break;
@@ -2790,9 +3241,13 @@ class _TransactionsPageState extends State<TransactionsPage> {
         });
         _loadTransactions(page: 1, forceRefresh: true);
         break;
+      case 'date_by_month':
+        _showFilterDialog(byMonth: true);
+        break;
       case 'date_picker':
         _showFilterDialog();
         break;
+      case 'date_all_time':
       case 'date_reset':
         setState(() {
           _fromDate = null;
@@ -2878,8 +3333,16 @@ class _TransactionsPageState extends State<TransactionsPage> {
     if (_filteredTransactions.isEmpty) return const [];
 
     final now = DateTime.now();
-    final sorted = List<WalletTransaction>.from(_filteredTransactions)
-      ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
+    final sorted = List<WalletTransaction>.from(_filteredTransactions);
+    if (_sortBy == 'highest') {
+      sorted.sort((a, b) => b.amount.compareTo(a.amount));
+      return [_DateSection(context.l10n.highestAmount, sorted)];
+    }
+    sorted.sort(
+      _sortBy == 'oldest'
+          ? (a, b) => a.transactionDate.compareTo(b.transactionDate)
+          : (a, b) => b.transactionDate.compareTo(a.transactionDate),
+    );
 
     final sections = <_DateSection>[];
     for (final tx in sorted) {
@@ -2898,9 +3361,23 @@ class _TransactionsPageState extends State<TransactionsPage> {
     bool isDarkMode, {
     required bool isFirst,
   }) {
-    final borderColor = isDarkMode
-        ? const Color(0xFF27272A)
-        : const Color(0xFFE4E4E7);
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final borderColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.separator)
+        : (isDarkMode ? const Color(0xFF27272A) : const Color(0xFFE4E4E7));
+    final cardDecoration = isIOS
+        ? BoxDecoration(
+            color: resolveIosSystemColor(
+              context,
+              CupertinoColors.secondarySystemGroupedBackground,
+            ),
+            borderRadius: BorderRadius.circular(16),
+            border: MediaQuery.highContrastOf(context)
+                ? Border.all(color: borderColor, width: 1)
+                : null,
+          )
+        : AppSurfaces.cardDecoration(isDarkMode: isDarkMode, radius: 20);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -2913,10 +3390,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
           isFirst: isFirst,
         ),
         Container(
-          decoration: AppSurfaces.cardDecoration(
-            isDarkMode: isDarkMode,
-            radius: 20,
-          ),
+          decoration: cardDecoration,
           clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
@@ -2976,6 +3450,23 @@ class _TransactionsPageState extends State<TransactionsPage> {
     bool isDarkMode, {
     bool isFirst = false,
   }) {
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final titleColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : (isDarkMode
+              ? Colors.white.withValues(alpha: 0.85)
+              : const Color(0xFF27272A));
+    final countColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.secondaryLabel)
+        : (isDarkMode
+              ? Colors.white.withValues(alpha: 0.5)
+              : Colors.black.withValues(alpha: 0.45));
+    final countBackground = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.tertiarySystemFill)
+        : (isDarkMode
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.05));
     return Padding(
       padding: EdgeInsets.fromLTRB(4, isFirst ? 6 : 20, 4, 10),
       child: Row(
@@ -2991,18 +3482,14 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   fontSize: 14.5,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.3,
-                  color: isDarkMode
-                      ? Colors.white.withValues(alpha: 0.85)
-                      : const Color(0xFF27272A),
+                  color: titleColor,
                 ),
               ),
               const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
-                  color: isDarkMode
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : Colors.black.withValues(alpha: 0.05),
+                  color: countBackground,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
@@ -3010,9 +3497,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: isDarkMode
-                        ? Colors.white.withValues(alpha: 0.5)
-                        : Colors.black.withValues(alpha: 0.45),
+                    color: countColor,
                   ),
                 ),
               ),
@@ -3205,6 +3690,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final isIOS = Platform.isIOS;
     final isIncome = transaction.isDeposit;
     final isTransfer = transaction.isTransfer;
+    final isAdjustment = transaction.isBalanceAdjustment;
     final selectedAccountId = int.tryParse(_selectedAccountId);
     final transferIncoming =
         isTransfer &&
@@ -3216,7 +3702,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final amountPrefix = isTransfer
         ? (transferIncoming ? '+' : transferOutgoing ? '−' : '↔ ')
         : (isIncome ? '+' : '−');
-    final amountColor = transferIncoming
+    final amountColor = isAdjustment
+        ? (isDarkMode ? const Color(0xFFB794F6) : const Color(0xFF7C3AED))
+        : transferIncoming
         ? (isDarkMode ? const Color(0xFF10B981) : const Color(0xFF059669))
         : transferOutgoing
         ? (isDarkMode ? const Color(0xFFEF4444) : const Color(0xFFDC2626))
@@ -3227,17 +3715,19 @@ class _TransactionsPageState extends State<TransactionsPage> {
         : (isDarkMode ? const Color(0xFFEF4444) : const Color(0xFFDC2626));
     final locale = Localizations.localeOf(context).languageCode;
     final isAr = locale == 'ar';
-    final description = transaction.description?.trim() ?? '';
-    final categoryName = isAr
-        ? (transaction.categoryNameAr ?? transaction.categoryNameEn ?? '')
-        : (transaction.categoryNameEn ?? transaction.categoryNameAr ?? '');
-    final displayTitle = description.isNotEmpty
-        ? description
-        : (transaction.title.isNotEmpty ? transaction.title : categoryName);
-    final showCategorySubtitle =
-        description.isNotEmpty &&
-        categoryName.isNotEmpty &&
-        description != categoryName.trim();
+    final l10n = context.l10n;
+    final categoryName = transaction.localizedCategoryName(l10n, locale);
+    final displayTitle = transaction.localizedDisplayTitle(
+      l10n,
+      locale,
+      preferDescription: true,
+    );
+    final showCategorySubtitle = transaction.shouldShowCategorySubtitle(
+      l10n,
+      locale,
+      preferDescription: true,
+      requireDescriptionForSubtitle: true,
+    );
     AccountItem? transactionAccount;
     for (final account in _accounts) {
       if (account.id == transaction.accountId?.toString()) {
@@ -3344,29 +3834,119 @@ class _TransactionsPageState extends State<TransactionsPage> {
       child: Slidable(
         key: Key('trans_page_${transaction.id}'),
         groupTag: 'trans_page_list',
-        endActionPane: isGoalTransaction ? null : ActionPane(
-          motion: const StretchMotion(),
-          extentRatio: 0.28,
-          children: [
-            CustomSlidableAction(
-              onPressed: (_) {
-                HapticFeedback.mediumImpact();
-                _showDeleteDialog(transaction);
-              },
-              backgroundColor: const Color(0xFFEF4444),
-              foregroundColor: Colors.white,
-              borderRadius: grouped
-                  ? BorderRadius.zero
-                  : BorderRadius.circular(18),
-              padding: EdgeInsets.zero,
-              child: const Icon(
-                CupertinoIcons.trash_fill,
-                color: Colors.white,
-                size: 22,
+        // Keep the physical gestures consistent in Arabic and English.
+        useTextDirection: false,
+        startActionPane: isGoalTransaction || widget.onEditTransaction == null
+            ? null
+            : ActionPane(
+                motion: const StretchMotion(),
+                extentRatio: 0.20,
+                dismissible: DismissiblePane(
+                  dismissThreshold: 0.55,
+                  closeOnCancel: true,
+                  confirmDismiss: () async {
+                    HapticFeedback.lightImpact();
+                    if (_isOffline) {
+                      _showOfflineMutationBlockedMessage();
+                      return false;
+                    }
+                    final edit = widget.onEditTransaction;
+                    if (edit != null) {
+                      unawaited(
+                        edit(transaction).then((_) {
+                          if (mounted) unawaited(_refreshData());
+                        }),
+                      );
+                    }
+                    return false;
+                  },
+                  onDismissed: () {},
+                ),
+                children: [
+                  CustomSlidableAction(
+                    key: Key('trans_page_edit_${transaction.id}'),
+                    onPressed: (actionContext) async {
+                      Slidable.of(actionContext)?.close();
+                      HapticFeedback.selectionClick();
+                      if (_isOffline) {
+                        _showOfflineMutationBlockedMessage();
+                        return;
+                      }
+                      final edit = widget.onEditTransaction;
+                      if (edit != null) {
+                        await edit(transaction);
+                        if (mounted) await _refreshData();
+                      }
+                    },
+                    backgroundColor: Colors.transparent,
+                    padding: EdgeInsets.zero,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 3,
+                        vertical: 4,
+                      ),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: isDarkMode
+                            ? const Color(0xFF3B82F6)
+                            : const Color(0xFF2563EB),
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Icon(
+                        CupertinoIcons.pencil,
+                        color: Colors.white,
+                        size: 21,
+                        semanticLabel: context.l10n.edit,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
+        endActionPane: isGoalTransaction
+            ? null
+            : ActionPane(
+                motion: const StretchMotion(),
+                extentRatio: 0.20,
+                dismissible: DismissiblePane(
+                  dismissThreshold: 0.55,
+                  closeOnCancel: true,
+                  confirmDismiss: () async {
+                    HapticFeedback.lightImpact();
+                    _showDeleteDialog(transaction);
+                    return false;
+                  },
+                  onDismissed: () {},
+                ),
+                children: [
+                  CustomSlidableAction(
+                    key: Key('trans_page_delete_${transaction.id}'),
+                    onPressed: (actionContext) {
+                      Slidable.of(actionContext)?.close();
+                      HapticFeedback.mediumImpact();
+                      _showDeleteDialog(transaction);
+                    },
+                    backgroundColor: Colors.transparent,
+                    padding: EdgeInsets.zero,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 3,
+                        vertical: 4,
+                      ),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF3F34),
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Icon(
+                        CupertinoIcons.trash_fill,
+                        color: Colors.white,
+                        size: 20,
+                        semanticLabel: context.l10n.delete,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
         child: Container(
           // Grouped rows inherit the shared card from the date section.
           decoration: grouped
@@ -3463,14 +4043,20 @@ class _TransactionsPageState extends State<TransactionsPage> {
                           width: 44,
                           height: 44,
                           decoration: BoxDecoration(
-                            color: isDarkMode
-                                ? const Color(0xFF27272A)
-                                : const Color(0xFFE4E4E7),
+                            color: resolveIosSystemColor(
+                              context,
+                              CupertinoColors.systemGrey5,
+                            ),
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Icon(
                             _getTransactionCupertinoIcon(transaction, isIOS),
-                            color: isDarkMode ? Colors.white : Colors.black,
+                            color: isAdjustment
+                                ? amountColor
+                                : resolveIosSystemColor(
+                                    context,
+                                    CupertinoColors.label,
+                                  ),
                             size: 20,
                           ),
                         ),
@@ -3487,9 +4073,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                   fontSize: 15.5,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: -0.2,
-                                  color: isDarkMode
-                                      ? Colors.white
-                                      : Colors.black,
+                                  color: resolveIosSystemColor(
+                                    context,
+                                    CupertinoColors.label,
+                                  ),
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -3503,9 +4090,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w500,
-                                    color: isDarkMode
-                                        ? Colors.grey[400]
-                                        : Colors.grey[600],
+                                    color: resolveIosSystemColor(
+                                      context,
+                                      CupertinoColors.secondaryLabel,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -3540,15 +4128,16 @@ class _TransactionsPageState extends State<TransactionsPage> {
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w500,
-                                color: isDarkMode
-                                    ? Colors.white.withValues(alpha: 0.5)
-                                    : Colors.black.withValues(alpha: 0.5),
+                                color: resolveIosSystemColor(
+                                  context,
+                                  CupertinoColors.secondaryLabel,
+                                ),
                               ),
                             ),
                             if (showTransferFee) ...[
                               const SizedBox(height: 3),
                               Text(
-                                '${isAr ? 'رسوم' : 'Fee'} −${_formatTransactionAmount(transaction, transaction.transferFee)}',
+                                '${context.l10n.feeLabel} −${_formatTransactionAmount(transaction, transaction.transferFee)}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -3591,7 +4180,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
                             ),
                             child: Icon(
                               _getTransactionCupertinoIcon(transaction, isIOS),
-                              color: isDarkMode ? Colors.white : Colors.black,
+                              color: isAdjustment
+                                  ? amountColor
+                                  : (isDarkMode ? Colors.white : Colors.black),
                               size: 20,
                             ),
                           ),
@@ -3672,7 +4263,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                               if (showTransferFee) ...[
                                 const SizedBox(height: 3),
                                 Text(
-                                  '${isAr ? 'رسوم' : 'Fee'} −${_formatTransactionAmount(transaction, transaction.transferFee)}',
+                                  '${context.l10n.feeLabel} −${_formatTransactionAmount(transaction, transaction.transferFee)}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -3742,12 +4333,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
   }
 
   void _showOfflineMutationBlockedMessage() {
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     MessageService.showError(
       context: context,
-      message: isAr
-          ? 'لا يمكن تعديل أو حذف المعاملات دون اتصال بالإنترنت.'
-          : 'Cannot edit or delete transactions while offline.',
+      message: context.l10n.offlineCannotModifyTransactions,
     );
   }
 
@@ -3758,9 +4346,13 @@ class _TransactionsPageState extends State<TransactionsPage> {
     }
     final isAssetSaleTx = (transaction.tags?.contains('asset_sale') ?? false) ||
         (transaction.tags?.contains('asset_liquidation') ?? false);
-    final confirmMsg = isAssetSaleTx
-        ? context.l10n.confirmUndoAssetSaleTransaction(transaction.title)
-        : context.l10n.confirmDeleteTransaction(transaction.title);
+    final confirmMsg = transaction.isBalanceAdjustment
+        ? (transaction.isTransfer
+              ? context.l10n.deleteAdjustmentWithSourceConfirm
+              : context.l10n.deleteAdjustmentConfirm)
+        : isAssetSaleTx
+            ? context.l10n.confirmUndoAssetSaleTransaction(transaction.title)
+            : context.l10n.confirmDeleteTransaction(transaction.title);
     if (Platform.isIOS) {
       NeoAlertDialog.show(
         context: context,

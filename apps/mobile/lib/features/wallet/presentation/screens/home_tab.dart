@@ -229,7 +229,7 @@ class HomeTab extends StatefulWidget {
         Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final opaqueSurfaceColor = isDarkMode
-        ? const Color(0xFF16161A)
+        ? const Color(0xFF1C1C1E)
         : Colors.white;
 
     if (isIOS) {
@@ -336,6 +336,9 @@ class HomeTab extends StatefulWidget {
     BuildContext context, {
     required AccountItem account,
     required Future<void> Function(double newBalance) onSave,
+    List<AccountItem> availableSourceAccounts = const [],
+    Future<void> Function(double newBalance, String sourceAccountId)?
+        onSaveWithSource,
   }) async {
     final isIOS =
         Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
@@ -350,6 +353,11 @@ class HomeTab extends StatefulWidget {
     final controller = TextEditingController();
     final focusNode = FocusNode();
     var isSubmitting = false;
+    String? selectedSourceId;
+    final sourceAccounts = availableSourceAccounts.where((candidate) =>
+        candidate.id != account.id &&
+        candidate.isLiquidPaymentAccount &&
+        candidate.currency.toUpperCase() == account.currency.toUpperCase()).toList();
 
     Future<void> submitUpdate(
       BuildContext sheetCtx,
@@ -357,9 +365,26 @@ class HomeTab extends StatefulWidget {
     ) async {
       final newBal = MoneyFormatter.parse(controller.text);
       if (newBal == null || newBal < 0 || isSubmitting) return;
+      final difference = newBal - currentVal;
+      final selectedSource = sourceAccounts
+          .where((candidate) => candidate.id == selectedSourceId)
+          .firstOrNull;
+      if (difference > 0 && selectedSourceId != null &&
+          (selectedSource == null || selectedSource.balance < difference)) {
+        MessageService.showError(
+          context: context,
+          message: context.l10n.sourceInsufficientForAdjustment,
+        );
+        return;
+      }
       setDialogState(() => isSubmitting = true);
       try {
-        await onSave(newBal);
+        if (difference > 0 && selectedSourceId != null &&
+            onSaveWithSource != null) {
+          await onSaveWithSource(newBal, selectedSourceId!);
+        } else {
+          await onSave(newBal);
+        }
         if (sheetCtx.mounted) {
           Navigator.pop(sheetCtx, newBal);
         }
@@ -679,6 +704,54 @@ class HomeTab extends StatefulWidget {
                 context.l10n.asOfDate(todayLabel),
                 style: TextStyle(fontSize: 11.5, color: mutedColor),
               ),
+              if (diff > 0 && sourceAccounts.isNotEmpty &&
+                  onSaveWithSource != null) ...[
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.account_balance_wallet_outlined),
+                  label: Text(
+                    selectedSourceId == null
+                        ? context.l10n.sourceOutsideAccounts
+                        : sourceAccounts
+                            .firstWhere((candidate) => candidate.id == selectedSourceId)
+                            .name,
+                  ),
+                  onPressed: () async {
+                    final picked = await showModalBottomSheet<String>(
+                      context: ctx,
+                      isScrollControlled: true,
+                      backgroundColor: isDark ? const Color(0xFF1B1B22) : Colors.white,
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                      ),
+                      builder: (pickerCtx) => SafeArea(
+                        child: SizedBox(
+                          height: math.min(160 + sourceAccounts.length * 60.0,
+                              MediaQuery.sizeOf(pickerCtx).height * 0.65),
+                          child: ListView(
+                            children: [
+                              ListTile(
+                                title: Text(context.l10n.outsideYourAccounts),
+                                onTap: () => Navigator.pop(pickerCtx, ''),
+                              ),
+                              for (final candidate in sourceAccounts)
+                                ListTile(
+                                  title: Text(candidate.name),
+                                  subtitle: Text(candidate.currency),
+                                  onTap: () => Navigator.pop(pickerCtx, candidate.id),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                    if (picked != null && ctx.mounted) {
+                      setDialogState(() => selectedSourceId =
+                          picked.isEmpty ? null : picked);
+                    }
+                  },
+                ),
+              ],
               const SizedBox(height: 26),
 
               // 5. Primary CTA Button ("Update Balance")
@@ -765,7 +838,17 @@ class HomeTab extends StatefulWidget {
                   top: Radius.circular(24),
                 ),
               ),
-              child: SafeArea(child: body),
+              child: SafeArea(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(ctx).height -
+                        MediaQuery.viewInsetsOf(ctx).bottom -
+                        MediaQuery.paddingOf(ctx).top -
+                        12,
+                  ),
+                  child: SingleChildScrollView(child: body),
+                ),
+              ),
             ),
           );
         },
@@ -849,6 +932,9 @@ class HomeTab extends StatefulWidget {
         builder: (sheetCtx) => buildSheetContent(sheetCtx, isIosSheet: false),
       );
     }
+    // The route result completes before its closing animation removes the
+    // TextField. Keep its notifiers alive until the sheet has left the tree.
+    await Future<void>.delayed(const Duration(milliseconds: 400));
     controller.dispose();
     focusNode.dispose();
     return result;
@@ -869,7 +955,9 @@ abstract class _HomeTabState extends State<HomeTab>
   StreamSubscription<ResourceState<WalletHomeData>>? _homeSwrSub;
   StreamSubscription<ResourceState<BudgetDto>>? _budgetSwrSub;
   int _homeLoadSeq = 0;
+  int _prefetchSeq = 0;
   int _accountOverridesLoadSeq = 0;
+  final Map<String, ResourceState<WalletHomeData>> _inMemoryHomeScopes = {};
   String _activeUserScope = WalletCacheService.resolveCurrentUserScope();
   bool _isLoading = true;
   bool _isOffline = false;
@@ -970,6 +1058,7 @@ abstract class _HomeTabState extends State<HomeTab>
         if (switchedUser) {
           setState(() => _resetForUserSwitch(currentScope));
         } else {
+          _inMemoryHomeScopes.clear();
           _applyTransactionMutationImmediately(event);
         }
         _invalidateAssetSummary();
@@ -1061,6 +1150,8 @@ abstract class _HomeTabState extends State<HomeTab>
         .toUpperCase();
     if (nextCurrency == (_currencyCode ?? '').trim().toUpperCase()) return;
     setState(() {
+      _prefetchSeq++;
+      _inMemoryHomeScopes.clear();
       _currencyCode = nextCurrency;
       _homeData = null;
       _budgetData = BudgetDto.defaultSeed();
@@ -1080,7 +1171,9 @@ abstract class _HomeTabState extends State<HomeTab>
     _homeSwrSub?.cancel();
     _budgetSwrSub?.cancel();
     _homeLoadSeq++;
+    _prefetchSeq++;
     _accountOverridesLoadSeq++;
+    _inMemoryHomeScopes.clear();
     _heroSpendRequestId++;
     _dailyPaceRequestId++;
     _moneyFlowRequestId++;
@@ -1254,8 +1347,9 @@ abstract class _HomeTabState extends State<HomeTab>
 
       // Sync with Accounts & Savings Goals APIs
       try {
-        final apiAccounts = await AccountRepository().getAccounts();
+        final accountResult = await AccountRepository().getAccountsWithSource();
         if (!isCurrent()) return;
+        final apiAccounts = accountResult.accounts;
         List<AccountItem> mergedAccounts;
         try {
           final apiGoals = await SavingsGoalRepository().getGoals();
@@ -1268,6 +1362,19 @@ abstract class _HomeTabState extends State<HomeTab>
           );
         }
         if (!isCurrent()) return;
+        // A saved manual balance is only a temporary display value. Once the
+        // server responds, its balance must win (including linked funding).
+        if (!accountResult.isFromCache) {
+          for (final account in apiAccounts) {
+            _accountBalancesOverrides.remove(account.id);
+          }
+        }
+        if (_hasCustomAccountOrder && mergedAccounts.length > 1) {
+          mergedAccounts = await AccountRepository.applyAccountOrder(
+            mergedAccounts,
+          );
+          if (!isCurrent()) return;
+        }
         _customAccounts.clear();
         _customAccounts.addAll(mergedAccounts);
         await _saveAccountOverrides();
@@ -1420,17 +1527,36 @@ abstract class _HomeTabState extends State<HomeTab>
     }
   }
 
-  Future<void> _updateAccountBalance(String id, double newBalance) async {
+  Future<void> _updateAccountBalance(
+    String id,
+    double newBalance, {
+    String? sourceAccountId,
+  }) async {
     final customIndex = _customAccounts.indexWhere((a) => a.id == id);
     if (customIndex == -1) {
       throw StateError('Account is unavailable for editing');
     }
+    final previousBalance = _customAccounts[customIndex].balance;
     final updated = _customAccounts[customIndex].copyWith(balance: newBalance);
-    final saved = await AccountRepository().updateAccount(updated);
+    final saved = await AccountRepository().updateAccount(
+      updated,
+      adjustmentSourceAccountId: sourceAccountId,
+    );
     if (!mounted) return;
     setState(() {
       _accountBalancesOverrides[id] = saved.balance;
       _customAccounts[customIndex] = saved;
+      if (sourceAccountId != null) {
+        final sourceIndex = _customAccounts.indexWhere(
+          (a) => a.id == sourceAccountId,
+        );
+        if (sourceIndex >= 0) {
+          final source = _customAccounts[sourceIndex];
+          _customAccounts[sourceIndex] = source.copyWith(
+            balance: source.balance - (saved.balance - previousBalance),
+          );
+        }
+      }
     });
     await _saveAccountOverrides();
   }
@@ -1584,6 +1710,16 @@ abstract class _HomeTabState extends State<HomeTab>
       userAccounts.sort((a, b) {
         if (a.isMain && !b.isMain) return -1;
         if (!a.isMain && b.isMain) return 1;
+        final ca = a.createdAt;
+        final cb = b.createdAt;
+        if (ca != null && cb != null) {
+          final cmp = ca.compareTo(cb);
+          if (cmp != 0) return cmp;
+        } else if (ca != null) {
+          return -1;
+        } else if (cb != null) {
+          return 1;
+        }
         return 0;
       });
     }
@@ -1842,6 +1978,10 @@ abstract class _HomeTabState extends State<HomeTab>
       );
     }
 
+    if (item.isSavingsGoal || normType == 'savings') {
+      return buildFallback(Icons.track_changes_rounded);
+    }
+
     final hasExplicitBank =
         (normType == 'bank' ||
             normType == 'creditcard' ||
@@ -1973,7 +2113,7 @@ abstract class _HomeTabState extends State<HomeTab>
 
   String _selectedAccountLabel(bool isAr) {
     if (_selectedAccountId == 'all') {
-      return isAr ? 'كل الحسابات' : 'All accounts';
+      return context.l10n.allAccountsLabel;
     }
     return _selectedAccount.name;
   }
@@ -2381,15 +2521,6 @@ abstract class _HomeTabState extends State<HomeTab>
 
   /// Redesigned Adjust Balance sheet (matching Asset "Record value" Design 01).
 
-  Future<List<WalletTransaction>> _loadAllTransactions() async {
-    try {
-      final response = await _walletRepository.getTransactions(pageSize: 100);
-      return response.transactions;
-    } catch (e) {
-      return [];
-    }
-  }
-
   Future<void> _loadHomeData({
     bool forceRefresh = false,
     bool resetScopeDataIfUncached = false,
@@ -2418,6 +2549,7 @@ abstract class _HomeTabState extends State<HomeTab>
     unawaited(_budgetSwrSub?.cancel());
 
     final expectedSeq = ++_homeLoadSeq;
+    final expectedPrefetchSeq = ++_prefetchSeq;
     final expectedAccountId = _selectedAccountId;
     final selectedId = expectedAccountId == 'all'
         ? null
@@ -2428,19 +2560,55 @@ abstract class _HomeTabState extends State<HomeTab>
         (_currencyCode ?? SharedPrefs.currencyNotifier.value)
             .trim()
             .toUpperCase();
+    if (forceRefresh) {
+      _inMemoryHomeScopes.clear();
+    }
+    final targetScope = _walletRepository.homeScope(
+      accountId: selectedId,
+      fromDate: expectedStartDate,
+      toDate: expectedEndDate,
+      displayCurrency: expectedCurrency,
+    );
 
     if (resetScopeDataIfUncached) {
-      setState(() {
-        _homeData = null;
-        _heroPeriodSpent = 0;
-        _heroTodaySpent = 0;
-        _isOffline = false;
-        _isPartialData = false;
-        _unconvertedCurrencies = const [];
-        _lastUpdatedAt = null;
-        _isLoading = true;
-        _errorMessage = null;
-      });
+      final memCached =
+          !forceRefresh ? _inMemoryHomeScopes[targetScope.storageKey] : null;
+      if (memCached != null && memCached.hasData) {
+        final data = memCached.data!;
+        setState(() {
+          _homeData = data;
+          _heroPeriodSpent = data.balance.totalWithdrawals;
+          _heroTodaySpent = 0;
+          _moneyFlowSummary = null;
+          _prevMoneyFlowSummary = null;
+          _hasMoneyFlowLoaded = false;
+          _dailyPaceTransactions = [];
+          _hasDailyPaceLoaded = false;
+          _isOffline = memCached.isOffline;
+          _isPartialData = memCached.isPartial;
+          _unconvertedCurrencies = memCached.missingFields;
+          _lastUpdatedAt = memCached.updatedAt;
+          _isLoading = false;
+          _errorMessage = null;
+        });
+      } else {
+        setState(() {
+          _homeData = null;
+          _heroPeriodSpent = 0;
+          _heroTodaySpent = 0;
+          _moneyFlowSummary = null;
+          _prevMoneyFlowSummary = null;
+          _hasMoneyFlowLoaded = false;
+          _dailyPaceTransactions = [];
+          _hasDailyPaceLoaded = false;
+          _isOffline = false;
+          _isPartialData = false;
+          _unconvertedCurrencies = const [];
+          _lastUpdatedAt = null;
+          _isLoading = true;
+          _errorMessage = null;
+        });
+      }
     }
 
     unawaited(_loadUpcomingSubscription());
@@ -2476,6 +2644,7 @@ abstract class _HomeTabState extends State<HomeTab>
 
             if (state.hasData) {
               final data = state.data!;
+              _inMemoryHomeScopes[targetScope.storageKey] = state;
               setState(() {
                 _homeData = data;
                 _heroPeriodSpent = data.balance.totalWithdrawals;
@@ -2510,6 +2679,19 @@ abstract class _HomeTabState extends State<HomeTab>
                 );
                 unawaited(_refreshDailyPaceData());
                 unawaited(_refreshMoneyFlowSummary());
+              }
+
+              if (!state.isRefreshing && !state.isOffline) {
+                unawaited(
+                  _scheduleAdjacentAccountPrefetch(
+                    expectedPrefetchSeq: expectedPrefetchSeq,
+                    expectedUserScope: currentUserScope,
+                    expectedAccountId: expectedAccountId,
+                    expectedStartDate: expectedStartDate,
+                    expectedEndDate: expectedEndDate,
+                    expectedCurrency: expectedCurrency,
+                  ),
+                );
               }
             } else if (state.isRefreshing) {
               if (_homeData == null) {
@@ -2560,6 +2742,67 @@ abstract class _HomeTabState extends State<HomeTab>
         );
 
     return completer.future;
+  }
+
+  Future<void> _scheduleAdjacentAccountPrefetch({
+    required int expectedPrefetchSeq,
+    required String expectedUserScope,
+    required String expectedAccountId,
+    required DateTime expectedStartDate,
+    required DateTime expectedEndDate,
+    required String expectedCurrency,
+  }) async {
+    bool isStillRelevant() =>
+        mounted &&
+        expectedPrefetchSeq == _prefetchSeq &&
+        !_isOffline &&
+        _matchesHomeScope(
+          expectedUserScope: expectedUserScope,
+          expectedAccountId: expectedAccountId,
+          expectedStartDate: expectedStartDate,
+          expectedEndDate: expectedEndDate,
+          expectedCurrency: expectedCurrency,
+        );
+
+    if (!isStillRelevant()) return;
+
+    final accounts = _heroAccounts;
+    if (accounts.length <= 1) return;
+
+    final currentIndex = accounts.indexWhere((a) => a.id == expectedAccountId);
+    if (currentIndex == -1) return;
+
+    final candidateIndices = <int>[
+      (currentIndex + 1) % accounts.length,
+      (currentIndex - 1 + accounts.length) % accounts.length,
+    ];
+
+    final targetIds = <int?>[];
+    final seenAccountIds = <String>{expectedAccountId};
+    for (final idx in candidateIndices) {
+      final candidate = accounts[idx];
+      if (!seenAccountIds.add(candidate.id)) continue;
+      if (candidate.isAll) {
+        targetIds.add(null);
+      } else {
+        final parsed = int.tryParse(candidate.id);
+        if (parsed != null) {
+          targetIds.add(parsed);
+        }
+      }
+      if (targetIds.length >= 2) break;
+    }
+
+    if (targetIds.isEmpty) return;
+
+    await _walletRepository.prefetchAdjacentHomeData(
+      targetAccountIds: targetIds,
+      fromDate: expectedStartDate,
+      toDate: expectedEndDate,
+      displayCurrency: expectedCurrency,
+      shouldContinue: isStillRelevant,
+      maxTargets: 2,
+    );
   }
 
   void _loadBudgetSwr({
@@ -2825,27 +3068,25 @@ abstract class _HomeTabState extends State<HomeTab>
   void _showAddAccountModal();
   void _showManageAccountsModal();
   void _showAccountSwitcherModal();
-  void _showAllTransactionsModal(List<WalletTransaction> transactions);
+  void _showAllTransactionsModal(List<WalletTransaction>? transactions);
   //#endregion
 
   Widget _buildOfflineStatusNotice(bool isDarkMode) {
+    final l10n = context.l10n;
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final updatedAt = _lastUpdatedAt?.toLocal();
     final formattedTime = updatedAt != null
         ? DateFormat('d MMM, h:mm a', isAr ? 'ar' : 'en').format(updatedAt)
-        : (isAr ? 'غير معروف' : 'Unknown');
+        : l10n.unknownLabel;
 
     final parts = <String>[
-      if (_isOffline)
-        isAr
-            ? 'وضع عدم الاتصال · آخر تحديث: $formattedTime'
-            : 'Offline · Last updated: $formattedTime',
+      if (_isOffline) l10n.offlineLastUpdated(formattedTime),
       if (_isPartialData)
         _unconvertedCurrencies.isNotEmpty
-            ? (isAr
-                  ? 'بيانات جزئية (${_unconvertedCurrencies.join(', ')})'
-                  : 'Partial data (${_unconvertedCurrencies.join(', ')})')
-            : (isAr ? 'بيانات جزئية' : 'Partial data'),
+            ? l10n.partialDataWithCurrencies(
+                _unconvertedCurrencies.join(', '),
+              )
+            : l10n.partialDataLabel,
     ];
 
     return Padding(
@@ -2920,7 +3161,7 @@ abstract class _HomeTabState extends State<HomeTab>
               if (_homeData != null && (_isOffline || _isPartialData))
                 _buildOfflineStatusNotice(isDarkMode),
 
-              if (_homeData == null) ...[
+              if (_homeData == null && _customAccounts.isEmpty) ...[
                 if (_isLoading)
                   _buildSkeletonLoading(isDarkMode)
                 else if (_errorMessage != null)
@@ -2928,6 +3169,10 @@ abstract class _HomeTabState extends State<HomeTab>
                 else
                   const SizedBox.shrink(),
               ] else ...[
+                if (_homeData == null && _errorMessage != null && !_isLoading) ...[
+                  _buildErrorWidget(isDarkMode),
+                  const SizedBox(height: 12),
+                ],
                 // "Get Started" Banner Cards
                 AnimatedSize(
                   duration: const Duration(milliseconds: 320),
@@ -3169,7 +3414,7 @@ abstract class _HomeTabState extends State<HomeTab>
     final isIOS = Platform.isIOS;
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final opaqueSurfaceColor = isDarkMode
-        ? const Color(0xFF16161A)
+        ? const Color(0xFF1C1C1E)
         : Colors.white;
 
     if (isIOS) {

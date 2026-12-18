@@ -74,7 +74,7 @@ mixin _HomeTabWidgets on _HomeTabState {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            isAr ? 'أداء الأصل' : "How it's doing",
+            context.l10n.howItsDoing,
             style: TextStyle(
               color: ink,
               fontSize: 23,
@@ -100,7 +100,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                         ),
                         TextButton(
                           onPressed: () => setState(_invalidateAssetSummary),
-                          child: Text(isAr ? 'إعادة المحاولة' : 'Try again'),
+                          child: Text(context.l10n.tryAgain),
                         ),
                       ],
                     ),
@@ -145,7 +145,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                   ? '••••'
                   : '${NumberFormat('#,##0.##', 'en_US').format(basis)} ${account.currency}';
               final lastValLabel = details.lastValuationDate == null
-                  ? (isAr ? 'بدون تقييم محدث' : 'No valuation yet')
+                  ? (context.l10n.noValuationYet)
                   : (isAr
                         ? 'آخر تقييم: ${DateFormat('d MMM yyyy', 'ar').format(details.lastValuationDate!)}'
                         : 'Last valuation: ${DateFormat('d MMM yyyy', 'en').format(details.lastValuationDate!)}');
@@ -283,7 +283,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                     child: Column(
                       children: [
                         insetRow(
-                          title: isAr ? 'القيمة الحالية' : 'Current value',
+                          title: context.l10n.currentValueLabel,
                           subtitle: lastValLabel,
                           trailing: amount(
                             current,
@@ -297,7 +297,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                         if (hasBasis) ...[
                           Divider(height: 1, color: border),
                           insetRow(
-                            title: isAr ? 'تغيّر السوق' : 'Market change',
+                            title: context.l10n.marketChangeLabel,
                             subtitle: isAr
                                 ? 'الفرق عن رأس المال (${percentage(difference, basis)})'
                                 : 'vs invested capital (${percentage(difference, basis)})',
@@ -342,7 +342,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                           )
                         else
                           insetRow(
-                            title: isAr ? 'صافي التشغيل' : 'Net operating',
+                            title: context.l10n.netOperatingLabel,
                             subtitle: hideService.isHidden
                                 ? (isAr
                                       ? 'إيراد ••• · مصروف •••'
@@ -1366,13 +1366,31 @@ mixin _HomeTabWidgets on _HomeTabState {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        heroTitle,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white.withValues(alpha: 0.78),
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            heroTitle,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white.withValues(alpha: 0.78),
+                            ),
+                          ),
+                          if (_homeData == null && _isLoading && !isAsset) ...[
+                            const SizedBox(width: 8),
+                            SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.6,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  Colors.white.withValues(alpha: 0.7),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 5),
                       AnimatedSwitcher(
@@ -1397,21 +1415,31 @@ mixin _HomeTabWidgets on _HomeTabState {
                         },
                         child: KeyedSubtree(
                           key: ValueKey('spent_hero_$_selectedAccountId'),
-                          child: _buildBlurrableNumber(
-                            isAsset
-                                ? _selectedAccount.balance
-                                : _heroPeriodSpent,
-                            const TextStyle(
-                              fontSize: 44,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -1.1,
-                              color: Colors.white,
-                            ),
-                            hideService.isHidden,
-                            currencyCode: _selectedAccount.isAll
-                                ? (_currencyCode ?? _selectedAccount.currency)
-                                : _selectedAccount.currency,
-                          ),
+                          child: (!isAsset && _homeData == null)
+                              ? Text(
+                                  hideService.isHidden ? '••••' : '—',
+                                  style: const TextStyle(
+                                    fontSize: 44,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -1.1,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : _buildBlurrableNumber(
+                                  isAsset
+                                      ? _selectedAccount.balance
+                                      : _heroPeriodSpent,
+                                  const TextStyle(
+                                    fontSize: 44,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -1.1,
+                                    color: Colors.white,
+                                  ),
+                                  hideService.isHidden,
+                                  currencyCode: _selectedAccount.isAll
+                                      ? (_currencyCode ?? _selectedAccount.currency)
+                                      : _selectedAccount.currency,
+                                ),
                         ),
                       ),
                       if (isAsset) ...[
@@ -1504,18 +1532,28 @@ mixin _HomeTabWidgets on _HomeTabState {
                               ),
                             ),
                             const SizedBox(width: 6),
-                            _buildBlurrableNumber(
-                              _heroTodaySpent,
-                              TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white.withValues(alpha: 0.90),
+                            if (_homeData == null)
+                              Text(
+                                hideService.isHidden ? '••••' : '—',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white.withValues(alpha: 0.90),
+                                ),
+                              )
+                            else
+                              _buildBlurrableNumber(
+                                _heroTodaySpent,
+                                TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white.withValues(alpha: 0.90),
+                                ),
+                                hideService.isHidden,
+                                currencyCode: _selectedAccount.isAll
+                                    ? (_currencyCode ?? _selectedAccount.currency)
+                                    : _selectedAccount.currency,
                               ),
-                              hideService.isHidden,
-                              currencyCode: _selectedAccount.isAll
-                                  ? (_currencyCode ?? _selectedAccount.currency)
-                                  : _selectedAccount.currency,
-                            ),
                           ],
                         ),
                       ],
@@ -1748,9 +1786,9 @@ mixin _HomeTabWidgets on _HomeTabState {
                                     Text(
                                       _selectedAccount.isCreditCard
                                           ? (_selectedAccount.computedAvailableCredit != null
-                                              ? (isRtl ? 'الرصيد المتاح' : 'AVAILABLE CREDIT')
-                                              : (isRtl ? 'الدين المستحق' : 'YOU OWE'))
-                                          : (isRtl ? 'الرصيد' : 'BALANCE'),
+                                              ? (context.l10n.availableCreditUpper)
+                                              : (context.l10n.youOweUpper))
+                                          : (context.l10n.balance),
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w600,
@@ -1784,6 +1822,18 @@ mixin _HomeTabWidgets on _HomeTabState {
                                           color: Colors.white,
                                         ),
                                       )
+                                    else if (_selectedAccount.isAll &&
+                                        _customAccounts.isEmpty &&
+                                        _homeData == null)
+                                      Text(
+                                        hideService.isHidden ? '••••' : '—',
+                                        style: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.3,
+                                          color: Colors.white,
+                                        ),
+                                      )
                                     else
                                       _buildBlurrableNumber(
                                         _selectedAccount.isCreditCard
@@ -1808,7 +1858,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           Text(
-                                            isRtl ? 'عليك دين: ' : 'You owe: ',
+                                            context.l10n.youOwePrefix,
                                             style: TextStyle(
                                               fontSize: 11,
                                               fontWeight: FontWeight.w600,
@@ -1883,7 +1933,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
                                             Text(
-                                              isRtl ? 'الدين المستحق: ' : 'You owe: ',
+                                              context.l10n.youOwePrefix,
                                               style: TextStyle(
                                                 fontSize: 11,
                                                 fontWeight: FontWeight.w600,
@@ -2396,7 +2446,7 @@ mixin _HomeTabWidgets on _HomeTabState {
         ),
         (
           id: 'capital',
-          label: isAr ? 'رأس المال' : 'Capital',
+          label: context.l10n.capitalLabel,
           icon: Icons.swap_vert_rounded,
         ),
         (
@@ -5399,7 +5449,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                               if (acc.isCreditCard &&
                                   acc.computedAvailableCredit != null)
                                 Text(
-                                  isAr ? 'الرصيد المتاح' : 'Available credit',
+                                  context.l10n.availableCreditLabel,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -6523,7 +6573,39 @@ mixin _HomeTabWidgets on _HomeTabState {
     final groupBorder = AppSurfaces.border(isDarkMode);
 
     final Widget listContent;
-    if (visibleTransactions.isEmpty) {
+    if (_homeData == null) {
+      listContent = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+        decoration: AppSurfaces.cardDecoration(
+          isDarkMode: isDarkMode,
+          radius: 20,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              '—',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+              ),
+            ),
+            if (_isLoading)
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.8,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    isDarkMode ? Colors.grey[400]! : Colors.grey[600]!,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    } else if (visibleTransactions.isEmpty) {
       listContent = _buildEmptyState(isDarkMode);
     } else if (_useGroupedRecentTransactions) {
       listContent = SlidableAutoCloseBehavior(
@@ -6595,14 +6677,12 @@ mixin _HomeTabWidgets on _HomeTabState {
               Material(
                 color: Colors.transparent,
                 child: InkWell(
-                  onTap: () async {
+                  onTap: () {
                     HapticFeedback.selectionClick();
-                    final allTransactions = await _loadAllTransactions();
-                    if (!mounted) return;
                     _showAllTransactionsModal(
-                      allTransactions.isNotEmpty
-                          ? allTransactions
-                          : _filteredTransactions,
+                      _filteredTransactions.isNotEmpty
+                          ? _filteredTransactions
+                          : null,
                     );
                   },
                   borderRadius: BorderRadius.circular(8),
@@ -7059,17 +7139,43 @@ mixin _HomeTabWidgets on _HomeTabState {
 
     return Slidable(
       key: ValueKey('asset_tx_${tx.id}'),
+      useTextDirection: false,
       endActionPane: ActionPane(
-        motion: const DrawerMotion(),
-        extentRatio: 0.24,
+        motion: const StretchMotion(),
+        extentRatio: 0.20,
+        dismissible: DismissiblePane(
+          dismissThreshold: 0.55,
+          closeOnCancel: true,
+          confirmDismiss: () async {
+            HapticFeedback.lightImpact();
+            unawaited(_confirmDeleteAssetTransactionFromHome(account, tx));
+            return false;
+          },
+          onDismissed: () {},
+        ),
         children: [
-          SlidableAction(
-            onPressed: (_) =>
-                _confirmDeleteAssetTransactionFromHome(account, tx),
-            backgroundColor: const Color(0xFFEF4444),
-            foregroundColor: Colors.white,
-            icon: Icons.delete_outline_rounded,
-            label: context.l10n.delete,
+          CustomSlidableAction(
+            onPressed: (actionContext) {
+              Slidable.of(actionContext)?.close();
+              HapticFeedback.selectionClick();
+              _confirmDeleteAssetTransactionFromHome(account, tx);
+            },
+            backgroundColor: Colors.transparent,
+            padding: EdgeInsets.zero,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF3F34),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(
+                CupertinoIcons.trash_fill,
+                color: Colors.white,
+                size: 20,
+                semanticLabel: context.l10n.delete,
+              ),
+            ),
           ),
         ],
       ),
@@ -7249,8 +7355,8 @@ mixin _HomeTabWidgets on _HomeTabState {
   //#region Financial Insights Overview
   String _insightTitle(String id, bool isAr) => switch (id) {
     'top_spending' => context.l10n.spendingThisMonth,
-    'category_changes' => isAr ? 'تغيّر الفئات' : 'Category changes',
-    'payday' => isAr ? 'موعد الراتب' : 'Payday',
+    'category_changes' => context.l10n.categoryChangesTitle,
+    'payday' => context.l10n.paydayTitle,
     'budget' => context.l10n.budgetLeft,
     'money_flow' => context.l10n.moneyFlow,
     'income_breakdown' => context.l10n.incomeBreakdown,
@@ -9433,8 +9539,12 @@ mixin _HomeTabWidgets on _HomeTabState {
             ),
             const SizedBox(height: 6),
             buildCardValue(
-              hasBudget ? _formatAmount(remaining) : (context.l10n.setBudget2),
-              color: !hasBudget
+              _homeData == null
+                  ? '—'
+                  : (hasBudget
+                      ? _formatAmount(remaining)
+                      : (context.l10n.setBudget2)),
+              color: _homeData == null || !hasBudget
                   ? (isDarkMode ? Colors.grey[300] : Colors.grey[700])
                   : (isOverBudget ? negativeInk : null),
             ),
@@ -9629,8 +9739,9 @@ mixin _HomeTabWidgets on _HomeTabState {
             ),
             const SizedBox(height: 6),
             buildCardValue(
-              (!_hasMoneyFlowLoaded && _moneyFlowSummary == null)
-                  ? '...'
+              (_homeData == null ||
+                      (!_hasMoneyFlowLoaded && _moneyFlowSummary == null))
+                  ? '—'
                   : _formatAmount(
                       netCashFlow.abs(),
                       prefix: isPositiveFlow ? '+ ' : '- ',
@@ -10472,7 +10583,7 @@ mixin _HomeTabWidgets on _HomeTabState {
         },
         onLongPress: () => _askRemoveInsight(
           'category_changes',
-          isAr ? 'تغيّر الفئات' : 'Category changes',
+          context.l10n.categoryChangesTitle,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -10481,7 +10592,7 @@ mixin _HomeTabWidgets on _HomeTabState {
               icon: hasChangeData ? topMeta!.icon : Icons.swap_vert_rounded,
               title: hasChangeData
                   ? (isAr ? topCat.categoryNameAr : topCat.categoryNameEn)
-                  : (isAr ? 'تغيّر الفئات' : 'Category changes'),
+                  : (context.l10n.categoryChangesTitle),
               iconColor: hasChangeData ? topMeta!.color : iconInk,
               iconBgColor: iconTint(hasChangeData ? topMeta!.color : iconInk),
             ),
@@ -10489,7 +10600,7 @@ mixin _HomeTabWidgets on _HomeTabState {
             buildCardValue(
               hasChangeData
                   ? _formatAmount(topDiff)
-                  : (isAr ? 'غير متاح بعد' : 'Not yet'),
+                  : (context.l10n.notYetLabel),
               isNumeric: hasChangeData,
               color: hasChangeData
                   ? null
@@ -10510,7 +10621,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                               SizedBox(
                                 width: 32,
                                 child: Text(
-                                  isAr ? 'كان' : 'WAS',
+                                  context.l10n.wasUpper,
                                   style: TextStyle(
                                     fontSize: 9.5,
                                     fontWeight: FontWeight.w800,
@@ -10563,7 +10674,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                               SizedBox(
                                 width: 32,
                                 child: Text(
-                                  isAr ? 'الآن' : 'NOW',
+                                  context.l10n.nowUpper,
                                   style: TextStyle(
                                     fontSize: 9.5,
                                     fontWeight: FontWeight.w800,
@@ -10660,8 +10771,8 @@ mixin _HomeTabWidgets on _HomeTabState {
             Text(
               hasChangeData
                   ? (isUp
-                        ? (isAr ? 'أكثر من الشهر الماضي' : 'more than last month')
-                        : (isAr ? 'أقل من الشهر الماضي' : 'less than last month'))
+                        ? (context.l10n.moreThanLastMonth)
+                        : (context.l10n.lessThanLastMonth))
                   : (isAr
                         ? 'يحتاج فترة سابقة للمقارنة'
                         : 'Needs last period to compare with'),
@@ -10720,10 +10831,10 @@ mixin _HomeTabWidgets on _HomeTabState {
               : '${displaySources.length} recurring sources';
         }
         if (daysUntil == 0) {
-          return isAr ? 'موعد الراتب اليوم' : 'Payday today';
+          return context.l10n.paydayToday;
         }
         if (daysUntil == 1) {
-          return isAr ? 'موعد الراتب غدًا' : 'Payday tomorrow';
+          return context.l10n.paydayTomorrow;
         }
         if (daysUntil < 0) {
           return isAr
@@ -10771,14 +10882,14 @@ mixin _HomeTabWidgets on _HomeTabState {
         },
         onLongPress: () => _askRemoveInsight(
           'payday',
-          isAr ? 'موعد الراتب' : 'Payday',
+          context.l10n.paydayTitle,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             buildCardHeader(
               icon: Icons.payments_outlined,
-              title: isAr ? 'موعد الراتب' : 'Payday',
+              title: context.l10n.paydayTitle,
               iconColor: iconInk,
               iconBgColor: iconTint(iconInk),
             ),
@@ -10786,7 +10897,7 @@ mixin _HomeTabWidgets on _HomeTabState {
             buildCardValue(
               hasSources
                   ? _formatAmount(expectedMonthly)
-                  : (isAr ? 'أضف دخلك' : 'Add income'),
+                  : (context.l10n.addIncomeShort),
               isNumeric: hasSources,
               color: hasSources
                   ? null
@@ -10987,20 +11098,20 @@ mixin _HomeTabWidgets on _HomeTabState {
           );
         },
         onLongPress: () =>
-            _askRemoveInsight('goals', isAr ? 'الأهداف' : 'Goals'),
+            _askRemoveInsight('goals', context.l10n.goalsTitle),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             buildCardHeader(
               icon: Icons.flag_outlined,
-              title: isAr ? 'الأهداف' : 'Goals',
+              title: context.l10n.goalsTitle,
               iconColor: iconInk,
               iconBgColor: iconTint(iconInk),
             ),
             const SizedBox(height: 6),
             buildCardValue(
               !hasGoals
-                  ? (isAr ? 'ابدأ هدفًا' : 'Start one')
+                  ? (context.l10n.startOneLabel)
                   : _formatAmount(
                       totalGoalsSaved,
                       currencyCode: displayGoalCurrency,
@@ -11479,16 +11590,24 @@ mixin _HomeTabWidgets on _HomeTabState {
     bool isDarkMode, {
     bool grouped = false,
   }) {
-    final isIncome = transaction.isDeposit;
+    final isAdjustment = transaction.isBalanceAdjustment;
+    final isIncomingTransfer = transaction.isTransfer &&
+        transaction.toAccountId?.toString() == _selectedAccountId;
+    final isIncome = transaction.isDeposit || isIncomingTransfer;
     final hideService = Provider.of<HideBalanceService>(context, listen: true);
     final locale = Localizations.localeOf(context).languageCode;
-    final categoryName = locale == 'ar'
-        ? (transaction.categoryNameAr ?? transaction.categoryNameEn ?? '')
-        : (transaction.categoryNameEn ?? transaction.categoryNameAr ?? '');
-    final showCategorySubtitle =
-        categoryName.isNotEmpty &&
-        transaction.title.trim().isNotEmpty &&
-        transaction.title.trim() != categoryName.trim();
+    final l10n = context.l10n;
+    final visibleTitle = transaction.localizedDisplayTitle(l10n, locale);
+    final amountColor = isAdjustment
+        ? (isDarkMode ? const Color(0xFFB794F6) : const Color(0xFF7C3AED))
+        : isIncome
+            ? (isDarkMode ? const Color(0xFF10B981) : const Color(0xFF059669))
+            : (isDarkMode ? const Color(0xFFEF4444) : const Color(0xFFDC2626));
+    final categoryName = transaction.localizedCategoryName(l10n, locale);
+    final showCategorySubtitle = transaction.shouldShowCategorySubtitle(
+      l10n,
+      locale,
+    );
     AccountItem? transactionAccount;
     for (final account in _accounts) {
       if (account.id == transaction.accountId?.toString()) {
@@ -11523,42 +11642,94 @@ mixin _HomeTabWidgets on _HomeTabState {
       child: Slidable(
         key: Key('transaction_${transaction.id}'),
         groupTag: 'home_transactions_list',
-        endActionPane: isGoalTransaction ? null : ActionPane(
-          motion: const StretchMotion(),
-          extentRatio: 0.28,
-          dismissible: Builder(
-            builder: (paneContext) => DismissiblePane(
-              motion: const _SlidableSeamlessStretchMotion(),
-              dismissThreshold: 0.90,
-              closeOnCancel: false,
-              confirmDismiss: () async {
-                HapticFeedback.lightImpact();
-                Slidable.of(paneContext)?.openCurrentActionPane();
-                return false;
-              },
-              onDismissed: () {},
-            ),
-          ),
-          children: [
-            CustomSlidableAction(
-              onPressed: (_) {
-                HapticFeedback.selectionClick();
-                _showDeleteConfirmationDialog(transaction);
-              },
-              backgroundColor: const Color(0xFFEF4444),
-              foregroundColor: Colors.white,
-              borderRadius: grouped
-                  ? BorderRadius.zero
-                  : BorderRadius.circular(18),
-              padding: EdgeInsets.zero,
-              child: const Icon(
-                CupertinoIcons.trash_fill,
-                color: Colors.white,
-                size: 22,
+        // Keep the physical gestures consistent in Arabic and English.
+        useTextDirection: false,
+        startActionPane: isGoalTransaction
+            ? null
+            : ActionPane(
+                motion: const StretchMotion(),
+                extentRatio: 0.20,
+                dismissible: DismissiblePane(
+                  dismissThreshold: 0.55,
+                  closeOnCancel: true,
+                  confirmDismiss: () async {
+                    HapticFeedback.lightImpact();
+                    _showEditTransactionDialog(transaction);
+                    return false;
+                  },
+                  onDismissed: () {},
+                ),
+                children: [
+                  CustomSlidableAction(
+                    key: Key('transaction_edit_${transaction.id}'),
+                    onPressed: (actionContext) {
+                      Slidable.of(actionContext)?.close();
+                      HapticFeedback.selectionClick();
+                      _showEditTransactionDialog(transaction);
+                    },
+                    backgroundColor: Colors.transparent,
+                    padding: EdgeInsets.zero,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: isDarkMode
+                            ? const Color(0xFF3B82F6)
+                            : const Color(0xFF2563EB),
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Icon(
+                        CupertinoIcons.pencil,
+                        color: Colors.white,
+                        size: 21,
+                        semanticLabel: context.l10n.edit,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
+        endActionPane: isGoalTransaction
+            ? null
+            : ActionPane(
+                motion: const StretchMotion(),
+                extentRatio: 0.20,
+                dismissible: DismissiblePane(
+                  dismissThreshold: 0.55,
+                  closeOnCancel: true,
+                  confirmDismiss: () async {
+                    HapticFeedback.lightImpact();
+                    _showDeleteConfirmationDialog(transaction);
+                    return false;
+                  },
+                  onDismissed: () {},
+                ),
+                children: [
+                  CustomSlidableAction(
+                    key: Key('transaction_delete_${transaction.id}'),
+                    onPressed: (actionContext) {
+                      Slidable.of(actionContext)?.close();
+                      HapticFeedback.selectionClick();
+                      _showDeleteConfirmationDialog(transaction);
+                    },
+                    backgroundColor: Colors.transparent,
+                    padding: EdgeInsets.zero,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF3F34),
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Icon(
+                        CupertinoIcons.trash_fill,
+                        color: Colors.white,
+                        size: 20,
+                        semanticLabel: context.l10n.delete,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
         child: Container(
           // Grouped rows inherit the shared card container from the section.
           decoration: grouped
@@ -11635,8 +11806,10 @@ mixin _HomeTabWidgets on _HomeTabState {
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Icon(
-                            transaction.icon,
-                            color: isDarkMode ? Colors.white : Colors.black,
+                            isAdjustment ? Icons.more_horiz_rounded : transaction.icon,
+                            color: isAdjustment
+                                ? amountColor
+                                : (isDarkMode ? Colors.white : Colors.black),
                             size: 20,
                           ),
                         ),
@@ -11647,9 +11820,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                transaction.title.isNotEmpty
-                                    ? transaction.title
-                                    : categoryName,
+                                visibleTitle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -11661,10 +11832,12 @@ mixin _HomeTabWidgets on _HomeTabState {
                                   letterSpacing: -0.2,
                                 ),
                               ),
-                              if (showCategorySubtitle) ...[
+                              if (isAdjustment || showCategorySubtitle) ...[
                                 const SizedBox(height: 3),
                                 Text(
-                                  categoryName,
+                                  isAdjustment
+                                      ? (context.l10n.balanceAdjustmentCategory)
+                                      : categoryName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -11697,13 +11870,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                             _buildBlurrableNumber(
                               transaction.amount,
                               TextStyle(
-                                color: isIncome
-                                    ? (isDarkMode
-                                          ? const Color(0xFF10B981)
-                                          : const Color(0xFF059669))
-                                    : (isDarkMode
-                                          ? const Color(0xFFEF4444)
-                                          : const Color(0xFFDC2626)),
+                                  color: amountColor,
                                 fontSize: 16,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.3,
@@ -11753,8 +11920,10 @@ mixin _HomeTabWidgets on _HomeTabState {
                               borderRadius: BorderRadius.circular(14),
                             ),
                             child: Icon(
-                              transaction.icon,
-                              color: isDarkMode ? Colors.white : Colors.black,
+                              isAdjustment ? Icons.more_horiz_rounded : transaction.icon,
+                              color: isAdjustment
+                                  ? amountColor
+                                  : (isDarkMode ? Colors.white : Colors.black),
                               size: 20,
                             ),
                           ),
@@ -11765,9 +11934,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  transaction.title.isNotEmpty
-                                      ? transaction.title
-                                      : categoryName,
+                                  visibleTitle,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -11779,10 +11946,12 @@ mixin _HomeTabWidgets on _HomeTabState {
                                     letterSpacing: -0.2,
                                   ),
                                 ),
-                                if (showCategorySubtitle) ...[
+                                if (isAdjustment || showCategorySubtitle) ...[
                                   const SizedBox(height: 3),
                                   Text(
-                                    categoryName,
+                                    isAdjustment
+                                        ? (context.l10n.balanceAdjustmentCategory)
+                                        : categoryName,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -11815,13 +11984,7 @@ mixin _HomeTabWidgets on _HomeTabState {
                               _buildBlurrableNumber(
                                 transaction.amount,
                                 TextStyle(
-                                  color: isIncome
-                                      ? (isDarkMode
-                                            ? const Color(0xFF10B981)
-                                            : const Color(0xFF059669))
-                                      : (isDarkMode
-                                            ? const Color(0xFFEF4444)
-                                            : const Color(0xFFDC2626)),
+                                  color: amountColor,
                                   fontSize: 16,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: -0.3,
@@ -12006,7 +12169,6 @@ mixin _HomeTabWidgets on _HomeTabState {
   //#endregion
 }
 
-//#region Slidable Seamless Stretch Motion
 //#region Mini Donut / Pie Chart Component
 class _MiniDonutChart extends StatelessWidget {
   final List<double> values;
@@ -12119,35 +12281,6 @@ class _MiniDonutChartPainter extends CustomPainter {
     return !listEquals(oldDelegate.values, values) ||
         !listEquals(oldDelegate.colors, colors) ||
         oldDelegate.strokeWidth != strokeWidth;
-  }
-}
-//#endregion
-
-class _SlidableSeamlessStretchMotion extends StatelessWidget {
-  const _SlidableSeamlessStretchMotion();
-
-  @override
-  Widget build(BuildContext context) {
-    final paneData = ActionPane.of(context);
-    final controller = Slidable.of(context);
-
-    if (paneData == null || controller == null) {
-      return const SizedBox.shrink();
-    }
-
-    return AnimatedBuilder(
-      animation: controller.animation,
-      builder: (BuildContext context, Widget? child) {
-        final value = controller.animation.value.clamp(0.0, 1.0);
-        return FractionallySizedBox(
-          alignment: paneData.alignment,
-          widthFactor: paneData.direction == Axis.horizontal ? value : 1.0,
-          heightFactor: paneData.direction == Axis.horizontal ? 1.0 : value,
-          child: child,
-        );
-      },
-      child: const ClipRect(child: BehindMotion()),
-    );
   }
 }
 //#endregion
