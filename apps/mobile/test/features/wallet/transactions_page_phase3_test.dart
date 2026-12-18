@@ -159,12 +159,52 @@ void main() {
     ApiService().resetTestingDio();
   });
 
+  testWidgets('category chips show used categories ordered by transaction count', (
+    tester,
+  ) async {
+    final dio = Dio(BaseOptions(baseUrl: AppConstants.baseUrl));
+    dio.httpClientAdapter = _ScriptedAdapter((options) async {
+      if (options.path.contains(ApiEndpoints.walletTransactions)) {
+        return _jsonBody(
+          _txListJson(
+            transactions: [_txJson(id: 1, title: 'Lunch', amount: 50)],
+            totalSpent: 50,
+            totalReceived: 0,
+          ),
+        );
+      }
+      if (options.path.contains('Category')) {
+        return _jsonBody([
+          {'id': 1, 'nameEn': 'Food', 'nameAr': 'طعام', 'transactionCount': 2, 'isActive': true},
+          {'id': 2, 'nameEn': 'Coffee', 'nameAr': 'قهوة', 'transactionCount': 8, 'isActive': true},
+          {'id': 3, 'nameEn': 'Unused', 'nameAr': 'غير مستخدم', 'transactionCount': 0, 'isActive': true},
+        ]);
+      }
+      if (options.path.contains('Account')) return _jsonBody([]);
+      return _jsonBody({});
+    });
+    ApiService().dioForTesting = dio;
+
+    await tester.pumpWidget(_buildTransactionsApp());
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Coffee'), findsOneWidget);
+    expect(find.text('Food'), findsOneWidget);
+    expect(find.text('Unused'), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('Coffee')).dx,
+      lessThan(tester.getTopLeft(find.text('Food')).dx),
+    );
+  });
+
   testWidgets(
     'repeated open with valid scoped cache shows rows & totals immediately and refreshes silently in background',
     (tester) async {
       final scope = WalletRepository().transactionsScope(
         page: 1,
         pageSize: 20,
+        fromDate: DateTime(DateTime.now().year, DateTime.now().month, 1),
+        toDate: DateTime(DateTime.now().year, DateTime.now().month + 1, 0, 23, 59, 59, 999),
         displayCurrency: 'EGP',
       );
       await SharedDataLayer.instance.store.write(
@@ -236,12 +276,16 @@ void main() {
       final scopeAcc1 = WalletRepository().transactionsScope(
         page: 1,
         pageSize: 20,
+        fromDate: DateTime(DateTime.now().year, DateTime.now().month, 1),
+        toDate: DateTime(DateTime.now().year, DateTime.now().month + 1, 0, 23, 59, 59, 999),
         accountId: 1,
         displayCurrency: 'EGP',
       );
       final scopeAcc2 = WalletRepository().transactionsScope(
         page: 1,
         pageSize: 20,
+        fromDate: DateTime(DateTime.now().year, DateTime.now().month, 1),
+        toDate: DateTime(DateTime.now().year, DateTime.now().month + 1, 0, 23, 59, 59, 999),
         accountId: 2,
         displayCurrency: 'EGP',
       );
@@ -288,6 +332,8 @@ void main() {
       final scopeAll = WalletRepository().transactionsScope(
         page: 1,
         pageSize: 20,
+        fromDate: DateTime(DateTime.now().year, DateTime.now().month, 1),
+        toDate: DateTime(DateTime.now().year, DateTime.now().month + 1, 0, 23, 59, 59, 999),
         displayCurrency: 'EGP',
       );
       await SharedDataLayer.instance.store.write(
@@ -585,6 +631,64 @@ void main() {
         'cold_tx_requests=$coldTxRequests, '
         'warm_tx_requests=$warmTxRequests',
       );
+    },
+  );
+
+  testWidgets(
+    'counts non-refund deposit on expense category as received instead of refund',
+    (tester) async {
+      final dio = Dio(BaseOptions(baseUrl: AppConstants.baseUrl));
+      dio.httpClientAdapter = _ScriptedAdapter((options) async {
+        if (options.path.contains(ApiEndpoints.walletTransactions)) {
+          return _jsonBody(
+            _txListJson(
+              transactions: [
+                {
+                  ..._txJson(
+                    id: 1,
+                    title: 'Food Deposit 1',
+                    amount: 100,
+                    type: 'Deposit',
+                  ),
+                  'categoryType': 'Expense',
+                },
+                {
+                  ..._txJson(
+                    id: 2,
+                    title: 'Food Expense',
+                    amount: 100,
+                    type: 'Withdrawal',
+                  ),
+                  'categoryType': 'Expense',
+                },
+                {
+                  ..._txJson(
+                    id: 3,
+                    title: 'Food Deposit 2',
+                    amount: 100,
+                    type: 'Deposit',
+                  ),
+                  'categoryType': 'Expense',
+                },
+              ],
+              totalSpent: 0,
+              totalReceived: 0,
+            ),
+          );
+        }
+        if (options.path.contains('Account')) return _jsonBody([]);
+        if (options.path.contains('Category')) return _jsonBody([]);
+        return _jsonBody({});
+      });
+      ApiService().dioForTesting = dio;
+
+      await tester.pumpWidget(_buildTransactionsApp());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text('Food Deposit 1'), findsOneWidget);
+      expect(find.textContaining('100'), findsWidgets);
+      expect(find.textContaining('200'), findsWidgets);
     },
   );
 }

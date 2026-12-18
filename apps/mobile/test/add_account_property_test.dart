@@ -10,9 +10,10 @@ import 'package:my_wallet/features/wallet/presentation/widgets/add_stocks_crypto
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 
 void main() {
-  Widget buildTestWidget({bool isAr = true}) {
+  Widget buildTestWidget({bool isAr = true, bool ios = false}) {
     return MaterialApp(
       locale: Locale(isAr ? 'ar' : 'en'),
+      theme: ThemeData(platform: ios ? TargetPlatform.iOS : TargetPlatform.android),
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: const [
         AppLocalizations.delegate,
@@ -23,6 +24,24 @@ void main() {
       home: const AddAccountScreen(),
     );
   }
+
+  testWidgets('iOS edge swipe returns one account creation step', (tester) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(buildTestWidget(isAr: false, ios: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cash'));
+    await tester.pumpAndSettle();
+    expect(find.text('Starting Balance'), findsOneWidget);
+
+    await tester.dragFrom(const Offset(5, 400), const Offset(150, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Starting Balance'), findsNothing);
+    expect(find.text('Cash'), findsOneWidget);
+  });
 
   group('Property & Investment in AddAccountScreen', () {
     testWidgets('Tapping property or investment opens 6 categories', (tester) async {
