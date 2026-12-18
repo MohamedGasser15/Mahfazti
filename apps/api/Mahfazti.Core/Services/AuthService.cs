@@ -124,7 +124,7 @@ namespace Mahfazti.Core.Services
                 // Generate tokens
                 var accessToken = await _tokenService.GenerateAccessToken(user);
                 var refreshToken = _tokenService.GenerateRefreshToken();
-                var refreshTokenExpiry = DateTime.UtcNow.AddDays(7);
+                var refreshTokenExpiry = DateTime.UtcNow.AddDays(30);
 
                 // Save refresh token to database
                 await _refreshTokenRepository.SaveRefreshTokenAsync(user.Id.ToString(), refreshToken, refreshTokenExpiry);
@@ -236,7 +236,7 @@ namespace Mahfazti.Core.Services
 
                 var newAccessToken = await _tokenService.GenerateAccessToken(user);
                 var newRefreshToken = _tokenService.GenerateRefreshToken();
-                var newRefreshTokenExpiry = DateTime.UtcNow.AddDays(7);
+                var newRefreshTokenExpiry = DateTime.UtcNow.AddDays(30);
 
                 await _refreshTokenRepository.UpdateRefreshTokenAsync(
                     userId, request.RefreshToken, newRefreshToken, newRefreshTokenExpiry);

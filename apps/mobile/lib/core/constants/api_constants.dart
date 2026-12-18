@@ -109,6 +109,8 @@ class ApiEndpoints {
   static const String walletAddTransaction = 'api/wallet/transactions/add';
   static const String walletUpdateTransaction =
       'api/wallet/transactions/update';
+  static String walletAdjustmentMetadata(int id) =>
+      'api/wallet/transactions/$id/adjustment-metadata';
   static const String walletDeleteTransaction =
       'api/wallet/transactions/delete';
   static const String walletTransfer = 'api/wallet/transfer';

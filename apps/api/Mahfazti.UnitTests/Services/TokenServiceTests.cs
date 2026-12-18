@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.IdentityModel.Tokens;
 using Moq;
 using Mahfazti.Core.Entities;
 using Mahfazti.Core.Services;
@@ -84,6 +85,18 @@ public class TokenServiceTests
 
         Assert.NotNull(token);
         Assert.NotEmpty(token);
+    }
+
+    [Fact]
+    public void GetPrincipalFromExpiredToken_MalformedToken_IsAuthRejection()
+    {
+        var configMock = new Mock<IConfiguration>();
+        configMock.Setup(x => x["Jwt:Key"]).Returns("ThisIsAVeryLongSecretKeyForTestingPurposes123!");
+        var sut = new TokenService(configMock.Object, MockUserManager().Object,
+            _roleManagerMock.Object, _loggerMock.Object);
+
+        Assert.Throws<SecurityTokenException>(() =>
+            sut.GetPrincipalFromExpiredToken("invalid-probe"));
     }
 
     private static Mock<UserManager<ApplicationUser>> MockUserManager()

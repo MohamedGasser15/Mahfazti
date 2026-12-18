@@ -146,6 +146,8 @@ namespace Mahfazti.Core.Services
                 };
 
                 var tokenHandler = new JwtSecurityTokenHandler();
+                if (!tokenHandler.CanReadToken(token))
+                    throw new SecurityTokenException("Invalid token format");
                 var principal = tokenHandler.ValidateToken(token, tokenValidationParameters, out var securityToken);
 
                 if (securityToken is not JwtSecurityToken jwtSecurityToken)

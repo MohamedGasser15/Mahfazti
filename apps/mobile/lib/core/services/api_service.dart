@@ -10,6 +10,13 @@ import 'package:my_wallet/core/utils/shared_prefs.dart';
 
 enum _RefreshOutcome { refreshed, rejected, transientFailure }
 
+class _RefreshResult {
+  final _RefreshOutcome outcome;
+  final DioException? error;
+
+  const _RefreshResult(this.outcome, [this.error]);
+}
+
 class AuthDiagnosticEvent {
   final DateTime timestamp;
   final String method;
@@ -44,7 +51,7 @@ class ApiService {
 
   late Dio _dio;
   bool _hasTestingDio = false;
-  Future<_RefreshOutcome>? _refreshFuture;
+  Future<_RefreshResult>? _refreshFuture;
   bool _isLoggingOut = false;
   final List<AuthDiagnosticEvent> _authDiagnostics = [];
 
@@ -223,7 +230,7 @@ class ApiService {
     return {'success': false, 'message': data.toString()};
   }
 
-  Future<_RefreshOutcome> _refreshTokenSynchronized({
+  Future<_RefreshResult> _refreshTokenSynchronized({
     String? failedAuthorizationHeader,
   }) {
     final currentToken = SharedPrefs.authToken;
@@ -232,14 +239,14 @@ class ApiService {
         failedAuthorizationHeader != null &&
         failedAuthorizationHeader != 'Bearer $currentToken') {
       // Another concurrent request already refreshed the token; retry directly.
-      return Future.value(_RefreshOutcome.refreshed);
+      return Future.value(const _RefreshResult(_RefreshOutcome.refreshed));
     }
 
     if (_refreshFuture != null) {
       return _refreshFuture!;
     }
 
-    final completer = Completer<_RefreshOutcome>();
+    final completer = Completer<_RefreshResult>();
     _refreshFuture = completer.future;
 
     () async {
@@ -252,7 +259,9 @@ class ApiService {
             refreshToken == null ||
             refreshToken.isEmpty) {
           if (kDebugMode) {
-            debugPrint('ApiService: refresh skipped (missing local token pair)');
+            debugPrint(
+              'ApiService: refresh skipped (missing local token pair)',
+            );
           }
           _recordAuthDiagnostic(
             method: 'POST',
@@ -261,7 +270,7 @@ class ApiService {
             refreshOutcome: 'rejected',
             reason: 'access_or_refresh_token_missing',
           );
-          completer.complete(_RefreshOutcome.rejected);
+          completer.complete(const _RefreshResult(_RefreshOutcome.rejected));
           return;
         }
 
@@ -298,11 +307,13 @@ class ApiService {
               if (kDebugMode) {
                 debugPrint('ApiService: token refresh succeeded');
               }
-              completer.complete(_RefreshOutcome.refreshed);
+              completer.complete(
+                const _RefreshResult(_RefreshOutcome.refreshed),
+              );
               return;
             }
           }
-          completer.complete(_RefreshOutcome.rejected);
+          completer.complete(const _RefreshResult(_RefreshOutcome.rejected));
           return;
         }
 
@@ -316,7 +327,7 @@ class ApiService {
             refreshOutcome: 'rejected',
             reason: 'refresh_endpoint_rejected',
           );
-          completer.complete(_RefreshOutcome.rejected);
+          completer.complete(const _RefreshResult(_RefreshOutcome.rejected));
         } else {
           _recordAuthDiagnostic(
             method: 'POST',
@@ -326,7 +337,16 @@ class ApiService {
             refreshOutcome: 'transientFailure',
             reason: 'refresh_endpoint_transient_status',
           );
-          completer.complete(_RefreshOutcome.transientFailure);
+          completer.complete(
+            _RefreshResult(
+              _RefreshOutcome.transientFailure,
+              DioException(
+                requestOptions: refreshRes.requestOptions,
+                response: refreshRes,
+                type: DioExceptionType.badResponse,
+              ),
+            ),
+          );
         }
       } on DioException catch (e) {
         final status = e.response?.statusCode;
@@ -350,9 +370,12 @@ class ApiService {
               : 'refresh_dio_transient_error',
         );
         completer.complete(
-          isExplicitAuthRejection
-              ? _RefreshOutcome.rejected
-              : _RefreshOutcome.transientFailure,
+          _RefreshResult(
+            isExplicitAuthRejection
+                ? _RefreshOutcome.rejected
+                : _RefreshOutcome.transientFailure,
+            isExplicitAuthRejection ? null : e,
+          ),
         );
       } catch (e) {
         if (kDebugMode) {
@@ -365,7 +388,9 @@ class ApiService {
           refreshOutcome: 'transientFailure',
           reason: 'refresh_unexpected_exception',
         );
-        completer.complete(_RefreshOutcome.transientFailure);
+        completer.complete(
+          const _RefreshResult(_RefreshOutcome.transientFailure),
+        );
       } finally {
         Future.microtask(() {
           _refreshFuture = null;
@@ -380,7 +405,16 @@ class ApiService {
     String method = 'SESSION',
     String path = '',
     String reason = 'auth_rejected',
+    String? expectedAuthorizationHeader,
+    String? expectedRefreshToken,
   }) async {
+    // A response for an older session must never clear credentials that were
+    // refreshed (or replaced by a new login) while the request was in flight.
+    if (expectedAuthorizationHeader != null &&
+        expectedAuthorizationHeader != 'Bearer ${SharedPrefs.authToken}') {
+      return;
+    }
+    if (expectedRefreshToken != SharedPrefs.refreshToken) return;
     if (_isLoggingOut) return;
     _isLoggingOut = true;
 
@@ -394,14 +428,13 @@ class ApiService {
     );
 
     try {
-      await OfflineSessionService.clearActiveUserCache();
       await SharedPrefs.removeAuthToken();
       await SharedPrefs.removeRefreshToken();
-      await SharedPrefs.removeUserData();
-
       if (NavigationService.context != null) {
         NavigationService.navigateAndRemoveUntil(AppRoutes.email);
       }
+      await OfflineSessionService.clearActiveUserCache();
+      await SharedPrefs.removeUserData();
     } finally {
       _isLoggingOut = false;
     }
@@ -461,11 +494,12 @@ class _AuthRefreshInterceptor extends Interceptor {
       if (requiresAuth && !skipAuthRefresh && !isAuthEndpoint && !isRetry) {
         final failedAuthHeader =
             error.requestOptions.headers['Authorization'] as String?;
-        final outcome = await _api._refreshTokenSynchronized(
+        final failedRefreshToken = SharedPrefs.refreshToken;
+        final result = await _api._refreshTokenSynchronized(
           failedAuthorizationHeader: failedAuthHeader,
         );
 
-        if (outcome == _RefreshOutcome.refreshed) {
+        if (result.outcome == _RefreshOutcome.refreshed) {
           final newAccess = SharedPrefs.authToken;
           if (newAccess != null && newAccess.isNotEmpty) {
             try {
@@ -492,18 +526,24 @@ class _AuthRefreshInterceptor extends Interceptor {
                       return handler.resolve(secondResponse);
                     } on DioException catch (secondError) {
                       if (secondError.response?.statusCode == 401) {
-                        await _api._handleAuthFailure(
+                        _api._recordAuthDiagnostic(
                           method: error.requestOptions.method,
                           path: path,
+                          statusCode: 401,
+                          failureType: 'protected_request_rejected',
+                          refreshOutcome: 'refreshed',
                           reason: 'second_retry_401',
                         );
                       }
                       return handler.next(secondError);
                     }
                   }
-                  await _api._handleAuthFailure(
+                  _api._recordAuthDiagnostic(
                     method: error.requestOptions.method,
                     path: path,
+                    statusCode: 401,
+                    failureType: 'protected_request_rejected',
+                    refreshOutcome: 'refreshed',
                     reason: 'retry_401_after_refresh',
                   );
                 }
@@ -512,12 +552,14 @@ class _AuthRefreshInterceptor extends Interceptor {
               return handler.next(error);
             }
           }
-        } else if (outcome == _RefreshOutcome.rejected) {
+        } else if (result.outcome == _RefreshOutcome.rejected) {
           // Only clear session & redirect on explicit auth rejection, never on transient network errors.
           await _api._handleAuthFailure(
             method: error.requestOptions.method,
             path: path,
             reason: 'refresh_rejected',
+            expectedAuthorizationHeader: failedAuthHeader,
+            expectedRefreshToken: failedRefreshToken,
           );
         } else {
           _api._recordAuthDiagnostic(
@@ -528,6 +570,13 @@ class _AuthRefreshInterceptor extends Interceptor {
             refreshOutcome: 'transientFailure',
             reason: 'session_preserved_on_network_error',
           );
+          // The protected request returned 401 because its access token
+          // expired. If refresh failed temporarily, surface that failure to
+          // SWR so cached data stays visible and a retry can refresh later.
+          // Returning the original 401 falsely looks like a rejected session.
+          if (result.error != null) {
+            return handler.next(result.error!);
+          }
         }
       }
     }
