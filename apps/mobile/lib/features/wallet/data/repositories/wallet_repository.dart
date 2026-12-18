@@ -161,6 +161,128 @@ class WalletRepository {
     );
   }
 
+  /// Reads the locally cached Home payload for the given scope without hitting
+  /// the network.
+  Future<ResourceState<WalletHomeData>> readCachedHomeData({
+    int? accountId,
+    DateTime? fromDate,
+    DateTime? toDate,
+    String? displayCurrency,
+  }) {
+    final scope = homeScope(
+      accountId: accountId,
+      fromDate: fromDate,
+      toDate: toDate,
+      displayCurrency: displayCurrency,
+    );
+    return _dataLayer.readLocal<WalletHomeData>(
+      scope,
+      WalletHomeData.fromJson,
+    );
+  }
+
+  /// Opportunistically warms up Home cache for a single [accountId] scope at
+  /// [RequestPriority.low] without disturbing active requests or UI state.
+  Future<void> prefetchHomeData({
+    int? accountId,
+    DateTime? fromDate,
+    DateTime? toDate,
+    String? displayCurrency,
+    bool Function()? shouldContinue,
+  }) async {
+    if (runtimeType != WalletRepository) return;
+    if (shouldContinue != null && !shouldContinue()) return;
+
+    final scope = homeScope(
+      accountId: accountId,
+      fromDate: fromDate,
+      toDate: toDate,
+      displayCurrency: displayCurrency,
+    );
+
+    final cached = await _dataLayer.readLocal<WalletHomeData>(
+      scope,
+      WalletHomeData.fromJson,
+    );
+    if (cached.hasData && cached.freshness == ResourceFreshness.cachedFresh) {
+      return;
+    }
+    if (shouldContinue != null && !shouldContinue()) return;
+
+    try {
+      await _dataLayer.coordinator.schedule<WalletHomeData>(
+        key: scope.dedupKey,
+        priority: RequestPriority.low,
+        fetcher: () async {
+          if (shouldContinue != null && !shouldContinue()) {
+            throw StateError('Prefetch cancelled');
+          }
+          final fresh = await _fetchHomeDataFromApi(
+            accountId: accountId,
+            fromDate: fromDate,
+            toDate: toDate,
+          );
+          final now = DateTime.now().toUtc();
+          final completeness = fresh.balance.isConversionComplete
+              ? CacheCompleteness.complete
+              : CacheCompleteness.partial;
+          await _dataLayer.store.write(
+            scope,
+            CacheEnvelope(
+              userScope: scope.userScope,
+              scopeKey: scope.storageKey,
+              resource: scope.resource,
+              accountId: scope.accountId,
+              periodKey: scope.periodKey,
+              displayCurrency: scope.displayCurrency,
+              updatedAt: now,
+              dirty: false,
+              completeness: completeness,
+              missingFields: fresh.balance.unconvertedCurrencies,
+              data: fresh.toJson(),
+            ),
+          );
+          return fresh;
+        },
+      );
+    } catch (_) {
+      // Background prefetch is opportunistic and must never surface errors.
+    }
+  }
+
+  /// Sequentially prefetches at most [maxTargets] adjacent account Home scopes
+  /// (concurrency = 1 for prefetch) using [RequestCoordinator] + [DataScope].
+  Future<void> prefetchAdjacentHomeData({
+    required List<int?> targetAccountIds,
+    DateTime? fromDate,
+    DateTime? toDate,
+    String? displayCurrency,
+    bool Function()? shouldContinue,
+    int maxTargets = 2,
+  }) async {
+    if (maxTargets <= 0 || targetAccountIds.isEmpty) return;
+
+    final seen = <int?>{};
+    final bounded = <int?>[];
+    for (final id in targetAccountIds) {
+      if (seen.add(id)) {
+        bounded.add(id);
+        if (bounded.length >= maxTargets) break;
+      }
+    }
+
+    for (final accountId in bounded) {
+      if (shouldContinue != null && !shouldContinue()) return;
+      await prefetchHomeData(
+        accountId: accountId,
+        fromDate: fromDate,
+        toDate: toDate,
+        displayCurrency: displayCurrency,
+        shouldContinue: shouldContinue,
+      );
+    }
+  }
+
   Stream<ResourceState<TransactionListResponse>> loadTransactionsSwr({
     int page = 1,
     int pageSize = 20,
@@ -838,6 +960,60 @@ class WalletRepository {
     } catch (e) {
       throw Exception('Failed to update transaction: $e');
     }
+  }
+
+  Future<WalletTransaction> updateBalanceAdjustmentMetadata(
+    WalletTransaction original, {
+    required String title,
+    required String description,
+    required DateTime transactionDate,
+  }) async {
+    if (!original.isBalanceAdjustment) {
+      throw ArgumentError('Transaction is not a balance adjustment');
+    }
+    final WalletTransaction updated;
+    try {
+      updated = _useMock
+          ? await MockBackendEngine.instance.updateBalanceAdjustmentMetadata(
+              id: original.id,
+              title: title,
+              description: description,
+              transactionDate: transactionDate,
+            )
+          : WalletTransaction.fromJson(
+              (await _apiService.put(
+                ApiEndpoints.walletAdjustmentMetadata(original.id),
+                {
+                  'title': title.trim(),
+                  'description': description.trim(),
+                  'transactionDate': transactionDate.toUtc().toIso8601String(),
+                },
+                requiresAuth: true,
+              ))
+                  .data,
+            );
+    } on DioException catch (error) {
+      throw Exception(ApiErrorHandler.getErrorMessage(error));
+    }
+    await _dataLayer.invalidation.invalidateAfterTransactionMutation(
+      userScope: _currentUserScope,
+      accountId: updated.accountId,
+      toAccountId: updated.toAccountId,
+      transactionDate: updated.transactionDate,
+      previousAccountId: original.accountId,
+      previousToAccountId: original.toAccountId,
+      previousTransactionDate: original.transactionDate,
+    );
+    WalletDataSyncService.notifyTransactionMutation(
+      WalletDataMutationEvent(
+        kind: WalletMutationKind.updated,
+        transaction: updated,
+        previousAccountId: original.accountId,
+        previousToAccountId: original.toAccountId,
+        previousDate: original.transactionDate,
+      ),
+    );
+    return updated;
   }
 
   Future<bool> transferFunds({

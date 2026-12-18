@@ -809,6 +809,18 @@ class AccountRepository {
           list[i] = list[i].copyWith(isMain: false);
         }
       }
+      if (created.isLiquidPaymentAccount &&
+          account.initialFinancialAccountId != null) {
+        final sourceIndex = list.indexWhere(
+          (item) => item.id == account.initialFinancialAccountId,
+        );
+        if (sourceIndex >= 0) {
+          final source = list[sourceIndex];
+          list[sourceIndex] = source.copyWith(
+            balance: source.balance - created.balance,
+          );
+        }
+      }
       list.add(created);
       await _cacheLocalAccounts(list);
 
@@ -821,7 +833,10 @@ class AccountRepository {
     }
   }
 
-  Future<AccountItem> updateAccount(AccountItem account) async {
+  Future<AccountItem> updateAccount(
+    AccountItem account, {
+    String? adjustmentSourceAccountId,
+  }) async {
     final requestScope = WalletCacheService.resolveCurrentUserScope();
     final intId = int.tryParse(account.id);
     if (_useMock || intId == null) {
@@ -945,7 +960,9 @@ class AccountRepository {
         'metalPurchasePricePerGram': account.metalPurchasePricePerGram,
         'metalPurchaseDate': account.metalPurchaseDate?.toIso8601String(),
         'autoUpdateMetalPrice': account.autoUpdateMetalPrice,
-        'initialFinancialAccountId': account.initialFinancialAccountId,
+        'initialFinancialAccountId': account.isLiquidPaymentAccount
+            ? int.tryParse(adjustmentSourceAccountId ?? '')
+            : account.initialFinancialAccountId,
         'manualSellingPricePerGram': account.manualSellingPricePerGram,
         'useManualSellingPrice': account.useManualSellingPrice,
         'propertyCategory': account.propertyCategory,

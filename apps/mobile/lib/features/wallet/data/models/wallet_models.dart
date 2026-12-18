@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
 
 class WalletHomeData extends Equatable {
   final WalletBalance balance;
@@ -129,7 +130,6 @@ class WalletTransaction extends Equatable {
   final int? categoryId;
   final String? categoryNameAr;
   final String? categoryNameEn;
-  final String? categoryType;
   final bool isRecurring;
   final String? recurringInterval;
   final DateTime? recurringEndDate;
@@ -158,7 +158,6 @@ class WalletTransaction extends Equatable {
     this.categoryId,
     this.categoryNameAr,
     this.categoryNameEn,
-    this.categoryType,
     this.isRecurring = false,
     this.recurringInterval,
     this.recurringEndDate,
@@ -193,7 +192,6 @@ class WalletTransaction extends Equatable {
       categoryId: json['categoryId'],
       categoryNameAr: json['categoryNameAr'],
       categoryNameEn: json['categoryNameEn'],
-      categoryType: json['categoryType'],
       isRecurring: json['isRecurring'] ?? false,
       recurringInterval: json['recurringInterval'],
       recurringEndDate: json['recurringEndDate'] != null
@@ -230,7 +228,6 @@ class WalletTransaction extends Equatable {
     if (categoryId != null) 'categoryId': categoryId,
     if (categoryNameAr != null) 'categoryNameAr': categoryNameAr,
     if (categoryNameEn != null) 'categoryNameEn': categoryNameEn,
-    if (categoryType != null) 'categoryType': categoryType,
     'isRecurring': isRecurring,
     if (recurringInterval != null) 'recurringInterval': recurringInterval,
     if (recurringEndDate != null)
@@ -255,8 +252,99 @@ class WalletTransaction extends Equatable {
   bool get isWithdrawal =>
       type.toLowerCase() == 'withdrawal' || type.toLowerCase() == 'expense';
   bool get isTransfer => type.toLowerCase() == 'transfer';
+  bool get isOpeningBalance => hasExactTag(tags, 'opening_balance');
+  bool get isBalanceAdjustment =>
+      isOpeningBalance || hasExactTag(tags, 'balance_adjustment');
   bool get isCreditCardRepayment =>
       isTransfer && (tags?.toLowerCase().contains('cc_repayment') ?? false);
+
+  static const Set<String> _defaultAdjustmentTitles = {
+    'initial balance',
+    'رصيد افتتاحي',
+    'balance adjustment',
+    'تسوية رصيد',
+  };
+
+  static const Set<String> _defaultTransferTitles = {
+    'transfer between accounts',
+    'تحويل بين الحسابات',
+    'account transfer',
+    'تحويل حساب',
+    'transfer',
+    'تحويل',
+  };
+
+  String localizedCategoryName(AppLocalizations l10n, String languageCode) {
+    if (isBalanceAdjustment) {
+      return l10n.balanceAdjustmentCategory;
+    }
+    return languageCode == 'ar'
+        ? (categoryNameAr ?? categoryNameEn ?? '')
+        : (categoryNameEn ?? categoryNameAr ?? '');
+  }
+
+  bool _matchesCategoryName(String value) {
+    final normalized = value.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+    final en = categoryNameEn?.trim().toLowerCase() ?? '';
+    final ar = categoryNameAr?.trim().toLowerCase() ?? '';
+    return (en.isNotEmpty && normalized == en) ||
+        (ar.isNotEmpty && normalized == ar);
+  }
+
+  String localizedDisplayTitle(
+    AppLocalizations l10n,
+    String languageCode, {
+    bool preferDescription = false,
+  }) {
+    final trimmedTitle = title.trim();
+    if (isBalanceAdjustment) {
+      if (trimmedTitle.isNotEmpty &&
+          !_defaultAdjustmentTitles.contains(trimmedTitle.toLowerCase())) {
+        return trimmedTitle;
+      }
+      return isOpeningBalance
+          ? l10n.initialBalanceTitle
+          : l10n.balanceAdjustmentTitle;
+    }
+
+    final raw = (preferDescription && (description?.trim().isNotEmpty ?? false))
+        ? description!.trim()
+        : trimmedTitle;
+
+    if (isTransfer &&
+        (raw.isEmpty || _defaultTransferTitles.contains(raw.toLowerCase()))) {
+      return l10n.transferBetweenAccounts;
+    }
+
+    final catName = localizedCategoryName(l10n, languageCode);
+    if (raw.isEmpty || _matchesCategoryName(raw)) {
+      return catName.isNotEmpty ? catName : raw;
+    }
+    return raw;
+  }
+
+  bool shouldShowCategorySubtitle(
+    AppLocalizations l10n,
+    String languageCode, {
+    bool preferDescription = false,
+    bool requireDescriptionForSubtitle = false,
+  }) {
+    if (isBalanceAdjustment) return true;
+    final catName = localizedCategoryName(l10n, languageCode).trim();
+    if (catName.isEmpty) return false;
+    if (requireDescriptionForSubtitle && (description?.trim().isEmpty ?? true)) {
+      return false;
+    }
+    final raw = (preferDescription && (description?.trim().isNotEmpty ?? false))
+        ? description!.trim()
+        : title.trim();
+    if (raw.isEmpty || _matchesCategoryName(raw)) return false;
+    if (isTransfer && _defaultTransferTitles.contains(raw.toLowerCase())) {
+      return false;
+    }
+    return true;
+  }
 
   /// Stored card-currency units per 1 source-currency unit (e.g. 50 EGP per 1 USD).
   double get effectiveCardPerSourceRate {
@@ -326,7 +414,6 @@ class WalletTransaction extends Equatable {
     categoryId,
     categoryNameAr,
     categoryNameEn,
-    categoryType,
     isRecurring,
     recurringInterval,
     recurringEndDate,
@@ -530,4 +617,22 @@ class CategorySummary extends Equatable {
     refundTotal,
     count,
   ];
+}
+
+/// Checks whether [tags] contains [expectedTag] as an exact token separated by
+/// commas, semicolons, or whitespace (case-insensitive).
+bool hasExactTag(String? tags, String expectedTag) {
+  if (tags == null || tags.trim().isEmpty) return false;
+  final target = expectedTag.trim().toLowerCase();
+  if (target.isEmpty) return false;
+  return tags
+      .split(RegExp(r'[,;\s]+'))
+      .any((token) => token.trim().toLowerCase() == target);
+}
+
+/// Returns true only when [tx] is a Deposit/Income transaction carrying an
+/// explicit `refund` tag token.
+bool isExplicitRefundTransaction(WalletTransaction tx) {
+  final t = tx.type.toLowerCase();
+  return (t == 'deposit' || t == 'income') && hasExactTag(tx.tags, 'refund');
 }
