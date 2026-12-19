@@ -1,7 +1,10 @@
 // features/settings/presentation/screens/settings_screen.dart
 import 'dart:ui' as ui;
+import 'dart:io';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
+import 'package:my_wallet/core/themes/ios_system_colors.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/settings/presentation/widgets/settings_content.dart';
 
@@ -26,9 +29,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDarkMode
-        ? const Color(0xFF09090B)
-        : const Color(0xFFF8F8FA);
+    final bgColor = Platform.isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.systemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF09090B) : const Color(0xFFF8F8FA));
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -96,11 +102,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   sigmaY: 20.0 * progress,
                 ),
                 child: Container(
-                  color:
-                      (isDarkMode
-                              ? const Color(0xFF09090B)
-                              : const Color(0xFFF8F8FA))
-                          .withValues(alpha: 0.82 * progress),
+                  color: bgColor.withValues(alpha: 0.82 * progress),
                 ),
               ),
             );

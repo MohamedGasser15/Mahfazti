@@ -13,6 +13,7 @@ import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
+import 'package:my_wallet/core/themes/ios_system_colors.dart';
 import 'package:my_wallet/core/utils/navigation_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
@@ -143,7 +144,8 @@ class CategoriesManagementScreen extends StatefulWidget {
     if (icon == Icons.savings_rounded || icon == Icons.savings) {
       return 'archivebox.fill';
     }
-    if (icon == Icons.account_balance_rounded || icon == Icons.account_balance) {
+    if (icon == Icons.account_balance_rounded ||
+        icon == Icons.account_balance) {
       return 'building.columns';
     }
     if (icon == Icons.credit_card_rounded ||
@@ -162,7 +164,8 @@ class CategoriesManagementScreen extends StatefulWidget {
         icon == Icons.currency_exchange) {
       return 'arrow.left.arrow.right';
     }
-    if (icon == Icons.monetization_on_rounded || icon == Icons.monetization_on) {
+    if (icon == Icons.monetization_on_rounded ||
+        icon == Icons.monetization_on) {
       return 'dollarsign.circle.fill';
     }
     if (icon == Icons.two_wheeler_rounded || icon == Icons.two_wheeler) {
@@ -198,11 +201,7 @@ class CategoriesManagementScreen extends StatefulWidget {
   static Future<void> showAddCategoryModal({
     required BuildContext context,
     required bool isDarkMode,
-    void Function(
-      String name,
-      int iconIndex,
-      BuildContext sheetContext,
-    )?
+    void Function(String name, int iconIndex, BuildContext sheetContext)?
     onSave,
     void Function(
       String name,
@@ -555,10 +554,7 @@ class _CategoriesManagementScreenState
     } catch (_) {}
 
     _categoriesSwrSub = _categoryRepository
-        .loadCategoriesSwr(
-          priority: RequestPriority.high,
-          forceRefresh: false,
-        )
+        .loadCategoriesSwr(priority: RequestPriority.high, forceRefresh: false)
         .listen(
           (state) {
             if (!mounted ||
@@ -1109,10 +1105,8 @@ class _CategoriesManagementScreenState
               final isDark = Theme.of(context).brightness == Brightness.dark;
               final groupName =
                   _groups.where((g) => g.id == groupId).firstOrNull?.name ??
-                  (isAr ? 'المجموعة' : 'Group');
-              final title = isAr
-                  ? 'تعارض مع حد المجموعة'
-                  : 'Exceeds group budget';
+                  (context.l10n.group);
+              final title = context.l10n.exceedsGroupBudget;
               final message = isAr
                   ? 'مجموع حدود الفئات داخل "$groupName" (${projectedSum.toStringAsFixed(0)}) أصبح أعلى من حد المجموعة (${groupCap.toStringAsFixed(0)}).'
                   : 'Category limits in "$groupName" (${projectedSum.toStringAsFixed(0)}) exceed the group limit (${groupCap.toStringAsFixed(0)}).';
@@ -1295,21 +1289,66 @@ class _CategoriesManagementScreenState
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final bgColor = isDarkMode
-        ? const Color(0xFF09090B)
-        : const Color(0xFFF8F8FA);
-    final cardBg = isDarkMode ? const Color(0xFF141418) : Colors.white;
-    final borderColor = isDarkMode
-        ? const Color(0xFF27272A)
-        : const Color(0xFFE4E4E7);
-    final dividerColor = isDarkMode
-        ? const Color(0xFF27272A)
-        : const Color(0xFFF1F1F5);
+    final bgColor = Platform.isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.systemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF09090B) : const Color(0xFFF8F8FA));
+    final cardBg = Platform.isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.secondarySystemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF141418) : Colors.white);
+    final borderColor = Platform.isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.separator)
+        : (isDarkMode ? const Color(0xFF27272A) : const Color(0xFFE4E4E7));
+    final dividerColor = Platform.isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.separator)
+        : (isDarkMode ? const Color(0xFF27272A) : const Color(0xFFF1F1F5));
     final chevronColor = isDarkMode
         ? const Color(0xFF52525B)
         : const Color(0xFFD4D4D8);
 
     final categories = _filteredCategories;
+    final groupsForDisplay = _groups.toList();
+    if (_sortMode != 'default') {
+      final groupCounts = <String, int>{};
+      for (final category in categories) {
+        final groupId = _categoryGroupMap[category.id];
+        if (groupId != null) {
+          groupCounts[groupId] = (groupCounts[groupId] ?? 0) +
+              (_categoryExpenseCounts[category.id] ?? 0);
+        }
+      }
+      final originalOrder = <String, int>{
+        for (var i = 0; i < _groups.length; i++) _groups[i].id: i,
+      };
+      groupsForDisplay.sort((a, b) {
+        int comparison;
+        switch (_sortMode) {
+          case 'mostUsed':
+            comparison = (groupCounts[b.id] ?? 0).compareTo(
+              groupCounts[a.id] ?? 0,
+            );
+            break;
+          case 'leastUsed':
+            comparison = (groupCounts[a.id] ?? 0).compareTo(
+              groupCounts[b.id] ?? 0,
+            );
+            break;
+          case 'az':
+            comparison = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+            break;
+          default:
+            comparison = 0;
+        }
+        return comparison != 0
+            ? comparison
+            : (originalOrder[a.id] ?? 0).compareTo(originalOrder[b.id] ?? 0);
+      });
+    }
 
     final listPadding = EdgeInsets.only(
       top: 12,
@@ -1469,15 +1508,13 @@ class _CategoriesManagementScreenState
               )
             : GlassContentUnavailableView(
                 icon: CupertinoIcons.line_horizontal_3_decrease_circle,
-                title: isRtl
-                    ? 'لا توجد فئات مطابقة'
-                    : 'No matching categories',
-                actionLabel: isRtl ? 'عرض الكل' : 'Show All',
+                title: context.l10n.noMatchingCategories,
+                actionLabel: context.l10n.showAll,
                 onAction: () => setState(() => _usageFilter = 'all'),
               ),
       ] else ...[
         // Grouped mode (When user has created one or more groups)
-        for (final group in _groups) ...[
+        for (final group in groupsForDisplay) ...[
           if ((_usageFilter == 'all' && _searchQuery.trim().isEmpty) ||
               categories.any((c) => _categoryGroupMap[c.id] == group.id)) ...[
             Builder(
@@ -1493,36 +1530,139 @@ class _CategoriesManagementScreenState
                 final isCollapsed = _collapsedGroupIds.contains(group.id);
 
                 return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Group Header
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutCubic,
-                    padding: isCollapsed
-                        ? const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 11,
-                          )
-                        : const EdgeInsetsDirectional.only(
-                            start: 6,
-                            end: 4,
-                            top: 8,
-                            bottom: 8,
-                          ),
-                    decoration: BoxDecoration(
-                      color: isCollapsed ? cardBg : Colors.transparent,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: isCollapsed ? borderColor : Colors.transparent,
-                        width: 1,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Group Header
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      padding: isCollapsed
+                          ? const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 11,
+                            )
+                          : const EdgeInsetsDirectional.only(
+                              start: 6,
+                              end: 4,
+                              top: 8,
+                              bottom: 8,
+                            ),
+                      decoration: BoxDecoration(
+                        color: isCollapsed ? cardBg : Colors.transparent,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Platform.isIOS
+                            ? null
+                            : Border.all(
+                                color: isCollapsed
+                                    ? borderColor
+                                    : Colors.transparent,
+                                width: 1,
+                              ),
                       ),
-                    ),
-                    child: Row(
-                      children: [
-                        // Leading: Icon + Group Name + Collapse Indicator (tappable to collapse/expand)
-                        Expanded(
-                          child: GestureDetector(
+                      child: Row(
+                        children: [
+                          // Leading: Icon + Group Name + Collapse Indicator (tappable to collapse/expand)
+                          Expanded(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                setState(() {
+                                  if (isCollapsed) {
+                                    _collapsedGroupIds.remove(group.id);
+                                  } else {
+                                    _collapsedGroupIds.add(group.id);
+                                  }
+                                });
+                              },
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      color:
+                                          (isDarkMode
+                                                  ? Colors.white
+                                                  : Colors.black)
+                                              .withValues(alpha: 0.06),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color:
+                                            (isDarkMode
+                                                    ? Colors.white
+                                                    : Colors.black)
+                                                .withValues(
+                                                  alpha: isDarkMode
+                                                      ? 0.14
+                                                      : 0.10,
+                                                ),
+                                        width: 1,
+                                      ),
+                                    ),
+                                    child: Center(
+                                      child: Icon(
+                                        icon,
+                                        size: 15,
+                                        color: isDarkMode
+                                            ? Colors.white
+                                            : const Color(0xFF09090B),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Flexible(
+                                    child: Text(
+                                      group.localizedName(
+                                        Localizations.localeOf(
+                                              context,
+                                            ).languageCode ==
+                                            'ar',
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: -0.2,
+                                        color: isDarkMode
+                                            ? Colors.white
+                                            : const Color(0xFF09090B),
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: group.color,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  AnimatedRotation(
+                                    turns: isCollapsed
+                                        ? (isRtl ? 0.25 : -0.25)
+                                        : 0.0,
+                                    duration: const Duration(milliseconds: 200),
+                                    curve: Curves.easeInOut,
+                                    child: Icon(
+                                      CupertinoIcons.chevron_down,
+                                      size: 13,
+                                      color: isDarkMode
+                                          ? Colors.grey[400]
+                                          : Colors.grey[600],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+
+                          // Far right: Count badge
+                          GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onTap: () {
                               HapticFeedback.selectionClick();
@@ -1534,175 +1674,96 @@ class _CategoriesManagementScreenState
                                 }
                               });
                             },
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 28,
-                                  height: 28,
-                                  decoration: BoxDecoration(
-                                    color: group.color.withValues(
-                                      alpha: isDarkMode ? 0.22 : 0.14,
-                                    ),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: group.color.withValues(
-                                        alpha: 0.50,
-                                      ),
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: Center(
-                                    child: Icon(
-                                      icon,
-                                      size: 15,
-                                      color: group.color,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Flexible(
-                                  child: Text(
-                                    group.localizedName(
-                                      Localizations.localeOf(
-                                            context,
-                                          ).languageCode ==
-                                          'ar',
-                                    ),
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: -0.2,
-                                      color: isDarkMode
-                                          ? Colors.white
-                                          : const Color(0xFF09090B),
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                AnimatedRotation(
-                                  turns: isCollapsed
-                                      ? (isRtl ? 0.25 : -0.25)
-                                      : 0.0,
-                                  duration: const Duration(milliseconds: 200),
-                                  curve: Curves.easeInOut,
-                                  child: Icon(
-                                    CupertinoIcons.chevron_down,
-                                    size: 13,
-                                    color: isDarkMode
-                                        ? Colors.grey[400]
-                                        : Colors.grey[600],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-
-                        // Far right: Count badge
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            setState(() {
-                              if (isCollapsed) {
-                                _collapsedGroupIds.remove(group.id);
-                              } else {
-                                _collapsedGroupIds.add(group.id);
-                              }
-                            });
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isDarkMode
-                                  ? Colors.white.withValues(alpha: 0.08)
-                                  : const Color(
-                                      0xFF09090B,
-                                    ).withValues(alpha: 0.05),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              isRtl
-                                  ? '${groupCats.length} ${groupCats.length == 1 ? 'فئة' : 'فئات'}'
-                                  : '${groupCats.length} ${groupCats.length == 1 ? 'category' : 'categories'}',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3.5,
+                              ),
+                              decoration: BoxDecoration(
                                 color: isDarkMode
-                                    ? Colors.grey[400]
-                                    : Colors.grey[600],
+                                    ? Colors.white.withValues(alpha: 0.08)
+                                    : const Color(
+                                        0xFF09090B,
+                                      ).withValues(alpha: 0.05),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                isRtl
+                                    ? '${groupCats.length} ${groupCats.length == 1 ? 'فئة' : 'فئات'}'
+                                    : '${groupCats.length} ${groupCats.length == 1 ? 'category' : 'categories'}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDarkMode
+                                      ? Colors.grey[400]
+                                      : Colors.grey[600],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
+                          const SizedBox(width: 6),
 
-                        // 3-dots button on far right
-                        GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () =>
-                              _showGroupOptionsMenu(context, group, isDarkMode),
-                          child: Container(
-                            width: 32,
-                            height: 32,
-                            decoration: BoxDecoration(
-                              color: isDarkMode
-                                  ? Colors.white.withValues(alpha: 0.06)
-                                  : const Color(
-                                      0xFF09090B,
-                                    ).withValues(alpha: 0.04),
-                              shape: BoxShape.circle,
+                          // 3-dots button on far right
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _showGroupOptionsMenu(
+                              context,
+                              group,
+                              isDarkMode,
                             ),
-                            child: Center(
-                              child: Icon(
-                                Icons.more_horiz_rounded,
-                                size: 18,
+                            child: Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
                                 color: isDarkMode
-                                    ? Colors.grey[300]
-                                    : Colors.grey[700],
+                                    ? Colors.white.withValues(alpha: 0.06)
+                                    : const Color(
+                                        0xFF09090B,
+                                      ).withValues(alpha: 0.04),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Center(
+                                child: Icon(
+                                  Icons.more_horiz_rounded,
+                                  size: 18,
+                                  color: isDarkMode
+                                      ? Colors.grey[300]
+                                      : Colors.grey[700],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
 
-                  // Collapsible Categories Card
-                  AnimatedCrossFade(
-                    firstChild: const SizedBox(
-                      width: double.infinity,
-                      height: 0,
+                    // Collapsible Categories Card
+                    AnimatedCrossFade(
+                      firstChild: const SizedBox(
+                        width: double.infinity,
+                        height: 0,
+                      ),
+                      secondChild: _buildCategoriesCard(
+                        groupCats,
+                        isDarkMode: isDarkMode,
+                        cardBg: cardBg,
+                        borderColor: borderColor,
+                        chevronColor: chevronColor,
+                        dividerColor: dividerColor,
+                        isRtl: isRtl,
+                        emptyMessage: context.l10n.noCategoriesInThisGroupYet,
+                      ),
+                      crossFadeState: isCollapsed
+                          ? CrossFadeState.showFirst
+                          : CrossFadeState.showSecond,
+                      duration: const Duration(milliseconds: 220),
+                      sizeCurve: Curves.easeInOutCubic,
                     ),
-                    secondChild: _buildCategoriesCard(
-                      groupCats,
-                      isDarkMode: isDarkMode,
-                      cardBg: cardBg,
-                      borderColor: borderColor,
-                      chevronColor: chevronColor,
-                      dividerColor: dividerColor,
-                      isRtl: isRtl,
-                      emptyMessage: isRtl
-                          ? 'لا توجد فئات في هذه المجموعة بعد'
-                          : 'No categories in this group yet',
-                    ),
-                    crossFadeState: isCollapsed
-                        ? CrossFadeState.showFirst
-                        : CrossFadeState.showSecond,
-                    duration: const Duration(milliseconds: 220),
-                    sizeCurve: Curves.easeInOutCubic,
-                  ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 14),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 14),
           ],
         ],
 
@@ -1726,10 +1787,7 @@ class _CategoriesManagementScreenState
                   duration: const Duration(milliseconds: 200),
                   curve: Curves.easeOutCubic,
                   padding: isUngroupedCollapsed
-                      ? const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        )
+                      ? const EdgeInsets.symmetric(horizontal: 14, vertical: 11)
                       : const EdgeInsetsDirectional.only(
                           start: 6,
                           end: 4,
@@ -1739,12 +1797,14 @@ class _CategoriesManagementScreenState
                   decoration: BoxDecoration(
                     color: isUngroupedCollapsed ? cardBg : Colors.transparent,
                     borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: isUngroupedCollapsed
-                          ? borderColor
-                          : Colors.transparent,
-                      width: 1,
-                    ),
+                    border: Platform.isIOS
+                        ? null
+                        : Border.all(
+                            color: isUngroupedCollapsed
+                                ? borderColor
+                                : Colors.transparent,
+                            width: 1,
+                          ),
                   ),
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
@@ -1791,7 +1851,7 @@ class _CategoriesManagementScreenState
                               const SizedBox(width: 10),
                               Flexible(
                                 child: Text(
-                                  isRtl ? 'غير مصنفة' : 'Ungrouped',
+                                  context.l10n.ungrouped,
                                   style: TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.w700,
@@ -1863,9 +1923,7 @@ class _CategoriesManagementScreenState
                     chevronColor: chevronColor,
                     dividerColor: dividerColor,
                     isRtl: isRtl,
-                    emptyMessage: isRtl
-                        ? 'جميع الفئات مصنفة ضمن مجموعات'
-                        : 'All categories are organized in groups',
+                    emptyMessage: context.l10n.allCategoriesAreOrganizedIn,
                   ),
                   crossFadeState: isUngroupedCollapsed
                       ? CrossFadeState.showFirst
@@ -2053,25 +2111,25 @@ class _CategoriesManagementScreenState
     final sortOptions = <_SortOption>[
       _SortOption(
         id: 'default',
-        title: isRtl ? 'الترتيب الافتراضي' : 'Default order',
+        title: context.l10n.defaultOrder,
         icon: CupertinoIcons.list_bullet,
         iconSystemName: 'list.bullet',
       ),
       _SortOption(
         id: 'mostUsed',
-        title: isRtl ? 'الأكثر استخدامًا' : 'Most used',
+        title: context.l10n.mostUsed2,
         icon: CupertinoIcons.arrow_down,
         iconSystemName: 'arrow.down',
       ),
       _SortOption(
         id: 'leastUsed',
-        title: isRtl ? 'الأقل استخدامًا' : 'Least used',
+        title: context.l10n.leastUsed,
         icon: CupertinoIcons.arrow_up,
         iconSystemName: 'arrow.up',
       ),
       _SortOption(
         id: 'az',
-        title: isRtl ? 'أبجديًا' : 'A → Z',
+        title: context.l10n.aZ,
         icon: CupertinoIcons.textformat,
         iconSystemName: 'textformat',
       ),
@@ -2091,13 +2149,13 @@ class _CategoriesManagementScreenState
     final addActions = <IosContextMenuItem>[
       IosContextMenuAction(
         id: 'new_category',
-        title: isRtl ? 'تصنيف جديد' : 'New Category',
+        title: context.l10n.newCategory2,
         iconSystemName: 'folder.badge.plus',
         icon: CupertinoIcons.folder_badge_plus,
       ),
       IosContextMenuAction(
         id: 'new_group',
-        title: isRtl ? 'مجموعة جديدة' : 'New Group',
+        title: context.l10n.newGroup,
         iconSystemName: 'rectangle.stack.badge.plus',
         icon: CupertinoIcons.rectangle_stack_badge_plus,
       ),
@@ -2180,22 +2238,22 @@ class _CategoriesManagementScreenState
     final sortOptions = <_SortOption>[
       _SortOption(
         id: 'default',
-        title: isRtl ? 'الترتيب الافتراضي' : 'Default order',
+        title: context.l10n.defaultOrder,
         icon: CupertinoIcons.list_bullet,
       ),
       _SortOption(
         id: 'mostUsed',
-        title: isRtl ? 'الأكثر استخدامًا' : 'Most used',
+        title: context.l10n.mostUsed2,
         icon: CupertinoIcons.arrow_down,
       ),
       _SortOption(
         id: 'leastUsed',
-        title: isRtl ? 'الأقل استخدامًا' : 'Least used',
+        title: context.l10n.leastUsed,
         icon: CupertinoIcons.arrow_up,
       ),
       _SortOption(
         id: 'az',
-        title: isRtl ? 'أبجديًا' : 'A → Z',
+        title: context.l10n.aZ,
         icon: CupertinoIcons.textformat,
       ),
     ];
@@ -2215,7 +2273,7 @@ class _CategoriesManagementScreenState
             children: [
               // Sort Button with popup menu
               PopupMenuButton<String>(
-                tooltip: isRtl ? 'ترتيب' : 'Sort',
+                tooltip: context.l10n.sort,
                 onSelected: (id) {
                   HapticFeedback.selectionClick();
                   setState(() => _sortMode = id);
@@ -2262,7 +2320,7 @@ class _CategoriesManagementScreenState
 
               // Add Button with popup menu
               PopupMenuButton<String>(
-                tooltip: isRtl ? 'إضافة' : 'Add',
+                tooltip: context.l10n.add,
                 onSelected: (id) {
                   HapticFeedback.selectionClick();
                   if (id == 'new_category') {
@@ -2289,7 +2347,7 @@ class _CategoriesManagementScreenState
                         ),
                         const SizedBox(width: 10),
                         Text(
-                          isRtl ? 'تصنيف جديد' : 'New Category',
+                          context.l10n.newCategory2,
                           style: TextStyle(
                             color: isDarkMode
                                 ? Colors.white
@@ -2313,7 +2371,7 @@ class _CategoriesManagementScreenState
                         ),
                         const SizedBox(width: 10),
                         Text(
-                          isRtl ? 'مجموعة جديدة' : 'New Group',
+                          context.l10n.newGroup,
                           style: TextStyle(
                             color: isDarkMode
                                 ? Colors.white
@@ -2398,6 +2456,20 @@ class _CategoriesManagementScreenState
     required bool isDarkMode,
     required VoidCallback onTap,
   }) {
+    final iosSelectedColor = Platform.isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : null;
+    final iosUnselectedColor = Platform.isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.secondarySystemGroupedBackground,
+          )
+        : null;
+    final iosTextColor = Platform.isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : null;
+    final iosSelectedTextColor = isDarkMode ? Colors.black : Colors.white;
+
     return GestureDetector(
       onTap: () {
         HapticFeedback.selectionClick();
@@ -2409,15 +2481,19 @@ class _CategoriesManagementScreenState
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
         decoration: BoxDecoration(
           color: isSelected
-              ? (isDarkMode ? Colors.white : const Color(0xFF09090B))
-              : (isDarkMode
+              ? (iosSelectedColor ??
+                    (isDarkMode ? Colors.white : const Color(0xFF09090B)))
+              : (iosUnselectedColor ??
+                    (isDarkMode
                     ? Colors.white.withValues(alpha: 0.08)
-                    : Colors.black.withValues(alpha: 0.04)),
+                    : Colors.black.withValues(alpha: 0.04))),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
             color: isSelected
                 ? Colors.transparent
-                : (isDarkMode
+                : (Platform.isIOS
+                      ? Colors.transparent
+                      : isDarkMode
                       ? Colors.white.withValues(alpha: 0.10)
                       : Colors.black.withValues(alpha: 0.06)),
             width: 0.8,
@@ -2425,8 +2501,9 @@ class _CategoriesManagementScreenState
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: (isDarkMode ? Colors.white : Colors.black)
-                        .withValues(alpha: 0.12),
+                    color: (iosSelectedColor ??
+                            (isDarkMode ? Colors.white : Colors.black))
+                        .withValues(alpha: Platform.isIOS ? 0 : 0.12),
                     blurRadius: 8,
                     offset: const Offset(0, 2),
                   ),
@@ -2458,12 +2535,14 @@ class _CategoriesManagementScreenState
                         icon,
                         size: 14.5,
                         color: isSelected
-                            ? (isDarkMode
+                            ? (Platform.isIOS
+                                  ? iosSelectedTextColor
+                                  : isDarkMode
                                   ? const Color(0xFF09090B)
                                   : Colors.white)
-                            : (isDarkMode
+                            : (iosTextColor ?? (isDarkMode
                                   ? Colors.white.withValues(alpha: 0.75)
-                                  : const Color(0xFF52525B)),
+                                  : const Color(0xFF52525B))),
                       ),
                     ),
                   ),
@@ -2477,10 +2556,14 @@ class _CategoriesManagementScreenState
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                 letterSpacing: -0.2,
                 color: isSelected
-                    ? (isDarkMode ? const Color(0xFF09090B) : Colors.white)
-                    : (isDarkMode
+                    ? (Platform.isIOS
+                          ? iosSelectedTextColor
+                          : isDarkMode
+                          ? const Color(0xFF09090B)
+                          : Colors.white)
+                    : (iosTextColor ?? (isDarkMode
                           ? Colors.white.withValues(alpha: 0.85)
-                          : const Color(0xFF27272A)),
+                          : const Color(0xFF27272A))),
               ),
             ),
             const SizedBox(width: 5),
@@ -2489,10 +2572,17 @@ class _CategoriesManagementScreenState
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
               decoration: BoxDecoration(
                 color: isSelected
-                    ? (isDarkMode
+                    ? (Platform.isIOS
+                          ? iosSelectedTextColor.withValues(alpha: 0.18)
+                          : isDarkMode
                           ? Colors.black.withValues(alpha: 0.10)
                           : Colors.white.withValues(alpha: 0.20))
-                    : (isDarkMode
+                    : (Platform.isIOS
+                          ? resolveIosSystemColor(
+                              context,
+                              CupertinoColors.tertiarySystemGroupedBackground,
+                            )
+                          : isDarkMode
                           ? Colors.white.withValues(alpha: 0.08)
                           : Colors.black.withValues(alpha: 0.05)),
                 borderRadius: BorderRadius.circular(8),
@@ -2503,10 +2593,14 @@ class _CategoriesManagementScreenState
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                   color: isSelected
-                      ? (isDarkMode ? const Color(0xFF09090B) : Colors.white)
-                      : (isDarkMode
+                      ? (Platform.isIOS
+                            ? iosSelectedTextColor
+                            : isDarkMode
+                            ? const Color(0xFF09090B)
+                            : Colors.white)
+                      : (iosTextColor ?? (isDarkMode
                             ? Colors.white.withValues(alpha: 0.55)
-                            : Colors.black.withValues(alpha: 0.45)),
+                            : Colors.black.withValues(alpha: 0.45))),
                 ),
               ),
             ),
@@ -2610,7 +2704,9 @@ class _CategoriesManagementScreenState
         decoration: BoxDecoration(
           color: cardBg,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: borderColor, width: 1),
+          border: Platform.isIOS
+              ? null
+              : Border.all(color: borderColor, width: 1),
         ),
         child: Center(
           child: Text(
@@ -2631,14 +2727,20 @@ class _CategoriesManagementScreenState
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDarkMode ? 0.35 : 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Platform.isIOS
+            ? null
+            : Border.all(color: borderColor, width: 1),
+        boxShadow: Platform.isIOS
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: isDarkMode ? 0.35 : 0.05,
+                  ),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
@@ -2654,8 +2756,18 @@ class _CategoriesManagementScreenState
               ),
               if (i < categoriesList.length - 1)
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 70, end: 16),
-                  child: Divider(height: 1, thickness: 1, color: dividerColor),
+                  padding: Platform.isIOS
+                      ? const EdgeInsetsDirectional.only(start: 70)
+                      : const EdgeInsetsDirectional.only(start: 70, end: 16),
+                  child: Divider(
+                    height: Platform.isIOS
+                        ? 1 / MediaQuery.devicePixelRatioOf(context)
+                        : 1,
+                    thickness: Platform.isIOS
+                        ? 1 / MediaQuery.devicePixelRatioOf(context)
+                        : 1,
+                    color: dividerColor,
+                  ),
                 ),
             ],
           ],
@@ -2680,42 +2792,82 @@ class _CategoriesManagementScreenState
     return Slidable(
       key: ValueKey('cat_${cat.id}'),
       groupTag: 'categories_group',
+      // Keep the physical gestures consistent in Arabic and English.
+      useTextDirection: false,
       startActionPane: ActionPane(
-        motion: const BehindMotion(),
-        extentRatio: 0.25,
+        motion: const StretchMotion(),
+        extentRatio: 0.20,
+        dismissible: DismissiblePane(
+          dismissThreshold: 0.55,
+          closeOnCancel: true,
+          confirmDismiss: () async {
+            HapticFeedback.lightImpact();
+            _showCategorySheet(isDarkMode, categoryToEdit: cat);
+            return false;
+          },
+          onDismissed: () {},
+        ),
         children: [
           CustomSlidableAction(
-            onPressed: (_) {
+            onPressed: (actionContext) {
+              Slidable.of(actionContext)?.close();
               HapticFeedback.selectionClick();
               _showCategorySheet(isDarkMode, categoryToEdit: cat);
             },
-            backgroundColor: const Color(0xFF3B82F6),
-            foregroundColor: Colors.white,
+            backgroundColor: Colors.transparent,
             padding: EdgeInsets.zero,
-            child: const Icon(
-              Icons.edit_rounded,
-              color: Colors.white,
-              size: 22,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: isDarkMode
+                    ? const Color(0xFF3B82F6)
+                    : const Color(0xFF2563EB),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: const Icon(
+                CupertinoIcons.pencil,
+                color: Colors.white,
+                size: 21,
+              ),
             ),
           ),
         ],
       ),
       endActionPane: ActionPane(
-        motion: const BehindMotion(),
-        extentRatio: 0.25,
+        motion: const StretchMotion(),
+        extentRatio: 0.20,
+        dismissible: DismissiblePane(
+          dismissThreshold: 0.55,
+          closeOnCancel: true,
+          confirmDismiss: () async {
+            HapticFeedback.lightImpact();
+            _confirmDeleteCategoryFromList(cat);
+            return false;
+          },
+          onDismissed: () {},
+        ),
         children: [
           CustomSlidableAction(
-            onPressed: (_) {
+            onPressed: (actionContext) {
+              Slidable.of(actionContext)?.close();
               HapticFeedback.selectionClick();
               _confirmDeleteCategoryFromList(cat);
             },
-            backgroundColor: const Color(0xFFEF4444),
-            foregroundColor: Colors.white,
+            backgroundColor: Colors.transparent,
             padding: EdgeInsets.zero,
-            child: const Icon(
-              CupertinoIcons.trash_fill,
-              color: Colors.white,
-              size: 22,
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF3F34),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: const Icon(
+                CupertinoIcons.trash_fill,
+                color: Colors.white,
+                size: 20,
+              ),
             ),
           ),
         ],
@@ -2980,9 +3132,14 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
     final themeColor = widget.isDarkMode
         ? Colors.white
         : const Color(0xFF09090B);
-    final fieldBg = widget.isDarkMode
-        ? Colors.white.withValues(alpha: 0.08)
-        : const Color(0xFFF4F4F5);
+    final fieldBg = Platform.isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.tertiarySystemGroupedBackground,
+          )
+        : (widget.isDarkMode
+              ? Colors.white.withValues(alpha: 0.08)
+              : const Color(0xFFF4F4F5));
     final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
     final safeAreaBottom = MediaQuery.paddingOf(context).bottom;
     final isAr = Directionality.of(context) == TextDirection.rtl;
@@ -3798,9 +3955,14 @@ class _GroupModalContentState extends State<_GroupModalContent>
     final themeColor = widget.isDarkMode
         ? Colors.white
         : const Color(0xFF09090B);
-    final fieldBg = widget.isDarkMode
-        ? Colors.white.withValues(alpha: 0.08)
-        : const Color(0xFFF4F4F5);
+    final fieldBg = Platform.isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.tertiarySystemGroupedBackground,
+          )
+        : (widget.isDarkMode
+              ? Colors.white.withValues(alpha: 0.08)
+              : const Color(0xFFF4F4F5));
     final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
     final safeAreaBottom = MediaQuery.paddingOf(context).bottom;
     final currentColor = Color(_selectedColorValue);

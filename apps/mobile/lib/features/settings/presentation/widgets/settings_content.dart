@@ -12,6 +12,7 @@ import 'package:my_wallet/core/services/hide_balance_service.dart';
 import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/services/theme_service.dart';
 import 'package:my_wallet/core/themes/app_icons.dart';
+import 'package:my_wallet/core/themes/ios_system_colors.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
 import 'package:my_wallet/core/utils/language_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
@@ -842,7 +843,12 @@ class _SettingsContentState extends State<SettingsContent> {
     required String title,
     required List<Widget> children,
   }) {
-    final cardBg = isDarkMode ? const Color(0xFF141418) : Colors.white;
+    final cardBg = Platform.isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.secondarySystemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF141418) : Colors.white);
     final borderColor = isDarkMode
         ? const Color(0xFF27272A)
         : const Color(0xFFE4E4E7);
@@ -869,8 +875,10 @@ class _SettingsContentState extends State<SettingsContent> {
           decoration: BoxDecoration(
             color: cardBg,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: borderColor, width: 1),
-            boxShadow: isDarkMode
+            border: Platform.isIOS
+                ? null
+                : Border.all(color: borderColor, width: 1),
+            boxShadow: Platform.isIOS || isDarkMode
                 ? null
                 : [
                     BoxShadow(
@@ -908,9 +916,9 @@ class _SettingsContentState extends State<SettingsContent> {
     final subColor = isDanger
         ? pureRed.withValues(alpha: 0.75)
         : (isDarkMode ? const Color(0xFFA1A1AA) : const Color(0xFF71717A));
-    final dividerColor = isDarkMode
-        ? const Color(0xFF27272A)
-        : const Color(0xFFF1F1F5);
+    final dividerColor = Platform.isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.separator)
+        : (isDarkMode ? const Color(0xFF27272A) : const Color(0xFFF1F1F5));
     final chevronColor = isDanger
         ? pureRed
         : (isDarkMode ? const Color(0xFF71717A) : const Color(0xFFA1A1AA));
@@ -920,6 +928,11 @@ class _SettingsContentState extends State<SettingsContent> {
         : (isDarkMode ? Colors.white : const Color(0xFF09090B));
     final effectiveIconBg = isDanger
         ? pureRed.withValues(alpha: isDarkMode ? 0.15 : 0.10)
+        : Platform.isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.tertiarySystemGroupedBackground,
+          )
         : (isDarkMode ? const Color(0xFF27272A) : const Color(0xFFF4F4F5));
 
     return Column(
@@ -946,12 +959,14 @@ class _SettingsContentState extends State<SettingsContent> {
                     decoration: BoxDecoration(
                       color: effectiveIconBg,
                       borderRadius: BorderRadius.circular(11),
-                      border: Border.all(
-                        color: isDarkMode
-                            ? const Color(0xFF3F3F46)
-                            : const Color(0xFFE4E4E7),
-                        width: 0.8,
-                      ),
+                      border: Platform.isIOS
+                          ? null
+                          : Border.all(
+                              color: isDarkMode
+                                  ? const Color(0xFF3F3F46)
+                                  : const Color(0xFFE4E4E7),
+                              width: 0.8,
+                            ),
                     ),
                     child: Center(
                       child: Icon(icon, size: 19, color: effectiveIconColor),
@@ -1002,8 +1017,18 @@ class _SettingsContentState extends State<SettingsContent> {
         ),
         if (showDivider)
           Padding(
-            padding: const EdgeInsets.only(left: 68, right: 16),
-            child: Divider(height: 1, thickness: 1, color: dividerColor),
+            padding: Platform.isIOS
+                ? const EdgeInsetsDirectional.only(start: 68)
+                : const EdgeInsets.only(left: 68, right: 16),
+            child: Divider(
+              height: Platform.isIOS
+                  ? 1 / MediaQuery.devicePixelRatioOf(context)
+                  : 1,
+              thickness: Platform.isIOS
+                  ? 1 / MediaQuery.devicePixelRatioOf(context)
+                  : 1,
+              color: dividerColor,
+            ),
           ),
       ],
     );
@@ -1011,7 +1036,12 @@ class _SettingsContentState extends State<SettingsContent> {
 
   // Profile Header Card
   Widget _buildProfileHeader(bool isDarkMode) {
-    final cardBg = isDarkMode ? const Color(0xFF141418) : Colors.white;
+    final cardBg = Platform.isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.secondarySystemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF141418) : Colors.white);
     final borderColor = isDarkMode
         ? const Color(0xFF27272A)
         : const Color(0xFFE4E4E7);
@@ -1019,9 +1049,12 @@ class _SettingsContentState extends State<SettingsContent> {
     final subtitleColor = isDarkMode
         ? const Color(0xFFA1A1AA)
         : const Color(0xFF71717A);
-    final pillBg = isDarkMode
-        ? const Color(0xFF27272A)
-        : const Color(0xFFF4F4F5);
+    final pillBg = Platform.isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.tertiarySystemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF27272A) : const Color(0xFFF4F4F5));
     final pillBorder = isDarkMode
         ? const Color(0xFF3F3F46)
         : const Color(0xFFE4E4E7);
@@ -1034,8 +1067,10 @@ class _SettingsContentState extends State<SettingsContent> {
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: borderColor, width: 1),
-        boxShadow: isDarkMode
+        border: Platform.isIOS
+            ? null
+            : Border.all(color: borderColor, width: 1),
+        boxShadow: Platform.isIOS || isDarkMode
             ? null
             : [
                 BoxShadow(
@@ -1161,7 +1196,9 @@ class _SettingsContentState extends State<SettingsContent> {
                       decoration: BoxDecoration(
                         color: pillBg,
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: pillBorder, width: 1),
+                        border: Platform.isIOS
+                            ? null
+                            : Border.all(color: pillBorder, width: 1),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
