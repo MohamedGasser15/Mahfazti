@@ -522,7 +522,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
         ? Colors.grey[400]!
         : const Color(0xFF6B7280);
 
-    final monthFormat = DateFormat('MMMM yyyy', isAr ? 'ar' : 'en_US');
+    final monthFormat = DateFormat('MMMM yyyy', context.l10n.enUs);
     final monthStr = monthFormat.format(_selectedDate);
     final accountLabel = _selectedAccountId == null
         ? context.l10n.allAccounts4
@@ -568,7 +568,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                 ),
               ),
               title: Text(
-                isAr ? 'الإنفاق اليومي' : 'Daily spending',
+                context.l10n.dailySpending,
                 style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
@@ -686,9 +686,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                               ),
                               const SizedBox(height: 10),
                               Text(
-                                isAr
-                                    ? 'تعذّر تحميل بيانات الإنفاق اليومي'
-                                    : 'Failed to load daily spending',
+                                context.l10n.failedToLoadDailySpending,
                                 style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
@@ -698,7 +696,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                               const SizedBox(height: 10),
                               TextButton(
                                 onPressed: _loadPaceData,
-                                child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                                child: Text(context.l10n.retry),
                               ),
                             ],
                           ),
@@ -734,9 +732,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                                                   : (isAhead
                                                         ? 'ahead of your usual ${_formatAmount(_usualByNow)}'
                                                         : 'below your usual ${_formatAmount(_usualByNow)}'))
-                                            : (isAr
-                                                  ? 'لا توجد دورة سابقة للمقارنة بعد'
-                                                  : 'No earlier cycle to compare against yet'),
+                                            : (context.l10n.noEarlierCycleToCompareAgainst),
                                         style: TextStyle(
                                           fontSize: 13.5,
                                           fontWeight: FontWeight.w500,
@@ -804,9 +800,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                                   color: isDarkMode
                                       ? const Color(0xFF2DD4BF)
                                       : const Color(0xFF0D9488),
-                                  label: isAr
-                                      ? 'أعلى من يومك المعتاد'
-                                      : 'Above your usual day',
+                                  label: context.l10n.aboveYourUsualDay,
                                   textSecondary: textSecondary,
                                 ),
                                 const SizedBox(width: 18),
@@ -815,7 +809,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                                       ? const Color(0xFF14B8A6)
                                             .withValues(alpha: 0.25)
                                       : const Color(0xFFCCFBF1),
-                                  label: isAr ? 'يوم معتاد' : 'Usual day',
+                                  label: context.l10n.usualDay,
                                   textSecondary: textSecondary,
                                 ),
                               ],
@@ -828,9 +822,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                                     ? (isAr
                                         ? 'الخط المتقطع: المعتاد يوميًا ${_formatAmount(usualDaily)}'
                                         : 'Dashed line: usual per day ${_formatAmount(usualDaily)}')
-                                    : (isAr
-                                        ? 'لا توجد بيانات سابقة كافية لرسم خط المعتاد'
-                                        : 'Not enough past data for a usual-spending line'),
+                                    : (context.l10n.notEnoughPastDataForA),
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 11,
@@ -847,7 +839,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  isAr ? 'اليوم 1' : 'Day 1',
+                                  context.l10n.day1,
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w500,
@@ -907,7 +899,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                               children: [
                                 Expanded(
                                   child: _buildStatCol(
-                                    label: isAr ? 'حتى الآن' : 'So far',
+                                    label: context.l10n.soFar,
                                     value: _formatAmount(_soFar),
                                     textPrimary: textPrimary,
                                     textSecondary: textSecondary,
@@ -915,9 +907,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                                 ),
                                 Expanded(
                                   child: _buildStatCol(
-                                    label: isAr
-                                        ? 'المعتاد الآن'
-                                        : 'Usual by now',
+                                    label: context.l10n.usualByNow,
                                     value: _usualByNow > 0
                                         ? _formatAmount(_usualByNow)
                                         : '—',
@@ -927,9 +917,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                                 ),
                                 Expanded(
                                   child: _buildStatCol(
-                                    label: isAr
-                                        ? 'المتوقع للشهر'
-                                        : 'On track for',
+                                    label: context.l10n.onTrackFor,
                                     value: _formatAmount(_onTrackFor),
                                     textPrimary: textPrimary,
                                     textSecondary: textSecondary,
@@ -951,7 +939,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isAr ? 'ما هي وتيرة الصرف؟' : 'What is Pace?',
+                      context.l10n.whatIsPace,
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
@@ -960,9 +948,7 @@ class _DailySpendingScreenState extends State<DailySpendingScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      isAr
-                          ? 'إجمالي مصروفاتك التراكمي في هذه الدورة مقارنةً بما اعتدت صرفه حتى نفس اليوم خلال آخر دورتين.\n\nتتراوح الدورات بين 28 و31 يومًا، لذا تُرتب برقم اليوم بدلًا من التاريخ. الارتفاع فوق الخط المتقطع يعني أنك تصرف أسرع من المعتاد، ولا يزال أمامك وقت لتعديل ذلك.'
-                          : 'Your running total this cycle, against what you had normally spent by the same day over your last 2 cycles.\n\nCycles vary between 28 and 31 days, so they\'re lined up by day number rather than by date. Above the dashed line means you\'re spending faster than usual, with time left to change it.',
+                      context.l10n.yourRunningTotalThisCycleAgainst,
                       style: TextStyle(
                         fontSize: 14,
                         height: 1.5,

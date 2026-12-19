@@ -17,6 +17,7 @@ import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.da
 import 'package:my_wallet/features/wallet/presentation/screens/income_breakdown_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/spending_breakdown_screen.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 
 class MoneyFlowScreen extends StatefulWidget {
   final String currency;
@@ -329,13 +330,13 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
 
     final monthStr = DateFormat(
       'MMMM yyyy',
-      isAr ? 'ar' : 'en_US',
+      context.l10n.enUs,
     ).format(_selectedDate);
     final effectiveAccountLabel =
         (widget.accountLabel != null && widget.accountLabel!.isNotEmpty)
         ? widget.accountLabel!
         : (widget.initialAccountId == null
-              ? (isAr ? 'كل الحسابات' : 'All accounts')
+              ? (context.l10n.allAccounts5)
               : '');
 
     final totalIncome = _summary?.totalIncome ?? 0.0;
@@ -380,7 +381,7 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
                 ),
               ),
               title: Text(
-                isAr ? 'تدفق الأموال' : 'Money Flow',
+                context.l10n.moneyFlow3,
                 style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
@@ -437,14 +438,12 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        isAr
-                            ? 'تعذّر تحميل تدفق الأموال'
-                            : 'Failed to load money flow',
+                        context.l10n.failedToLoadMoneyFlow,
                         style: TextStyle(color: textSecondary),
                       ),
                       TextButton(
                         onPressed: _loadData,
-                        child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                        child: Text(context.l10n.retry),
                       ),
                     ],
                   ),
@@ -663,7 +662,7 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
                               Expanded(
                                 child: _buildInOutTile(
                                   dotColor: inAccent,
-                                  label: isAr ? 'الداخل' : 'In',
+                                  label: context.l10n.lblIn,
                                   amountStr: _formatAmount(totalIncome),
                                   innerCardBg: innerCardBg,
                                   borderColor: borderColor,
@@ -702,7 +701,7 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
                               Expanded(
                                 child: _buildInOutTile(
                                   dotColor: outAccent,
-                                  label: isAr ? 'الخارج' : 'Out',
+                                  label: context.l10n.out,
                                   amountStr: _formatAmount(totalExpenses),
                                   innerCardBg: innerCardBg,
                                   borderColor: borderColor,
@@ -767,7 +766,7 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            isAr ? 'حسب الدورة' : 'BY CYCLE',
+                            context.l10n.byCycle,
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w800,
@@ -778,9 +777,7 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
                           const SizedBox(height: 12),
                           if (!_hasPriorCycleData)
                             Text(
-                              isAr
-                                  ? 'سيتم بناء سجل الدورات بدءًا من الدورة القادمة.'
-                                  : 'Your cycle history builds up from next cycle.',
+                              context.l10n.yourCycleHistoryBuildsUpFrom,
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w500,
@@ -862,7 +859,7 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
                     final net = c.summary.totalIncome - c.summary.totalExpenses;
                     final monthLabel = DateFormat(
                       'MMM',
-                      isAr ? 'ar' : 'en_US',
+                      context.l10n.enUs,
                     ).format(c.month);
 
                     final inH = c.summary.totalIncome > 0
@@ -960,7 +957,7 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
             ),
             const SizedBox(width: 5),
             Text(
-              isAr ? 'الداخل' : 'In',
+              context.l10n.lblIn,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
@@ -978,7 +975,7 @@ class _MoneyFlowScreenState extends State<MoneyFlowScreen> {
             ),
             const SizedBox(width: 5),
             Text(
-              isAr ? 'الخارج' : 'Out',
+              context.l10n.out,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w500,

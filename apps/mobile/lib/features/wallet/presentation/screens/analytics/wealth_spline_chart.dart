@@ -3,6 +3,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 
 /// Production-grade executive spline chart powered by `fl_chart`.
 /// Features native Bezier curve interpolation, automatic data tweening,
@@ -59,7 +60,6 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
   @override
   Widget build(BuildContext context) {
     final rawPoints = widget.points;
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final mutedColor = (widget.isDark ? Colors.white : Colors.black)
         .withValues(alpha: 0.45);
 
@@ -82,7 +82,7 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
                     ),
               const SizedBox(height: 10),
               Text(
-                isAr ? 'جارٍ تحميل سجل الثروة...' : 'Loading wealth history...',
+                context.l10n.loadingWealthHistory,
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
@@ -110,9 +110,7 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
               ),
               const SizedBox(height: 8),
               Text(
-                isAr
-                    ? 'تعذّر جلب السجل التاريخي للثروة'
-                    : 'Failed to load wealth history',
+                context.l10n.failedToLoadWealthHistory,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -124,7 +122,7 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
                 TextButton(
                   onPressed: widget.onRetry,
                   child: Text(
-                    isAr ? 'إعادة المحاولة' : 'Retry',
+                    context.l10n.retry,
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w700,
@@ -204,9 +202,7 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
               bottom: 8,
               child: Center(
                 child: Text(
-                  isAr
-                      ? 'القيمة الحالية فقط — لا يوجد تغير تاريخي متاح'
-                      : 'Current value only — no historical trend yet',
+                  context.l10n.currentValueOnlyNoHistoricalTrend,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 11.5,
@@ -236,9 +232,7 @@ class _WealthSplineChartState extends State<WealthSplineChart> {
               ),
               const SizedBox(height: 8),
               Text(
-                isAr
-                    ? 'لا توجد بيانات تاريخية كافية بعد'
-                    : 'No historical trend data yet',
+                context.l10n.noHistoricalTrendDataYet,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,

@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
+import 'package:my_wallet/core/themes/ios_system_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
@@ -28,6 +29,7 @@ import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.da
 import 'package:my_wallet/features/settings/presentation/screens/categories_management_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/spending_breakdown_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/utils/category_icon_helper.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/hero_account_menu.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -396,15 +398,14 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
   }
 
   String get _formattedDateRange {
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     if (_startDate.year == _endDate.year &&
         _startDate.month == _endDate.month) {
       if (_startDate.day == 1 && _endDate.day >= 28) {
-        return DateFormat('MMM yyyy', isAr ? 'ar' : 'en').format(_startDate);
+        return DateFormat('MMM yyyy', context.l10n.en).format(_startDate);
       }
     }
-    final startStr = DateFormat('d MMM', isAr ? 'ar' : 'en').format(_startDate);
-    final endStr = DateFormat('d MMM', isAr ? 'ar' : 'en').format(_endDate);
+    final startStr = DateFormat('d MMM', context.l10n.en).format(_startDate);
+    final endStr = DateFormat('d MMM', context.l10n.en).format(_endDate);
     return '$startStr - $endStr';
   }
 
@@ -433,9 +434,12 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
         Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
 
     return Scaffold(
-      backgroundColor: isDarkMode
-          ? const Color(0xFF09090C)
-          : const Color(0xFFF8F8FA),
+      backgroundColor: isIOS
+          ? resolveIosSystemColor(
+              context,
+              CupertinoColors.systemGroupedBackground,
+            )
+          : (isDarkMode ? const Color(0xFF09090C) : const Color(0xFFF8F8FA)),
       appBar: AppBar(
         clipBehavior: Clip.none,
         backgroundColor: Colors.transparent,
@@ -474,9 +478,11 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.3,
-                      color: isDarkMode
-                          ? Colors.white
-                          : const Color(0xFF09090B),
+                      color: isIOS
+                          ? resolveIosSystemColor(context, CupertinoColors.label)
+                          : (isDarkMode
+                                ? Colors.white
+                                : const Color(0xFF09090B)),
                       fontFamily: isAr ? 'Cairo' : null,
                     ),
                   ),
@@ -589,7 +595,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                             ),
                             TextButton(
                               onPressed: () => _loadData(forceRefresh: true),
-                              child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                              child: Text(context.l10n.retry),
                             ),
                           ],
                         ),
@@ -684,21 +690,27 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
 
   //#region 2. Filter Controls: Account Menu + Date Selector Pill
   Widget _buildControlFiltersRow(bool isDarkMode, bool isAr, bool isIOS) {
-    final pillBg = isDarkMode
-        ? const Color(0xFF1C1C1E)
-        : const Color(0xFFF2F2F7);
-    final pillBorder = isDarkMode
-        ? Colors.white.withValues(alpha: 0.10)
-        : Colors.black.withValues(alpha: 0.06);
-    final textPrimary = isDarkMode
-        ? const Color(0xFFF4F4F5)
-        : const Color(0xFF18181B);
-    final iconColor = isDarkMode
-        ? const Color(0xFFA1A1AA)
-        : const Color(0xFF71717A);
-    final chevronColor = isDarkMode
-        ? const Color(0xFF71717A)
-        : const Color(0xFFA1A1AA);
+    final pillBg = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.secondarySystemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7));
+    final pillBorder = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.separator)
+        : (isDarkMode
+              ? Colors.white.withValues(alpha: 0.10)
+              : Colors.black.withValues(alpha: 0.06));
+    final showIosBorder = isIOS && MediaQuery.highContrastOf(context);
+    final textPrimary = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : (isDarkMode ? const Color(0xFFF4F4F5) : const Color(0xFF18181B));
+    final iconColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.secondaryLabel)
+        : (isDarkMode ? const Color(0xFFA1A1AA) : const Color(0xFF71717A));
+    final chevronColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.tertiaryLabel)
+        : (isDarkMode ? const Color(0xFF71717A) : const Color(0xFFA1A1AA));
 
     final selectedAcc = _selectedAccount;
     final accLabel = selectedAcc.isAll
@@ -707,43 +719,123 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
               ? (context.l10n.mainAccount)
               : (selectedAcc.bankName ?? selectedAcc.name));
 
+    final accountPill = Container(
+      height: isIOS ? 36 : 35,
+      padding: EdgeInsetsDirectional.fromSTEB(
+        isIOS ? 6 : 13,
+        0,
+        12,
+        0,
+      ),
+      decoration: BoxDecoration(
+        color: pillBg,
+        borderRadius: BorderRadius.circular(100),
+        border: (!isIOS || showIosBorder)
+            ? Border.all(color: pillBorder, width: 0.7)
+            : null,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (isIOS) ...[
+            Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: resolveIosSystemColor(
+                  context,
+                  CupertinoColors.tertiarySystemGroupedBackground,
+                ),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(selectedAcc.icon, size: 13, color: textPrimary),
+            ),
+            const SizedBox(width: 7),
+          ] else ...[
+            Icon(selectedAcc.icon, size: 14.5, color: iconColor),
+            const SizedBox(width: 6),
+          ],
+          Flexible(
+            child: Text(
+              accLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: textPrimary,
+                letterSpacing: -0.2,
+                fontFamily: isAr ? 'Cairo' : null,
+              ),
+            ),
+          ),
+          const SizedBox(width: 5),
+          Icon(
+            CupertinoIcons.chevron_down,
+            size: 10,
+            color: chevronColor,
+          ),
+        ],
+      ),
+    );
+
     return Row(
       children: [
-        // 1. Account Selector Pill (iOS Native UIMenu / Android Popup)
+        // 1. Account Selector Pill (iOS Native Grouped UIMenu / Android Popup)
         Flexible(
-          child: NeoSingleTapContextMenu(
-            isDark: isDarkMode,
-            actions: _buildAccountMenuItems(isAr),
-            onSelected: (id) {
-              HapticFeedback.selectionClick();
-              setState(() => _selectedAccountId = id);
-              _loadData();
-            },
-            child: Container(
-              height: 35,
+          child: isIOS
+              ? IosSingleTapContextMenu(
+                  actions: _buildIosAccountMenuItems(isAr),
+                  onSelected: (id) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _selectedAccountId = id);
+                    _loadData();
+                  },
+                  child: accountPill,
+                )
+              : NeoSingleTapContextMenu(
+                  isDark: isDarkMode,
+                  actions: _buildAccountMenuItems(isAr),
+                  onSelected: (id) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _selectedAccountId = id);
+                    _loadData();
+                  },
+                  child: accountPill,
+                ),
+        ),
+
+        const SizedBox(width: 8),
+
+        // 2. Date Range Selector Pill (iOS Native Context Menu / Android Date Picker)
+        Builder(
+          builder: (context) {
+            final datePill = Container(
+              key: _dateButtonKey,
+              height: isIOS ? 36 : 35,
               padding: const EdgeInsets.symmetric(horizontal: 13),
               decoration: BoxDecoration(
                 color: pillBg,
                 borderRadius: BorderRadius.circular(100),
-                border: Border.all(color: pillBorder, width: 0.7),
+                border: (!isIOS || showIosBorder)
+                    ? Border.all(color: pillBorder, width: 0.7)
+                    : null,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(selectedAcc.icon, size: 14.5, color: iconColor),
+                  Icon(CupertinoIcons.calendar, size: 14, color: iconColor),
                   const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      accLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: textPrimary,
-                        letterSpacing: -0.2,
-                        fontFamily: isAr ? 'Cairo' : null,
-                      ),
+                  Text(
+                    _formattedDateRange,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: textPrimary,
+                      letterSpacing: -0.2,
+                      fontFamily: isAr ? 'Cairo' : null,
                     ),
                   ),
                   const SizedBox(width: 5),
@@ -754,53 +846,24 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
                   ),
                 ],
               ),
-            ),
-          ),
-        ),
+            );
 
-        const SizedBox(width: 8),
-
-        // 2. Date Range Selector Pill (Cupertino Calendar Popover / Date Picker)
-        InkWell(
-          onTap: () => _pickDate(isDarkMode, isAr, isIOS),
-          borderRadius: BorderRadius.circular(100),
-          splashColor: Colors.transparent,
-          highlightColor: Colors.transparent,
-          child: Container(
-            key: _dateButtonKey,
-            height: 35,
-            padding: const EdgeInsets.symmetric(horizontal: 13),
-            decoration: BoxDecoration(
-              color: pillBg,
+            if (isIOS) {
+              return IosSingleTapContextMenu(
+                actions: _getDateActions(),
+                onSelected: (id) =>
+                    _handleDateMenuAction(id, isDarkMode, isAr),
+                child: datePill,
+              );
+            }
+            return InkWell(
+              onTap: () => _pickDate(isDarkMode, isAr, isIOS),
               borderRadius: BorderRadius.circular(100),
-              border: Border.all(color: pillBorder, width: 0.7),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(CupertinoIcons.calendar, size: 14, color: iconColor),
-                const SizedBox(width: 6),
-                Text(
-                  _formattedDateRange,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: textPrimary,
-                    letterSpacing: -0.2,
-                    fontFamily: isAr ? 'Cairo' : null,
-                  ),
-                ),
-                const SizedBox(width: 5),
-                Icon(
-                  CupertinoIcons.chevron_down,
-                  size: 10,
-                  color: chevronColor,
-                ),
-              ],
-            ),
-          ),
+              splashColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+              child: datePill,
+            );
+          },
         ),
       ],
     );
@@ -1233,7 +1296,7 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
         final income = _currentIncome;
         final monthStr = DateFormat(
           'MMMM yyyy',
-          isAr ? 'ar' : 'en',
+          context.l10n.en,
         ).format(_startDate);
 
         final cardBg = isDarkMode ? const Color(0xFF18181B) : Colors.white;
@@ -2114,6 +2177,85 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
   //#endregion
 
   //#region Account Menu Items & Native iOS Menu
+  String _sfSymbolForAccount(AccountItem acc) {
+    if (acc.isAll) return 'tray.full';
+    if (acc.id == 'main') return 'building.columns';
+    switch (acc.type.toLowerCase()) {
+      case 'bank':
+        return 'building.columns';
+      case 'cash':
+        return 'banknote';
+      case 'e_wallet':
+      case 'ewallet':
+        return 'iphone';
+      case 'credit_card':
+        return 'creditcard.fill';
+      default:
+        return 'creditcard';
+    }
+  }
+
+  String _accountLabel(AccountItem acc) => acc.isAll
+      ? context.l10n.allAccounts3
+      : (acc.id == 'main'
+            ? context.l10n.mainAccount
+            : (acc.bankName ?? acc.name));
+
+  List<IosContextMenuItem> _buildIosAccountMenuItems(bool isAr) {
+    final grouped = <HeroAccountMenuGroup?, List<AccountItem>>{};
+    for (final acc in _accounts) {
+      if (acc.isAll) continue;
+      final group = classifyHeroAccountGroup(acc);
+      (grouped[group] ??= []).add(acc);
+    }
+
+    final items = <IosContextMenuItem>[
+      IosContextMenuAction(
+        id: 'all',
+        title: context.l10n.allAccounts3,
+        iconSystemName: 'tray.full',
+        icon: CupertinoIcons.tray_full,
+        showTrailingCheckmark: _selectedAccountId == 'all',
+      ),
+    ];
+
+    void addSubmenu(
+      HeroAccountMenuGroup? group,
+      String title,
+      String iconSystemName,
+    ) {
+      final list = grouped[group];
+      if (list == null || list.isEmpty) return;
+      items.add(
+        IosContextMenuSubmenu(
+          title: title,
+          iconSystemName: iconSystemName,
+          children: [
+            for (final acc in list)
+              IosContextMenuAction(
+                id: acc.id,
+                title: _accountLabel(acc),
+                iconSystemName: _sfSymbolForAccount(acc),
+                icon: acc.icon,
+                showTrailingCheckmark: acc.id == _selectedAccountId,
+              ),
+          ],
+        ),
+      );
+    }
+
+    final l10n = context.l10n;
+    addSubmenu(HeroAccountMenuGroup.spendable, l10n.spendableLabel, 'banknote');
+    addSubmenu(
+      HeroAccountMenuGroup.invested,
+      l10n.investedLabel,
+      'chart.line.uptrend.xyaxis',
+    );
+    addSubmenu(HeroAccountMenuGroup.debt, l10n.debt, 'creditcard');
+    addSubmenu(null, l10n.otherAccounts, 'square.grid.2x2');
+    return items;
+  }
+
   List<NeoContextMenuAction> _buildAccountMenuItems(bool isAr) {
     return _accounts.map((acc) {
       final isSelected = acc.id == _selectedAccountId;
@@ -2142,6 +2284,623 @@ class _FinancialAnalyticsScreenState extends State<FinancialAnalyticsScreen> {
     }).toList();
   }
   //#endregion
+
+  bool get _canNavigateToNextMonth {
+    final now = DateTime.now();
+    return _startDate.year < now.year ||
+        (_startDate.year == now.year && _startDate.month < now.month);
+  }
+
+  void _navigateMonth(int offset) {
+    final now = DateTime.now();
+    final month = DateTime(_startDate.year, _startDate.month + offset, 1);
+    if (month.isAfter(DateTime(now.year, now.month, 1))) return;
+    final range = resolveAnalyticsMonthRange(month, now: now);
+    setState(() {
+      _startDate = range.start;
+      _endDate = range.end;
+    });
+    _loadData();
+  }
+
+  List<IosContextMenuItem> _getDateActions() => [
+    IosContextMenuAction(
+      id: 'date_previous_month',
+      title: context.l10n.previousMonth,
+      iconSystemName: 'chevron.left',
+      icon: CupertinoIcons.chevron_left,
+    ),
+    if (_canNavigateToNextMonth)
+      IosContextMenuAction(
+        id: 'date_next_month',
+        title: context.l10n.nextMonth,
+        iconSystemName: 'chevron.right',
+        icon: CupertinoIcons.chevron_right,
+      ),
+    const IosContextMenuDivider(),
+    IosContextMenuAction(
+      id: 'date_by_month',
+      title: context.l10n.byMonth,
+      iconSystemName: 'calendar',
+      icon: CupertinoIcons.calendar,
+    ),
+    IosContextMenuAction(
+      id: 'date_picker',
+      title: context.l10n.customRangeDots,
+      iconSystemName: 'calendar.badge.plus',
+      icon: CupertinoIcons.calendar_badge_plus,
+    ),
+  ];
+
+  void _handleDateMenuAction(String id, bool isDarkMode, bool isAr) {
+    HapticFeedback.selectionClick();
+    switch (id) {
+      case 'date_previous_month':
+        _navigateMonth(-1);
+        break;
+      case 'date_next_month':
+        _navigateMonth(1);
+        break;
+      case 'date_by_month':
+        _showDateFilterSheet(isDarkMode, isAr, byMonth: true);
+        break;
+      case 'date_picker':
+        _showDateFilterSheet(isDarkMode, isAr);
+        break;
+    }
+  }
+
+  void _showDateFilterSheet(
+    bool isDarkMode,
+    bool isAr, {
+    bool byMonth = false,
+  }) {
+    final labelColor = resolveIosSystemColor(context, CupertinoColors.label);
+    final secondaryColor = resolveIosSystemColor(
+      context,
+      CupertinoColors.secondaryLabel,
+    );
+    final separatorColor = resolveIosSystemColor(
+      context,
+      CupertinoColors.separator,
+    );
+    final cardSurfaceColor = resolveIosSystemColor(
+      context,
+      CupertinoColors.secondarySystemGroupedBackground,
+    );
+    final chipSurfaceColor = resolveIosSystemColor(
+      context,
+      CupertinoColors.tertiarySystemGroupedBackground,
+    );
+
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+
+    DateTime tempStart = DateTime(
+      _startDate.year,
+      _startDate.month,
+      _startDate.day,
+    );
+    if (tempStart.isAfter(today)) tempStart = today;
+
+    DateTime tempEnd = DateTime(_endDate.year, _endDate.month, _endDate.day);
+    if (tempEnd.isAfter(today)) tempEnd = today;
+    if (tempEnd.isBefore(tempStart)) tempEnd = tempStart;
+
+    int selectedYear = tempStart.year.clamp(2020, now.year).toInt();
+    int selectedMonth = tempStart.month.clamp(
+      1,
+      selectedYear == now.year ? now.month : 12,
+    );
+
+    final monthNames = isAr
+        ? const [
+            'يناير',
+            'فبراير',
+            'مارس',
+            'أبريل',
+            'مايو',
+            'يونيو',
+            'يوليو',
+            'أغسطس',
+            'سبتمبر',
+            'أكتوبر',
+            'نوفمبر',
+            'ديسمبر',
+          ]
+        : const [
+            'Jan',
+            'Feb',
+            'Mar',
+            'Apr',
+            'May',
+            'Jun',
+            'Jul',
+            'Aug',
+            'Sep',
+            'Oct',
+            'Nov',
+            'Dec',
+          ];
+    final years = List.generate(now.year - 2020 + 1, (i) => 2020 + i);
+
+    final GlobalKey fromCardKey = GlobalKey();
+    final GlobalKey toCardKey = GlobalKey();
+
+    String formatDatePill(DateTime d) =>
+        DateFormat('d MMM yyyy', isAr ? 'ar' : 'en').format(d);
+
+    showGlassModalSheet(
+      context: context,
+      halfSize: byMonth ? 0.50 : 0.52,
+      fullSize: 0.78,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final dayCount = tempEnd.difference(tempStart).inDays + 1;
+
+          void applyDaysPreset(int days) {
+            HapticFeedback.selectionClick();
+            setSheetState(() {
+              tempEnd = today;
+              tempStart = today.subtract(Duration(days: days - 1));
+            });
+          }
+
+          void applyThisMonthPreset() {
+            HapticFeedback.selectionClick();
+            setSheetState(() {
+              tempStart = DateTime(today.year, today.month, 1);
+              tempEnd = today;
+            });
+          }
+
+          Future<void> openDatePicker(bool isFrom) async {
+            HapticFeedback.selectionClick();
+            final key = isFrom ? fromCardKey : toCardKey;
+            final renderBox =
+                key.currentContext?.findRenderObject() as RenderBox?;
+            final picked = await showCupertinoCalendarPicker(
+              ctx,
+              widgetRenderBox: renderBox,
+              minimumDate: isFrom ? DateTime(2020) : tempStart,
+              maximumDate: today,
+              initialDate: isFrom
+                  ? tempStart
+                  : (tempEnd.isBefore(tempStart) ? tempStart : tempEnd),
+              currentDate: today,
+              mainColor: isDarkMode ? Colors.white : const Color(0xFF09090B),
+            );
+            if (picked != null) {
+              final clamped = picked.isAfter(today) ? today : picked;
+              setSheetState(() {
+                if (isFrom) {
+                  tempStart = clamped;
+                  if (tempEnd.isBefore(tempStart)) {
+                    tempEnd = tempStart;
+                  }
+                } else {
+                  tempEnd = clamped;
+                }
+              });
+            }
+          }
+
+          Widget buildPresetChip(String label, VoidCallback onTap) {
+            return Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: chipSurfaceColor,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: labelColor,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          Widget buildDateCard({
+            required Key cardKey,
+            required String label,
+            required DateTime date,
+            required VoidCallback onTap,
+          }) {
+            return Expanded(
+              child: Material(
+                key: cardKey,
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: onTap,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cardSurfaceColor,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              label,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: secondaryColor,
+                              ),
+                            ),
+                            Icon(
+                              CupertinoIcons.calendar,
+                              size: 15,
+                              color: labelColor,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          formatDatePill(date),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
+                            color: labelColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            byMonth
+                                ? context.l10n.selectMonth
+                                : context.l10n.customRange,
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                              color: labelColor,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: chipSurfaceColor,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              byMonth
+                                  ? '${monthNames[selectedMonth - 1]} $selectedYear'
+                                  : context.l10n.daysCount(dayCount),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: labelColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      if (!byMonth) ...[
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              buildPresetChip(
+                                context.l10n.last7Days,
+                                () => applyDaysPreset(7),
+                              ),
+                              const SizedBox(width: 8),
+                              buildPresetChip(
+                                context.l10n.last30Days,
+                                () => applyDaysPreset(30),
+                              ),
+                              const SizedBox(width: 8),
+                              buildPresetChip(
+                                context.l10n.thisMonth,
+                                applyThisMonthPreset,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            buildDateCard(
+                              cardKey: fromCardKey,
+                              label: context.l10n.from,
+                              date: tempStart,
+                              onTap: () => openDatePicker(true),
+                            ),
+                            const SizedBox(width: 12),
+                            buildDateCard(
+                              cardKey: toCardKey,
+                              label: context.l10n.to,
+                              date: tempEnd,
+                              onTap: () => openDatePicker(false),
+                            ),
+                          ],
+                        ),
+                      ] else ...[
+                        Container(
+                          height: 190,
+                          decoration: BoxDecoration(
+                            color: cardSurfaceColor,
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: Builder(
+                                  builder: (context) {
+                                    final availableMonthsCount =
+                                        selectedYear == now.year
+                                        ? now.month
+                                        : 12;
+                                    final clampedIndex = (selectedMonth - 1)
+                                        .clamp(0, availableMonthsCount - 1);
+                                    return CupertinoPicker(
+                                      key: ValueKey(
+                                        'analytics-month-$selectedYear-$availableMonthsCount',
+                                      ),
+                                      scrollController:
+                                          FixedExtentScrollController(
+                                            initialItem: clampedIndex,
+                                          ),
+                                      itemExtent: 44,
+                                      diameterRatio: 1.25,
+                                      useMagnifier: true,
+                                      magnification: 1.10,
+                                      selectionOverlay: Container(
+                                        margin: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color:
+                                              (isDarkMode
+                                                      ? Colors.white
+                                                      : Colors.black)
+                                                  .withValues(alpha: 0.08),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                        ),
+                                      ),
+                                      onSelectedItemChanged: (index) {
+                                        HapticFeedback.selectionClick();
+                                        setSheetState(
+                                          () => selectedMonth = index + 1,
+                                        );
+                                      },
+                                      children: List.generate(
+                                        availableMonthsCount,
+                                        (index) => Center(
+                                          child: Text(
+                                            monthNames[index],
+                                            style: TextStyle(
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.w700,
+                                              color: labelColor,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              Container(
+                                width: 1,
+                                height: 130,
+                                color: separatorColor,
+                              ),
+                              Expanded(
+                                flex: 2,
+                                child: CupertinoPicker(
+                                  scrollController: FixedExtentScrollController(
+                                    initialItem: years
+                                        .indexOf(selectedYear)
+                                        .clamp(0, years.length - 1),
+                                  ),
+                                  itemExtent: 44,
+                                  diameterRatio: 1.25,
+                                  useMagnifier: true,
+                                  magnification: 1.10,
+                                  selectionOverlay: Container(
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          (isDarkMode
+                                                  ? Colors.white
+                                                  : Colors.black)
+                                              .withValues(alpha: 0.08),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                  ),
+                                  onSelectedItemChanged: (index) {
+                                    HapticFeedback.selectionClick();
+                                    setSheetState(() {
+                                      selectedYear = years[index];
+                                      final maxMonth = selectedYear == now.year
+                                          ? now.month
+                                          : 12;
+                                      if (selectedMonth > maxMonth) {
+                                        selectedMonth = maxMonth;
+                                      }
+                                    });
+                                  },
+                                  children: years
+                                      .map(
+                                        (y) => Center(
+                                          child: Text(
+                                            '$y',
+                                            style: TextStyle(
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.w700,
+                                              color: labelColor,
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () {
+                                HapticFeedback.selectionClick();
+                                final range = resolveAnalyticsMonthRange(
+                                  DateTime(now.year, now.month, 1),
+                                  now: now,
+                                );
+                                setState(() {
+                                  _startDate = range.start;
+                                  _endDate = range.end;
+                                });
+                                _loadData();
+                                Navigator.pop(ctx);
+                              },
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                side: BorderSide(color: separatorColor),
+                              ),
+                              child: Text(
+                                context.l10n.reset,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: labelColor,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: ElevatedButton(
+                              onPressed: () {
+                                HapticFeedback.mediumImpact();
+                                if (byMonth) {
+                                  final range = resolveAnalyticsMonthRange(
+                                    DateTime(selectedYear, selectedMonth, 1),
+                                    now: now,
+                                  );
+                                  setState(() {
+                                    _startDate = range.start;
+                                    _endDate = range.end;
+                                  });
+                                } else {
+                                  setState(() {
+                                    _startDate = DateTime(
+                                      tempStart.year,
+                                      tempStart.month,
+                                      tempStart.day,
+                                    );
+                                    _endDate = DateTime(
+                                      tempEnd.year,
+                                      tempEnd.month,
+                                      tempEnd.day,
+                                      23,
+                                      59,
+                                      59,
+                                      999,
+                                    );
+                                  });
+                                }
+                                _loadData();
+                                Navigator.pop(ctx);
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: isDarkMode
+                                    ? Colors.white
+                                    : const Color(0xFF09090B),
+                                foregroundColor: isDarkMode
+                                    ? const Color(0xFF09090B)
+                                    : Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                elevation: 0,
+                              ),
+                              child: Text(
+                                context.l10n.apply,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   //#region Month Picker (iOS Cupertino Month-Year Wheel Picker / Android DatePicker)
   Future<void> _pickDate(bool isDarkMode, bool isAr, bool isIOS) async {

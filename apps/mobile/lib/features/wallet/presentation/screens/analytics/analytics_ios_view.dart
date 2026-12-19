@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
+import 'package:my_wallet/core/themes/ios_system_colors.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/add_account_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/home_tab.dart';
@@ -35,7 +36,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
   @override
   bool get wantKeepAlive => true;
 
-  Color get _accent => _isDark ? Colors.white : Colors.black;
+  Color get _accent => resolveIosSystemColor(context, CupertinoColors.label);
 
   late final AnalyticsController _controller =
       widget.controller ?? AnalyticsController();
@@ -69,22 +70,29 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
 
   bool get _isDark => Theme.of(context).brightness == Brightness.dark;
 
-  Color get _background =>
-      _isDark ? const Color(0xFF09090C) : const Color(0xFFF8F8FA);
+  Color get _background => resolveIosSystemColor(
+    context,
+    CupertinoColors.systemGroupedBackground,
+  );
 
-  Color get _cardBg => _isDark ? const Color(0xFF131317) : Colors.white;
+  Color get _cardBg => resolveIosSystemColor(
+    context,
+    CupertinoColors.secondarySystemGroupedBackground,
+  );
 
   Color get _textPrimary =>
-      _isDark ? const Color(0xFFEDEDF0) : const Color(0xFF141416);
+      resolveIosSystemColor(context, CupertinoColors.label);
 
   Color get _textSecondary =>
-      _isDark ? const Color(0xFF8A8A96) : const Color(0xFF71717A);
+      resolveIosSystemColor(context, CupertinoColors.secondaryLabel);
 
   Color get _border =>
-      _isDark ? const Color(0xFF22222A) : const Color(0xFFE5E5EB);
+      resolveIosSystemColor(context, CupertinoColors.separator);
 
-  Color get _pillContainer =>
-      _isDark ? const Color(0xFF18181B) : const Color(0xFFF4F4F5);
+  Color get _pillContainer => resolveIosSystemColor(
+    context,
+    CupertinoColors.tertiarySystemGroupedBackground,
+  );
 
   double get _hPadding => AppResponsive.isTablet(context) ? 48 : 20;
 
@@ -274,7 +282,10 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
         backgroundColor: _isDark
             ? Colors.white.withValues(alpha: 0.08)
             : Colors.black.withValues(alpha: 0.06),
-        indicatorColor: _isDark ? const Color(0xFF27272A) : Colors.white,
+        indicatorColor: resolveIosSystemColor(
+          context,
+          CupertinoColors.tertiarySystemGroupedBackground,
+        ),
         selectedTextStyle: TextStyle(
           fontSize: 14.5,
           fontWeight: FontWeight.w700,
@@ -394,9 +405,9 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                     : (context.l10n.totalOutstandingDebt)));
     final statusSuffixes = <String>[
       if (!isScrubbing && _controller.isWealthFromCache)
-        (isAr ? 'محفوظ محليًا' : 'Cached'),
+        (context.l10n.cached3),
       if (!isScrubbing && _controller.hasUnconvertedCurrencies)
-        (isAr ? 'جزئي' : 'Partial'),
+        (context.l10n.partial),
     ];
     final subtitleText = statusSuffixes.isNotEmpty
         ? '$baseSubtitleText (${statusSuffixes.join(' · ')})'
@@ -577,7 +588,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
               CupertinoActivityIndicator(radius: 7, color: _textSecondary),
               const SizedBox(width: 6),
               Text(
-                isAr ? 'جارٍ تحميل الثروة...' : 'Loading wealth...',
+                context.l10n.loadingWealth,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -619,7 +630,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                 GestureDetector(
                   onTap: () => _controller.refreshWealth(),
                   child: Text(
-                    isAr ? 'إعادة المحاولة' : 'Retry',
+                    context.l10n.retry,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -651,9 +662,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    isAr
-                        ? 'تعذّر تحميل بيانات الثروة'
-                        : 'Could not load wealth data',
+                    context.l10n.couldNotLoadWealthData,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -665,7 +674,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                 GestureDetector(
                   onTap: () => _controller.refreshWealth(),
                   child: Text(
-                    isAr ? 'إعادة المحاولة' : 'Retry',
+                    context.l10n.retry,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -820,7 +829,10 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
         backgroundColor: _isDark
             ? Colors.white.withValues(alpha: 0.08)
             : Colors.black.withValues(alpha: 0.06),
-        indicatorColor: _isDark ? const Color(0xFF27272A) : Colors.white,
+        indicatorColor: resolveIosSystemColor(
+          context,
+          CupertinoColors.tertiarySystemGroupedBackground,
+        ),
         selectedTextStyle: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w700,
@@ -1218,9 +1230,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                   children: [
                     Text(
                       certTotal > 0
-                          ? (isAr
-                                ? 'دخل متوقع من الشهادات (لم يُستلم بعد)'
-                                : 'Expected certificate yield (not yet received)')
+                          ? (context.l10n.expectedCertificateYieldNotYetReceived)
                           : (context.l10n.growYourAssetYield),
                       style: TextStyle(
                         fontSize: 13.5,
@@ -1231,9 +1241,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                     const SizedBox(height: 2),
                     Text(
                       certTotal > 0
-                          ? (isAr
-                                ? 'يُضاف إلى تدفق المال فقط عند تسجيل الدفعة فعلياً'
-                                : 'Added to Money Flow Income only when actually received')
+                          ? (context.l10n.addedToMoneyFlowIncomeOnly)
                           : (context.l10n.addCdsFundsOrGoldTo),
                       style: TextStyle(fontSize: 11.5, color: _textSecondary),
                     ),
@@ -1632,9 +1640,7 @@ class _AnalyticsIosViewState extends State<AnalyticsIosView>
                                   vertical: 10,
                                 ),
                                 child: Text(
-                                  isAr
-                                      ? 'لا توجد حسابات قابلة للصرف'
-                                      : 'No spendable accounts yet',
+                                  context.l10n.noSpendableAccountsYet,
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w500,

@@ -14,6 +14,7 @@ import 'package:my_wallet/features/wallet/data/repositories/wallet_repository.da
 import 'package:my_wallet/features/wallet/presentation/screens/spending_breakdown_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/utils/category_icon_helper.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 
 class CategoryChangeItem {
   final int categoryId;
@@ -292,13 +293,13 @@ class _WhatChangedScreenState extends State<WhatChangedScreen> {
 
     final monthStr = DateFormat(
       'MMMM yyyy',
-      isAr ? 'ar' : 'en_US',
+      context.l10n.enUs,
     ).format(_selectedDate);
     final effectiveAccountLabel =
         (widget.accountLabel != null && widget.accountLabel!.isNotEmpty)
         ? widget.accountLabel!
         : (widget.initialAccountId == null
-              ? (isAr ? 'كل الحسابات' : 'All accounts')
+              ? (context.l10n.allAccounts5)
               : '');
 
     final hasPrevData =
@@ -345,7 +346,7 @@ class _WhatChangedScreenState extends State<WhatChangedScreen> {
                 ),
               ),
               title: Text(
-                isAr ? 'ما تغيّر' : 'What changed',
+                context.l10n.whatChanged,
                 style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
@@ -400,14 +401,12 @@ class _WhatChangedScreenState extends State<WhatChangedScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        isAr
-                            ? 'تعذّر تحميل التغيرات'
-                            : 'Failed to load changes',
+                        context.l10n.failedToLoadChanges,
                         style: TextStyle(color: textSecondary),
                       ),
                       TextButton(
                         onPressed: _loadData,
-                        child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                        child: Text(context.l10n.retry),
                       ),
                     ],
                   ),
@@ -428,9 +427,7 @@ class _WhatChangedScreenState extends State<WhatChangedScreen> {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        isAr
-                            ? 'لا توجد بيانات للمقارنة بعد. بمجرد توفر دورة سابقة كاملة، ستظهر التغيرات هنا.'
-                            : 'Nothing to compare yet. Once you have a full cycle behind you, this shows what moved.',
+                        context.l10n.nothingToCompareYetOnceYou,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 14,
@@ -697,7 +694,7 @@ class _WhatChangedScreenState extends State<WhatChangedScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            isAr ? 'ما هذا؟' : 'What is this?',
+            context.l10n.whatIsThis,
             style: TextStyle(
               fontSize: 17,
               fontWeight: FontWeight.w800,
@@ -706,9 +703,7 @@ class _WhatChangedScreenState extends State<WhatChangedScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            isAr
-                ? 'مقارنة كل فئة في هذه الدورة مقابل نفس الفئة في الدورة السابقة.\n\nتُرتب الفئات حسب مقدار التغيّر المالي وليس النسبة المئوية.'
-                : 'Each category this cycle against the same category last cycle. Bars to the right rose, bars to the left fell.\n\nSorted by how much each moved in money, not by percentage. A category that doubled from a small base moves less than a big one that rose a little.',
+            context.l10n.eachCategoryThisCycleAgainstThe,
             style: TextStyle(
               fontSize: 14,
               height: 1.5,

@@ -313,9 +313,9 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                     : (context.l10n.totalOutstandingDebt)));
     final statusSuffixes = <String>[
       if (!isScrubbing && _controller.isWealthFromCache)
-        (isAr ? 'محفوظ محليًا' : 'Cached'),
+        (context.l10n.cached3),
       if (!isScrubbing && _controller.hasUnconvertedCurrencies)
-        (isAr ? 'جزئي' : 'Partial'),
+        (context.l10n.partial),
     ];
     final subtitleText = statusSuffixes.isNotEmpty
         ? '$baseSubtitleText (${statusSuffixes.join(' · ')})'
@@ -468,7 +468,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
               ),
               const SizedBox(width: 6),
               Text(
-                isAr ? 'جارٍ تحميل الثروة...' : 'Loading wealth...',
+                context.l10n.loadingWealth,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -510,7 +510,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                 InkWell(
                   onTap: () => _controller.refreshWealth(),
                   child: Text(
-                    isAr ? 'إعادة المحاولة' : 'Retry',
+                    context.l10n.retry,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -542,9 +542,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    isAr
-                        ? 'تعذّر تحميل بيانات الثروة'
-                        : 'Could not load wealth data',
+                    context.l10n.couldNotLoadWealthData,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -556,7 +554,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                 InkWell(
                   onTap: () => _controller.refreshWealth(),
                   child: Text(
-                    isAr ? 'إعادة المحاولة' : 'Retry',
+                    context.l10n.retry,
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
@@ -1023,9 +1021,7 @@ class _AnalyticsAndroidViewState extends State<AnalyticsAndroidView>
                                   vertical: 6,
                                 ),
                                 child: Text(
-                                  isAr
-                                      ? 'لا توجد حسابات قابلة للصرف'
-                                      : 'No spendable accounts yet',
+                                  context.l10n.noSpendableAccountsYet,
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w500,
