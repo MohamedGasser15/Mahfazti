@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:my_wallet/core/data/offline_session_service.dart';
@@ -217,7 +218,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
     final nextStr = DateFormat('yyyy-MM-dd').format(source.nextExpectedDate);
     final lastStr = source.lastPayoutDate != null
         ? '${_formatAmount(source.lastPayoutAmount ?? source.expectedAmount, source.currency)} · ${DateFormat('MMM d, yyyy').format(source.lastPayoutDate!)}'
-        : (isAr ? 'لم تُسجل دفعة بعد' : 'No payout recorded yet');
+        : (context.l10n.noPayoutRecordedYet);
 
     Widget detailRow({
       required IconData icon,
@@ -351,10 +352,10 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
               ),
               child: Text(
                 !source.isActive
-                    ? (isAr ? 'متوقف مؤقتًا' : 'Paused')
+                    ? (context.l10n.paused)
                     : (source.isAutoAdd
-                          ? (isAr ? 'نشط · إضافة تلقائية' : 'Active · Auto-add')
-                          : (isAr ? 'نشط · تسجيل يدوي' : 'Active · Manual')),
+                          ? (context.l10n.activeAutoAdd)
+                          : (context.l10n.activeManual)),
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
@@ -378,7 +379,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                   child: Column(
                     children: [
                       Text(
-                        isAr ? 'الموعد القادم' : 'Next payout',
+                        context.l10n.nextPayout,
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -392,7 +393,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                                 'MMM d',
                                 isAr ? 'ar' : 'en_US',
                               ).format(source.nextExpectedDate)
-                            : (isAr ? 'متوقف' : 'Paused'),
+                            : (context.l10n.paused2),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -411,7 +412,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                   child: Column(
                     children: [
                       Text(
-                        isAr ? 'آخر دفعة' : 'Last payout',
+                        context.l10n.lastPayout,
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -440,7 +441,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                   child: Column(
                     children: [
                       Text(
-                        isAr ? 'إضافة تلقائية' : 'Auto-add',
+                        context.l10n.autoAdd,
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
@@ -450,8 +451,8 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                       const SizedBox(height: 3),
                       Text(
                         source.isActive && source.isAutoAdd
-                            ? (isAr ? 'مفعلة' : 'ON')
-                            : (isAr ? 'يدوي' : 'OFF'),
+                            ? (context.l10n.on)
+                            : (context.l10n.off),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -470,9 +471,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            isAr
-                ? 'الدخل المتوقع استرشادي فقط — لا يدخل التدفق المالي إلا عند تسجيل دفعة فعلية.'
-                : 'Expected income is informational — Money Flow updates only when a payout is recorded.',
+            context.l10n.expectedIncomeIsInformationalMoney,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 11.5, color: textSecondary),
           ),
@@ -495,7 +494,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                       },
                       child: Center(
                         child: Text(
-                          isAr ? 'تسجيل دفعة' : 'Record income',
+                          context.l10n.recordIncome3,
                           style: TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w700,
@@ -530,7 +529,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                         ),
                         alignment: Alignment.center,
                         child: Text(
-                          isAr ? 'تعديل' : 'Edit',
+                          context.l10n.edit,
                           style: TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w700,
@@ -557,7 +556,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                   icon: Icons.repeat_rounded,
                   iconBg: const Color(0xFF2563EB).withValues(alpha: 0.12),
                   iconColor: const Color(0xFF2563EB),
-                  label: isAr ? 'التكرار' : 'Frequency',
+                  label: context.l10n.frequency,
                   value: _frequencyLabel(source, isAr),
                 ),
                 Divider(height: 1, color: dividerColor),
@@ -565,7 +564,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                   icon: isIOS ? CupertinoIcons.calendar : Icons.calendar_today_outlined,
                   iconBg: const Color(0xFF059669).withValues(alpha: 0.12),
                   iconColor: const Color(0xFF059669),
-                  label: isAr ? 'الموعد القادم' : 'Next expected',
+                  label: context.l10n.nextExpected,
                   value: nextStr,
                 ),
                 Divider(height: 1, color: dividerColor),
@@ -573,20 +572,20 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                   icon: Icons.account_balance_wallet_outlined,
                   iconBg: const Color(0xFFD97706).withValues(alpha: 0.12),
                   iconColor: const Color(0xFFD97706),
-                  label: isAr ? 'حساب الاستلام' : 'Deposit account',
+                  label: context.l10n.depositAccount2,
                   value: source.depositAccountName ?? '-',
                 ),
                 Divider(height: 1, color: dividerColor),
                 detailRow(
                   icon: Icons.history_rounded,
-                  label: isAr ? 'آخر دفعة' : 'Last payout',
+                  label: context.l10n.lastPayout,
                   value: lastStr,
                 ),
                 if (source.notes != null && source.notes!.trim().isNotEmpty) ...[
                   Divider(height: 1, color: dividerColor),
                   detailRow(
                     icon: Icons.notes_rounded,
-                    label: isAr ? 'ملاحظات' : 'Notes',
+                    label: context.l10n.notes,
                     value: source.notes!.trim(),
                   ),
                 ],
@@ -596,7 +595,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
           if (source.recentPayouts.isNotEmpty) ...[
             const SizedBox(height: 16),
             Text(
-              isAr ? 'أحدث الدفعات' : 'Recent payouts',
+              context.l10n.recentPayouts,
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w800,
@@ -682,8 +681,8 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                           Expanded(
                             child: Text(
                               source.isActive
-                                  ? (isAr ? 'إيقاف المصدر مؤقتًا' : 'Pause source')
-                                  : (isAr ? 'استئناف المصدر' : 'Resume source'),
+                                  ? (context.l10n.pauseSource)
+                                  : (context.l10n.resumeSource),
                               style: TextStyle(
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.w600,
@@ -733,7 +732,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(
-                              isAr ? 'حذف المصدر' : 'Delete source',
+                              context.l10n.deleteSource,
                               style: const TextStyle(
                                 fontSize: 14.5,
                                 fontWeight: FontWeight.w600,
@@ -959,7 +958,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                   },
                   child: InputDecorator(
                     decoration: InputDecoration(
-                      labelText: isAr ? 'تاريخ الاستلام' : 'Payment date',
+                      labelText: context.l10n.paymentDate,
                     ),
                     child: Text(DateFormat('yyyy-MM-dd').format(paymentDate)),
                   ),
@@ -994,7 +993,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                 TextField(
                   controller: notesCtrl,
                   decoration: InputDecoration(
-                    labelText: isAr ? 'ملاحظات (اختياري)' : 'Notes (optional)',
+                    labelText: context.l10n.notesOptional,
                   ),
                 ),
               ],
@@ -1003,7 +1002,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
           actions: [
             TextButton(
               onPressed: saving ? null : () => Navigator.pop(ctx),
-              child: Text(isAr ? 'إلغاء' : 'Cancel'),
+              child: Text(context.l10n.cancel),
             ),
             ElevatedButton(
               onPressed: saving
@@ -1014,9 +1013,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                       );
                       if (amount == null || amount <= 0) {
                         setDialogState(
-                          () => dialogError = isAr
-                              ? 'أدخل مبلغًا أكبر من صفر'
-                              : 'Enter amount > 0',
+                          () => dialogError = context.l10n.enterAmount0,
                         );
                         return;
                       }
@@ -1027,9 +1024,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                         );
                         if (rate == null || rate <= 0) {
                           setDialogState(
-                            () => dialogError = isAr
-                                ? 'أدخل سعر صرف صالح'
-                                : 'Enter a valid exchange rate',
+                            () => dialogError = context.l10n.enterAValidExchangeRate,
                           );
                           return;
                         }
@@ -1064,7 +1059,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                         });
                       }
                     },
-              child: Text(isAr ? 'تسجيل' : 'Record'),
+              child: Text(context.l10n.record),
             ),
           ],
         );
@@ -1080,7 +1075,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(isAr ? 'حذف مصدر الدخل' : 'Delete income source'),
+          title: Text(context.l10n.deleteIncomeSource),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1097,9 +1092,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                 onChanged: (v) =>
                     setDialogState(() => deletePast = v ?? false),
                 title: Text(
-                  isAr
-                      ? 'حذف الدفعات السابقة المرتبطة أيضًا'
-                      : 'Also delete past recorded transactions',
+                  context.l10n.alsoDeletePastRecordedTransactions,
                   style: const TextStyle(fontSize: 13),
                 ),
               ),
@@ -1108,12 +1101,12 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: Text(isAr ? 'إلغاء' : 'Cancel'),
+              child: Text(context.l10n.cancel),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, true),
               style: TextButton.styleFrom(foregroundColor: Colors.red),
-              child: Text(isAr ? 'حذف' : 'Delete'),
+              child: Text(context.l10n.delete),
             ),
           ],
         ),
@@ -1143,10 +1136,10 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
 
   String _frequencyLabel(RecurringIncomeSource s, bool isAr) {
     return switch (s.frequency) {
-      'weekly' => isAr ? 'أسبوعيًا' : 'Weekly',
-      'monthly' => isAr ? 'شهريًا' : 'Monthly',
-      'quarterly' => isAr ? 'ربع سنوي' : 'Quarterly',
-      'yearly' => isAr ? 'سنويًا' : 'Yearly',
+      'weekly' => context.l10n.weekly2,
+      'monthly' => context.l10n.monthly2,
+      'quarterly' => context.l10n.quarterly,
+      'yearly' => context.l10n.yearly2,
       'custom' => isAr
           ? 'كل ${s.customInterval ?? 1} ${s.customUnit ?? ''}'
           : 'Every ${s.customInterval ?? 1} ${s.customUnit ?? ''}',
@@ -1223,7 +1216,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                 ),
               ),
               title: Text(
-                isAr ? 'الدخل المتكرر' : 'Recurring income',
+                context.l10n.recurringIncome,
                 style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w800,
@@ -1285,7 +1278,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                       ),
                       TextButton(
                         onPressed: _loadOverview,
-                        child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                        child: Text(context.l10n.retry),
                       ),
                     ],
                   ),
@@ -1340,7 +1333,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            isAr ? 'المتوقع كل شهر' : 'Expected each month',
+                            context.l10n.expectedEachMonth,
                             style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w500,
@@ -1360,9 +1353,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            isAr
-                                ? 'توقعات المصادر النشطة فقط — لا تغيّر الرصيد حتى تسجيل الدفعة'
-                                : 'Active sources total — expectations do not change balances until recorded',
+                            context.l10n.activeSourcesTotalExpectationsDo,
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w500,
@@ -1373,18 +1364,14 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                           Container(height: 1, color: borderColor),
                           const SizedBox(height: 14),
                           _summaryRow(
-                            label: isAr
-                                ? 'المستلم هذه الدورة'
-                                : 'Received this cycle',
+                            label: context.l10n.receivedThisCycle,
                             value: _formatAmount(receivedThisCycle),
                             valueColor: greenInk,
                             labelColor: textSecondary,
                           ),
                           const SizedBox(height: 8),
                           _summaryRow(
-                            label: isAr
-                                ? 'المصروف هذه الدورة'
-                                : 'Spent this cycle',
+                            label: context.l10n.spentThisCycle,
                             value: _formatAmount(spentThisCycle),
                             valueColor: redInk,
                             labelColor: textSecondary,
@@ -1392,8 +1379,8 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                           const SizedBox(height: 8),
                           _summaryRow(
                             label: isOverspent
-                                ? (isAr ? 'تجاوز بـ' : 'Overspent by')
-                                : (isAr ? 'المتبقي' : 'Left over'),
+                                ? (context.l10n.overspentBy)
+                                : (context.l10n.leftOver2),
                             value: _formatAmount(delta.abs()),
                             valueColor: isOverspent ? redInk : greenInk,
                             labelColor: textPrimary,
@@ -1409,7 +1396,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                           ? (isAr
                                 ? 'المصادر · ${sources.length}'
                                 : 'Sources · ${sources.length}')
-                          : (isAr ? 'المصادر' : 'Sources'),
+                          : (context.l10n.sources),
                       style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
@@ -1440,9 +1427,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              isAr
-                                  ? 'لم يتم إعداد دخل متكرر بعد'
-                                  : 'No income set up yet',
+                              context.l10n.noIncomeSetUpYet,
                               style: TextStyle(
                                 fontSize: 15.5,
                                 fontWeight: FontWeight.w800,
@@ -1451,9 +1436,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              isAr
-                                  ? 'أضف راتبك وأي دخل آخر يصل بشكل منتظم.'
-                                  : 'Add your salary and anything else that arrives regularly.',
+                              context.l10n.addYourSalaryAndAnything,
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 13.5,
@@ -1499,9 +1482,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
 
                     _buildActionButton(
                       icon: Icons.add_rounded,
-                      label: isAr
-                          ? 'إضافة دخل متكرر'
-                          : 'Add recurring income',
+                      label: context.l10n.addRecurringIncome,
                       color: emeraldAccent,
                       cardBg: cardBg,
                       borderColor: borderColor,
@@ -1514,9 +1495,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
 
                     _buildActionButton(
                       icon: Icons.workspace_premium_outlined,
-                      label: isAr
-                          ? 'إضافة شهادة بنكية'
-                          : 'Add bank certificate',
+                      label: context.l10n.addBankCertificate,
                       color: textPrimary,
                       cardBg: cardBg,
                       borderColor: borderColor,
@@ -1626,7 +1605,7 @@ class _RecurringIncomeScreenState extends State<RecurringIncomeScreen> {
                     Text(
                       source.isActive
                           ? _frequencyLabel(source, isAr)
-                          : '${_frequencyLabel(source, isAr)} · ${isAr ? 'متوقف' : 'Paused'}',
+                          : '${_frequencyLabel(source, isAr)} · ${context.l10n.paused2}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

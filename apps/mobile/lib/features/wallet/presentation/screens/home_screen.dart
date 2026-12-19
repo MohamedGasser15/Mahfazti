@@ -70,7 +70,7 @@ class _HomeScreenState extends State<HomeScreen> {
       NativeTabBarItem(
         icon: 'sparkles',
         selectedIcon: 'sparkles',
-        title: isRtl ? 'اسأل' : 'Ask',
+        title: l10n.ask,
       ),
     ];
     final displayItems = isRtl ? baseTabItems.reversed.toList() : baseTabItems;

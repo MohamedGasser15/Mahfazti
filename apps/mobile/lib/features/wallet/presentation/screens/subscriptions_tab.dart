@@ -8,6 +8,7 @@ import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
+import 'package:my_wallet/core/themes/ios_system_colors.dart';
 import 'package:my_wallet/core/services/message_service.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
@@ -395,7 +396,12 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                       child: Icon(
                         sub.icon,
                         size: 22,
-                        color: isDarkMode ? Colors.white : Colors.black,
+                        color: Platform.isIOS
+                            ? resolveIosSystemColor(
+                                context,
+                                CupertinoColors.label,
+                              )
+                            : (isDarkMode ? Colors.white : Colors.black),
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -408,7 +414,12 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
-                              color: isDarkMode ? Colors.white : Colors.black,
+                              color: Platform.isIOS
+                            ? resolveIosSystemColor(
+                                context,
+                                CupertinoColors.label,
+                              )
+                            : (isDarkMode ? Colors.white : Colors.black),
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -536,7 +547,12 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,
-                          color: isDarkMode ? Colors.white : Colors.black,
+                          color: Platform.isIOS
+                            ? resolveIosSystemColor(
+                                context,
+                                CupertinoColors.label,
+                              )
+                            : (isDarkMode ? Colors.white : Colors.black),
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -606,12 +622,18 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final isIOS = Platform.isIOS;
     final scrollProvider = ScrollControllerProvider.of(context);
-    final bgColor = widget.isSheet
+    final bgColor = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.systemGroupedBackground,
+          )
+        : widget.isSheet
         ? (isDarkMode ? const Color(0xFF16161A) : const Color(0xFFF7F8F8))
         : (isDarkMode ? const Color(0xFF09090B) : const Color(0xFFF8F8FA));
-    final borderColor = isDarkMode
-        ? const Color(0xFF27272A)
-        : const Color(0xFFE4E4E7);
+    final borderColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.separator)
+        : (isDarkMode ? const Color(0xFF27272A) : const Color(0xFFE4E4E7));
+    final showCardBorder = !isIOS || MediaQuery.highContrastOf(context);
 
     final nextDue = _nearestDueSubscription;
     final nextDays = nextDue != null ? _getDaysUntil(nextDue.renewalDay) : 0;
@@ -636,12 +658,17 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                 children: [
                   Expanded(
                     child: Text(
-                      isAr ? 'الاشتراكات' : 'Subscriptions',
+                      context.l10n.subscriptions,
                       style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.5,
-                        color: isDarkMode ? Colors.white : Colors.black,
+                        color: Platform.isIOS
+                            ? resolveIosSystemColor(
+                                context,
+                                CupertinoColors.label,
+                              )
+                            : (isDarkMode ? Colors.white : Colors.black),
                       ),
                     ),
                   ),
@@ -675,18 +702,27 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                 vertical: 30,
               ),
               decoration: BoxDecoration(
-                color: isDarkMode ? const Color(0xFF1C1C1E) : Colors.white,
+                color: isIOS
+                    ? resolveIosSystemColor(
+                        context,
+                        CupertinoColors.secondarySystemGroupedBackground,
+                      )
+                    : (isDarkMode ? const Color(0xFF1C1C1E) : Colors.white),
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: borderColor, width: 1),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(
-                      alpha: isDarkMode ? 0.30 : 0.04,
-                    ),
-                    blurRadius: 16,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
+                border: isIOS && !MediaQuery.highContrastOf(context)
+                    ? null
+                    : Border.all(color: borderColor, width: 1),
+                boxShadow: isIOS
+                    ? null
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: isDarkMode ? 0.30 : 0.04,
+                          ),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -709,9 +745,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    isAr
-                        ? 'اعرف ما يُخصم كل شهر'
-                        : 'Know what leaves every month',
+                    context.l10n.knowWhatLeavesEveryMonth,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 18,
@@ -755,7 +789,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                     ),
                     icon: const Icon(Icons.add_rounded, size: 19),
                     label: Text(
-                      isAr ? 'إضافة اشتراك' : 'Add a subscription',
+                      context.l10n.addASubscription,
                       style: const TextStyle(
                         fontSize: 14.5,
                         fontWeight: FontWeight.w700,
@@ -778,7 +812,12 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
         );
       }
       final isRtl = Directionality.of(context) == TextDirection.rtl || isAr;
-      final sheetCardBg = isDarkMode ? const Color(0xFF1C1C1E) : Colors.white;
+      final sheetCardBg = isIOS
+          ? resolveIosSystemColor(
+              context,
+              CupertinoColors.secondarySystemGroupedBackground,
+            )
+          : (isDarkMode ? const Color(0xFF1C1C1E) : Colors.white);
       final totalShown = _showYearly
           ? _totalMonthlyCommitment * 12
           : _totalMonthlyCommitment;
@@ -801,12 +840,17 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                 children: [
                   Expanded(
                     child: Text(
-                      isAr ? 'الاشتراكات' : 'Subscriptions',
+                      context.l10n.subscriptions,
                       style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.5,
-                        color: isDarkMode ? Colors.white : Colors.black,
+                        color: Platform.isIOS
+                            ? resolveIosSystemColor(
+                                context,
+                                CupertinoColors.label,
+                              )
+                            : (isDarkMode ? Colors.white : Colors.black),
                       ),
                     ),
                   ),
@@ -838,7 +882,9 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                 decoration: BoxDecoration(
                   color: sheetCardBg,
                   borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: borderColor, width: 1),
+                  border: showCardBorder
+                      ? Border.all(color: borderColor, width: 1)
+                      : null,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -848,8 +894,8 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                       children: [
                         Text(
                           _showYearly
-                              ? (isAr ? 'سنويًا' : 'Per year')
-                              : (isAr ? 'شهريًا' : 'Per month'),
+                              ? (context.l10n.perYear2)
+                              : (context.l10n.perMonth2),
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -869,8 +915,8 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               for (final opt in [
-                                (false, isAr ? 'شهري' : 'Mo'),
-                                (true, isAr ? 'سنوي' : 'Yr'),
+                                (false, context.l10n.mo2),
+                                (true, context.l10n.yr),
                               ])
                                 GestureDetector(
                                   onTap: () {
@@ -922,7 +968,12 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                         fontSize: 28,
                         fontWeight: FontWeight.w900,
                         letterSpacing: -0.6,
-                        color: isDarkMode ? Colors.white : Colors.black,
+                        color: Platform.isIOS
+                            ? resolveIosSystemColor(
+                                context,
+                                CupertinoColors.label,
+                              )
+                            : (isDarkMode ? Colors.white : Colors.black),
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -945,7 +996,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
               const SizedBox(height: 22),
 
               Text(
-                isAr ? 'اشتراكاتك' : 'Your subscriptions',
+                context.l10n.yourSubscriptions,
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
@@ -958,7 +1009,9 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                 decoration: BoxDecoration(
                   color: sheetCardBg,
                   borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: borderColor, width: 1),
+                  border: showCardBorder
+                      ? Border.all(color: borderColor, width: 1)
+                      : null,
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: Column(
@@ -966,10 +1019,13 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                     for (int i = 0; i < _subscriptions.length; i++) ...[
                       if (i > 0)
                         Divider(
-                          height: 1,
+                          height: isIOS ? 0.5 : 1,
+                          thickness: isIOS ? 0.5 : null,
                           indent: isRtl ? 0 : 68,
                           endIndent: isRtl ? 68 : 0,
-                          color: borderColor.withValues(alpha: 0.7),
+                          color: isIOS
+                              ? borderColor
+                              : borderColor.withValues(alpha: 0.7),
                         ),
                       Builder(
                         builder: (context) {
@@ -1039,14 +1095,10 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                                           sub.billingCycle == 'yearly'
                                               ? context.l10n.yearly
                                               : (sub.billingCycle == 'weekly'
-                                                    ? (isAr
-                                                          ? 'أسبوعي'
-                                                          : 'Weekly')
+                                                    ? (context.l10n.weekly)
                                                     : (sub.billingCycle ==
                                                               'quarterly'
-                                                          ? (isAr
-                                                                ? 'ربع سنوي'
-                                                                : 'Quarterly')
+                                                          ? (context.l10n.quarterly)
                                                           : context
                                                                 .l10n
                                                                 .monthly)),
@@ -1111,7 +1163,9 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                   decoration: BoxDecoration(
                     color: sheetCardBg,
                     borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: borderColor, width: 1),
+                    border: showCardBorder
+                        ? Border.all(color: borderColor, width: 1)
+                        : null,
                   ),
                   child: Row(
                     children: [
@@ -1125,7 +1179,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          isAr ? 'إضافة اشتراك' : 'Add a subscription',
+                          context.l10n.addASubscription,
                           style: TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w700,
@@ -1216,7 +1270,9 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
             fontSize: 18,
             fontWeight: FontWeight.w800,
             letterSpacing: -0.3,
-            color: isDarkMode ? Colors.white : const Color(0xFF09090B),
+            color: Platform.isIOS
+                ? resolveIosSystemColor(context, CupertinoColors.label)
+                : (isDarkMode ? Colors.white : const Color(0xFF09090B)),
           ),
         ),
         centerTitle: true,
@@ -1234,9 +1290,16 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
-                    color: isDarkMode ? const Color(0xFF141418) : Colors.white,
+                    color: isIOS
+                        ? resolveIosSystemColor(
+                            context,
+                            CupertinoColors.secondarySystemGroupedBackground,
+                          )
+                        : (isDarkMode ? const Color(0xFF141418) : Colors.white),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: borderColor, width: 1),
+                    border: showCardBorder
+                        ? Border.all(color: borderColor, width: 1)
+                        : null,
                   ),
                   child: Icon(
                     Icons.add_rounded,
@@ -1271,20 +1334,29 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                       width: double.infinity,
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: isDarkMode
-                            ? const Color(0xFF141418)
-                            : Colors.white,
+                        color: isIOS
+                            ? resolveIosSystemColor(
+                                context,
+                                CupertinoColors.secondarySystemGroupedBackground,
+                              )
+                            : (isDarkMode
+                                  ? const Color(0xFF141418)
+                                  : Colors.white),
                         borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: borderColor, width: 1),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: isDarkMode ? 0.35 : 0.04,
-                            ),
-                            blurRadius: 16,
-                            offset: const Offset(0, 6),
-                          ),
-                        ],
+                        border: showCardBorder
+                            ? Border.all(color: borderColor, width: 1)
+                            : null,
+                        boxShadow: isIOS
+                            ? null
+                            : [
+                                BoxShadow(
+                                  color: Colors.black.withValues(
+                                    alpha: isDarkMode ? 0.35 : 0.04,
+                                  ),
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 6),
+                                ),
+                              ],
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1520,14 +1592,22 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                                     vertical: 10,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: isDarkMode
-                                        ? const Color(0xFF1B1B22)
-                                        : const Color(0xFFF8F9FA),
+                                    color: isIOS
+                                        ? resolveIosSystemColor(
+                                            context,
+                                            CupertinoColors
+                                                .tertiarySystemGroupedBackground,
+                                          )
+                                        : (isDarkMode
+                                              ? const Color(0xFF1B1B22)
+                                              : const Color(0xFFF8F9FA)),
                                     borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: borderColor,
-                                      width: 0.8,
-                                    ),
+                                    border: showCardBorder
+                                        ? Border.all(
+                                            color: borderColor,
+                                            width: 0.8,
+                                          )
+                                        : null,
                                   ),
                                   child: Row(
                                     children: [
@@ -1574,14 +1654,22 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                                     vertical: 10,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: isDarkMode
-                                        ? const Color(0xFF1B1B22)
-                                        : const Color(0xFFF8F9FA),
+                                    color: isIOS
+                                        ? resolveIosSystemColor(
+                                            context,
+                                            CupertinoColors
+                                                .tertiarySystemGroupedBackground,
+                                          )
+                                        : (isDarkMode
+                                              ? const Color(0xFF1B1B22)
+                                              : const Color(0xFFF8F9FA)),
                                     borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(
-                                      color: borderColor,
-                                      width: 0.8,
-                                    ),
+                                    border: showCardBorder
+                                        ? Border.all(
+                                            color: borderColor,
+                                            width: 0.8,
+                                          )
+                                        : null,
                                   ),
                                   child: Row(
                                     children: [
@@ -1634,7 +1722,12 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                                 fontSize: 15,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.3,
-                                color: isDarkMode ? Colors.white : Colors.black,
+                                color: Platform.isIOS
+                            ? resolveIosSystemColor(
+                                context,
+                                CupertinoColors.label,
+                              )
+                            : (isDarkMode ? Colors.white : Colors.black),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -1672,7 +1765,12 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
-                                color: isDarkMode ? Colors.white : Colors.black,
+                                color: Platform.isIOS
+                            ? resolveIosSystemColor(
+                                context,
+                                CupertinoColors.label,
+                              )
+                            : (isDarkMode ? Colors.white : Colors.black),
                               ),
                             ),
                           ),
@@ -1685,20 +1783,29 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                     // ================= 3. GROUPED SUBSCRIPTIONS CARD =================
                     Container(
                       decoration: BoxDecoration(
-                        color: isDarkMode
-                            ? const Color(0xFF141418)
-                            : Colors.white,
+                        color: isIOS
+                            ? resolveIosSystemColor(
+                                context,
+                                CupertinoColors.secondarySystemGroupedBackground,
+                              )
+                            : (isDarkMode
+                                  ? const Color(0xFF141418)
+                                  : Colors.white),
                         borderRadius: BorderRadius.circular(22),
-                        border: Border.all(color: borderColor, width: 1),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: isDarkMode ? 0.25 : 0.03,
-                            ),
-                            blurRadius: 14,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
+                        border: showCardBorder
+                            ? Border.all(color: borderColor, width: 1)
+                            : null,
+                        boxShadow: isIOS
+                            ? null
+                            : [
+                                BoxShadow(
+                                  color: Colors.black.withValues(
+                                    alpha: isDarkMode ? 0.25 : 0.03,
+                                  ),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
                       ),
                       child: ListView.separated(
                         shrinkWrap: true,
@@ -1706,11 +1813,13 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: _subscriptions.length,
                         separatorBuilder: (context, index) => Divider(
-                          height: 1,
-                          thickness: 1,
-                          color: isDarkMode
-                              ? const Color(0xFF222228)
-                              : const Color(0xFFF4F4F5),
+                          height: isIOS ? 0.5 : 1,
+                          thickness: isIOS ? 0.5 : 1,
+                          color: isIOS
+                              ? borderColor
+                              : (isDarkMode
+                                    ? const Color(0xFF222228)
+                                    : const Color(0xFFF4F4F5)),
                         ),
                         itemBuilder: (context, index) {
                           final sub = _subscriptions[index];

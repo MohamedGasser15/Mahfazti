@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:my_wallet/core/widgets/app_adaptive_search_field.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
+import 'package:my_wallet/core/themes/ios_system_colors.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/wallet/data/repositories/bank_repository.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
@@ -2152,22 +2153,34 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
     final isAr = Directionality.of(context) == TextDirection.rtl;
     final safeAreaBottom = MediaQuery.paddingOf(context).bottom;
 
-    final bgColor = isDarkMode
-        ? const Color(0xFF09090B)
-        : const Color(0xFFF8F8FA);
-    final cardBg = isDarkMode ? const Color(0xFF141418) : Colors.white;
-    final borderColor = isDarkMode
-        ? Colors.white.withValues(alpha: 0.10)
-        : const Color(0xFFE4E4E7);
-    final primaryTextColor = isDarkMode
-        ? Colors.white
-        : const Color(0xFF09090B);
-    final secondaryTextColor = isDarkMode
-        ? const Color(0xFFA1A1AA)
-        : const Color(0xFF71717A);
+    final bgColor = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.systemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF09090B) : const Color(0xFFF8F8FA));
+    final cardBg = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.secondarySystemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF141418) : Colors.white);
+    final borderColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.separator)
+        : (isDarkMode
+              ? Colors.white.withValues(alpha: 0.10)
+              : const Color(0xFFE4E4E7));
+    final primaryTextColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : (isDarkMode ? Colors.white : const Color(0xFF09090B));
+    final secondaryTextColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.secondaryLabel)
+        : (isDarkMode ? const Color(0xFFA1A1AA) : const Color(0xFF71717A));
 
     final List<_BankSectionItem> sectionItems = [];
 
@@ -2513,6 +2526,32 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
         itemBuilder: (context, index) {
           final cat = categories[index];
           final isSelected = _selectedCategory == cat['id'];
+          final isIOS =
+              Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+          final selectedBg = isIOS
+              ? resolveIosSystemColor(context, CupertinoColors.label)
+              : (isDarkMode ? Colors.white : Colors.black);
+          final selectedFg = isIOS
+              ? resolveIosSystemColor(
+                  context,
+                  CupertinoColors.systemBackground,
+                )
+              : (isDarkMode ? Colors.black : Colors.white);
+          final unselectedBg = isIOS
+              ? resolveIosSystemColor(
+                  context,
+                  CupertinoColors.secondarySystemGroupedBackground,
+                )
+              : (isDarkMode
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.05));
+          final unselectedBorder = isIOS
+              ? (MediaQuery.highContrastOf(context)
+                    ? resolveIosSystemColor(context, CupertinoColors.separator)
+                    : Colors.transparent)
+              : (isDarkMode
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.05));
 
           return Material(
             color: Colors.transparent,
@@ -2528,18 +2567,10 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: isSelected
-                      ? (isDarkMode ? Colors.white : Colors.black)
-                      : (isDarkMode
-                            ? Colors.white.withValues(alpha: 0.08)
-                            : Colors.black.withValues(alpha: 0.05)),
+                  color: isSelected ? selectedBg : unselectedBg,
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: isSelected
-                        ? Colors.transparent
-                        : (isDarkMode
-                              ? Colors.white.withValues(alpha: 0.08)
-                              : Colors.black.withValues(alpha: 0.05)),
+                    color: isSelected ? Colors.transparent : unselectedBorder,
                     width: 0.8,
                   ),
                 ),
@@ -2549,9 +2580,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
                     Icon(
                       cat['icon'] as IconData,
                       size: 14.5,
-                      color: isSelected
-                          ? (isDarkMode ? Colors.black : Colors.white)
-                          : secondaryTextColor,
+                      color: isSelected ? selectedFg : secondaryTextColor,
                     ),
                     const SizedBox(width: 5),
                     Text(
@@ -2561,9 +2590,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
                         fontWeight: isSelected
                             ? FontWeight.w700
                             : FontWeight.w500,
-                        color: isSelected
-                            ? (isDarkMode ? Colors.black : Colors.white)
-                            : secondaryTextColor,
+                        color: isSelected ? selectedFg : secondaryTextColor,
                       ),
                     ),
                   ],
@@ -2600,9 +2627,15 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
-              color: isDarkMode
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.black.withValues(alpha: 0.05),
+              color: (Platform.isIOS ||
+                      Theme.of(context).platform == TargetPlatform.iOS)
+                  ? resolveIosSystemColor(
+                      context,
+                      CupertinoColors.tertiarySystemGroupedBackground,
+                    )
+                  : (isDarkMode
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.black.withValues(alpha: 0.05)),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
@@ -2647,21 +2680,39 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
     required Color primaryTextColor,
     required Color secondaryTextColor,
   }) {
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final selectedAccent = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : const Color(0xFF007AFF);
+    final selectedCheckFg = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.systemBackground)
+        : Colors.white;
     return Container(
       decoration: BoxDecoration(
-        color: cardBg,
+        color: isSelected && isIOS
+            ? resolveIosSystemColor(
+                context,
+                CupertinoColors.tertiarySystemGroupedBackground,
+              )
+            : cardBg,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isSelected ? const Color(0xFF007AFF) : borderColor,
-          width: isSelected ? 1.6 : 0.8,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDarkMode ? 0.25 : 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: isSelected
+            ? Border.all(color: selectedAccent, width: isIOS ? 1.5 : 1.6)
+            : (isIOS && !MediaQuery.highContrastOf(context)
+                  ? null
+                  : Border.all(color: borderColor, width: 0.8)),
+        boxShadow: isIOS
+            ? null
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: isDarkMode ? 0.25 : 0.03,
+                  ),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
       child: Material(
         color: Colors.transparent,
@@ -2684,7 +2735,7 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                       letterSpacing: -0.2,
                       color: primaryTextColor,
                     ),
@@ -2698,21 +2749,26 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
                   Container(
                     width: 24,
                     height: 24,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFF007AFF),
+                    decoration: BoxDecoration(
+                      color: selectedAccent,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.check_rounded,
                       size: 16,
-                      color: Colors.white,
+                      color: selectedCheckFg,
                     ),
                   )
                 else
                   Icon(
                     appForwardIconOf(context),
                     size: 20,
-                    color: secondaryTextColor.withValues(alpha: 0.5),
+                    color: isIOS
+                        ? resolveIosSystemColor(
+                            context,
+                            CupertinoColors.tertiaryLabel,
+                          )
+                        : secondaryTextColor.withValues(alpha: 0.5),
                   ),
               ],
             ),
@@ -2727,7 +2783,34 @@ class _BankPickerScreenState extends State<BankPickerScreen> {
     bool isDarkMode,
     Color primaryTextColor,
   ) {
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
     final netLogo = bank.effectiveLogoUrl;
+
+    if (isIOS) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(11),
+        child: Image.network(
+          netLogo,
+          width: 42,
+          height: 42,
+          fit: BoxFit.contain,
+          loadingBuilder: (context, child, progress) {
+            if (progress == null) return child;
+            return SizedBox(
+              width: 42,
+              height: 42,
+              child: _buildInitialFallback(bank, primaryTextColor),
+            );
+          },
+          errorBuilder: (context, error, stackTrace) => SizedBox(
+            width: 42,
+            height: 42,
+            child: _buildInitialFallback(bank, primaryTextColor),
+          ),
+        ),
+      );
+    }
 
     return Container(
       width: 44,

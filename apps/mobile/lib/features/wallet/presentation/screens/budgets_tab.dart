@@ -17,6 +17,7 @@ import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/services/wallet_data_sync_service.dart';
 import 'package:my_wallet/core/utils/app_responsive.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
+import 'package:my_wallet/core/themes/ios_system_colors.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
@@ -610,6 +611,8 @@ class _BudgetsTabState extends State<BudgetsTab>
   Future<T?> _showUnifiedBudgetSheet<T>({
     required bool isDarkMode,
     required Widget Function(BuildContext sheetContext) builder,
+    Widget Function(BuildContext sheetContext)? header,
+    Widget Function(BuildContext sheetContext)? footer,
     double halfSize = 0.56,
     double fullSize = 0.85,
   }) {
@@ -628,10 +631,27 @@ class _BudgetsTabState extends State<BudgetsTab>
                 20,
                 MediaQuery.of(ctx).viewInsets.bottom + 20,
               ),
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                child: builder(ctx),
-              ),
+              child: footer == null
+                  ? SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(),
+                      child: builder(ctx),
+                    )
+                  : Column(
+                      children: [
+                        if (header != null) ...[
+                          header(ctx),
+                          const SizedBox(height: 18),
+                        ],
+                        Expanded(
+                          child: SingleChildScrollView(
+                            physics: const BouncingScrollPhysics(),
+                            child: builder(ctx),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        footer(ctx),
+                      ],
+                    ),
             ),
           ),
         ),
@@ -661,7 +681,8 @@ class _BudgetsTabState extends State<BudgetsTab>
         ),
         child: SafeArea(
           top: false,
-          child: SingleChildScrollView(
+          child: footer == null
+              ? SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -681,7 +702,39 @@ class _BudgetsTabState extends State<BudgetsTab>
                 builder(ctx),
               ],
             ),
-          ),
+          )
+              : SizedBox(
+                  height: MediaQuery.sizeOf(ctx).height * halfSize,
+                  child: Column(
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 38,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: isDarkMode
+                                ? const Color(0xFF2E2E36)
+                                : const Color(0xFFD4D4D8),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      if (header != null) ...[
+                        header(ctx),
+                        const SizedBox(height: 18),
+                      ],
+                      Expanded(
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(),
+                          child: builder(ctx),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      footer(ctx),
+                    ],
+                  ),
+                ),
         ),
       ),
     );
@@ -695,19 +748,17 @@ class _BudgetsTabState extends State<BudgetsTab>
       BudgetApplyScope? selectedScope;
       await NeoAlertDialog.show(
         context: context,
-        title: isAr ? 'تطبيق على أي شهور؟' : 'Apply to which months?',
-        message: isAr
-            ? 'اختر هل يسري الحد على هذا الشهر فقط أم الشهور القادمة أيضًا.'
-            : 'Choose whether this limit applies only this month or to future months too.',
+        title: context.l10n.applyToWhichMonths,
+        message: context.l10n.chooseWhetherThisLimitApplies,
         isDark: isDarkMode,
         actions: [
           DialogAction(
-            title: isAr ? 'هذا الشهر فقط' : 'This month only',
+            title: context.l10n.thisMonthOnly,
             role: DialogActionRole.standard,
             onPressed: () => selectedScope = BudgetApplyScope.thisMonth,
           ),
           DialogAction(
-            title: isAr ? 'من الآن فصاعدًا' : 'From now on',
+            title: context.l10n.fromNowOn,
             role: DialogActionRole.standard,
             onPressed: () => selectedScope = BudgetApplyScope.fromNowOn,
           ),
@@ -840,14 +891,12 @@ class _BudgetsTabState extends State<BudgetsTab>
         children: [
           _buildUnifiedSheetHeader(
             sheetContext: dlgCtx,
-            title: isAr ? 'تطبيق على أي شهور؟' : 'Apply to which months?',
+            title: context.l10n.applyToWhichMonths,
             isDarkMode: isDarkMode,
           ),
           const SizedBox(height: 6),
           Text(
-            isAr
-                ? 'اختر ما إذا كان التعديل مؤقتًا أو مستمرًا'
-                : 'Choose whether this change is temporary or ongoing',
+            context.l10n.chooseWhetherThisChangeIs,
             style: TextStyle(
               fontSize: 12.5,
               color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
@@ -857,7 +906,7 @@ class _BudgetsTabState extends State<BudgetsTab>
           buildScopeCard(
             key: const ValueKey('budget_scope_this_month'),
             badge: '1',
-            title: isAr ? 'هذا الشهر فقط' : 'This month only',
+            title: context.l10n.thisMonthOnly,
             subtitle: isAr
                 ? 'يعدّل $monthName فقط دون تغيير الشهور القادمة'
                 : 'Updates $monthName only without changing future months',
@@ -868,10 +917,8 @@ class _BudgetsTabState extends State<BudgetsTab>
           buildScopeCard(
             key: const ValueKey('budget_scope_from_now_on'),
             badge: '∞',
-            title: isAr ? 'من الآن فصاعدًا' : 'From now on',
-            subtitle: isAr
-                ? 'يحفظ هذا الحد للشهر الحالي وكل شهر قادم تلقائيًا'
-                : 'Applies this limit to this month and every month ahead',
+            title: context.l10n.fromNowOn,
+            subtitle: context.l10n.appliesThisLimitToThis,
             highlighted: true,
             onTap: () => Navigator.pop(dlgCtx, BudgetApplyScope.fromNowOn),
           ),
@@ -880,7 +927,7 @@ class _BudgetsTabState extends State<BudgetsTab>
             key: const ValueKey('budget_scope_cancel'),
             onPressed: () => Navigator.pop(dlgCtx, null),
             child: Text(
-              isAr ? 'إلغاء' : 'Cancel',
+              context.l10n.cancel,
               style: TextStyle(
                 fontWeight: FontWeight.w700,
                 color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
@@ -991,7 +1038,7 @@ class _BudgetsTabState extends State<BudgetsTab>
     required bool isDarkMode,
     required bool isAr,
   }) async {
-    final title = isAr ? 'تعارض مع حد المجموعة' : 'Exceeds group budget';
+    final title = context.l10n.exceedsGroupBudget;
     final message = isAr
         ? 'مجموع حدود الفئات داخل "$groupName" (${_formatAmount(childrenTotal)}) أصبح أعلى من حد المجموعة (${_formatAmount(groupLimit)}).'
         : 'Category limits in "$groupName" (${_formatAmount(childrenTotal)}) exceed the group limit (${_formatAmount(groupLimit)}).';
@@ -1106,7 +1153,7 @@ class _BudgetsTabState extends State<BudgetsTab>
         if (projectedSum > groupCap) {
           final groupName =
               _groups.where((g) => g.id == groupId).firstOrNull?.localizedName(isAr) ??
-              (isAr ? 'المجموعة' : 'Group');
+              (context.l10n.group);
           final res = await _confirmGroupBudgetConflict(
             groupName: groupName,
             groupLimit: groupCap,
@@ -1168,7 +1215,7 @@ class _BudgetsTabState extends State<BudgetsTab>
         MessageService.showSuccess(
           context: context,
           message: amount <= 0
-              ? (isAr ? 'تمت إزالة الميزانية' : 'Budget removed')
+              ? (context.l10n.budgetRemoved2)
               : context.l10n.categoryBudgetUpdated,
         );
       }
@@ -1201,7 +1248,7 @@ class _BudgetsTabState extends State<BudgetsTab>
       if (childrenTotal > effectiveAmount) {
         final groupName =
             _groups.where((g) => g.id == groupId).firstOrNull?.localizedName(isAr) ??
-            (isAr ? 'المجموعة' : 'Group');
+            (context.l10n.group);
         final res = await _confirmGroupBudgetConflict(
           groupName: groupName,
           groupLimit: effectiveAmount,
@@ -1294,7 +1341,7 @@ class _BudgetsTabState extends State<BudgetsTab>
         if (projectedSum > groupCap) {
           final groupName =
               _groups.where((g) => g.id == groupId).firstOrNull?.localizedName(isAr) ??
-              (isAr ? 'المجموعة' : 'Group');
+              (context.l10n.group);
           final res = await _confirmGroupBudgetConflict(
             groupName: groupName,
             groupLimit: groupCap,
@@ -1414,7 +1461,7 @@ class _BudgetsTabState extends State<BudgetsTab>
         if (projectedSum > groupCap) {
           final groupName =
               _groups.where((g) => g.id == newGroupId).firstOrNull?.localizedName(isAr) ??
-              (isAr ? 'المجموعة' : 'Group');
+              (context.l10n.group);
           final res = await _confirmGroupBudgetConflict(
             groupName: groupName,
             groupLimit: groupCap,
@@ -1451,10 +1498,8 @@ class _BudgetsTabState extends State<BudgetsTab>
         MessageService.showSuccess(
           context: context,
           message: newGroupId == null
-              ? (isAr
-                    ? 'تمت إزالة الفئة من المجموعة'
-                    : 'Category removed from group')
-              : (isAr ? 'تم نقل الفئة للمجموعة' : 'Category moved to group'),
+              ? (context.l10n.categoryRemovedFromGroup)
+              : (context.l10n.categoryMovedToGroup),
         );
       }
       return true;
@@ -1477,56 +1522,466 @@ class _BudgetsTabState extends State<BudgetsTab>
     bool isAr,
   ) async {
     final currentGroupId = _categoryGroupMap[cat.categoryId];
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final categoryName = isAr ? cat.categoryNameAr : cat.categoryNameEn;
+
+    Widget groupChoice({
+      required String title,
+      required IconData icon,
+      required bool selected,
+      required VoidCallback onTap,
+      Color? groupColor,
+      bool showChevron = false,
+    }) {
+      final labelColor = isIOS
+          ? resolveIosSystemColor(context, CupertinoColors.label)
+          : (isDarkMode ? Colors.white : const Color(0xFF09090B));
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: 64,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: isIOS
+                          ? resolveIosSystemColor(
+                              context,
+                              CupertinoColors.tertiarySystemFill,
+                            )
+                          : (isDarkMode
+                                ? const Color(0xFF27272A)
+                                : const Color(0xFFF1F1F4)),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(icon, size: 18, color: labelColor),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w600,
+                              color: labelColor,
+                            ),
+                          ),
+                        ),
+                        if (groupColor != null) ...[
+                          const SizedBox(width: 7),
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: groupColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (selected) ...[
+                    const SizedBox(width: 12),
+                    Icon(CupertinoIcons.checkmark, size: 17, color: labelColor),
+                  ] else if (showChevron) ...[
+                    const SizedBox(width: 12),
+                    Icon(
+                      CupertinoIcons.chevron_forward,
+                      size: 15,
+                      color: isIOS
+                          ? resolveIosSystemColor(
+                              context,
+                              CupertinoColors.secondaryLabel,
+                            )
+                          : (isDarkMode ? Colors.grey[400] : Colors.grey[600]),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     await _showUnifiedBudgetSheet<void>(
       isDarkMode: isDarkMode,
-      halfSize: 0.48,
-      fullSize: 0.72,
-      builder: (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildUnifiedSheetHeader(
-            sheetContext: ctx,
-            title: isAr ? 'نقل إلى مجموعة' : 'Move to group',
-            isDarkMode: isDarkMode,
-          ),
-          const SizedBox(height: 12),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(isAr ? 'بدون مجموعة' : 'No group'),
-            trailing: currentGroupId == null
-                ? const Icon(Icons.check_rounded)
-                : null,
-            onTap: () {
-              Navigator.pop(ctx);
-              _moveCategoryToGroupFlow(
-                cat,
-                null,
-                isDarkMode: isDarkMode,
-                isAr: isAr,
-              );
-            },
-          ),
-          for (final g in _groups)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(_getGroupIcon(g), color: g.color, size: 20),
-              title: Text(g.localizedName(isAr)),
-              trailing: currentGroupId == g.id
-                  ? const Icon(Icons.check_rounded)
-                  : null,
-              onTap: () {
-                Navigator.pop(ctx);
-                _moveCategoryToGroupFlow(
-                  cat,
-                  g.id,
-                  isDarkMode: isDarkMode,
-                  isAr: isAr,
-                );
-              },
-            ),
-        ],
+      halfSize: 0.68,
+      fullSize: isIOS ? 0.9 : 0.72,
+      header: (ctx) => _buildUnifiedSheetHeader(
+        sheetContext: ctx,
+        title: context.l10n.moveToGroup,
+        isDarkMode: isDarkMode,
       ),
+      footer: (ctx) => isIOS
+          ? SizedBox(
+              width: double.infinity,
+              height: 56,
+              child: CupertinoButton(
+                padding: EdgeInsets.zero,
+                color: resolveIosSystemColor(
+                  context,
+                  CupertinoColors.secondarySystemGroupedBackground,
+                ),
+                borderRadius: BorderRadius.circular(16),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _showAddGroupDialog(isDarkMode);
+                },
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      CupertinoIcons.add,
+                      size: 18,
+                      color: resolveIosSystemColor(
+                        context,
+                        CupertinoColors.label,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      context.l10n.newGroup,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: resolveIosSystemColor(
+                          context,
+                          CupertinoColors.label,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Material(
+                color: isIOS
+                    ? resolveIosSystemColor(
+                        context,
+                        CupertinoColors.secondarySystemGroupedBackground,
+                      )
+                    : (isDarkMode
+                          ? const Color(0xFF222228)
+                          : const Color(0xFFF4F4F5)),
+                child: groupChoice(
+                  title: context.l10n.newGroup,
+                  icon: isIOS ? CupertinoIcons.add : Icons.add_rounded,
+                  selected: false,
+                  showChevron: true,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showAddGroupDialog(isDarkMode);
+                  },
+                ),
+              ),
+            ),
+      builder: (ctx) => isIOS
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  context.l10n.category.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: resolveIosSystemColor(
+                      context,
+                      CupertinoColors.secondaryLabel,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 13,
+                  ),
+                  decoration: BoxDecoration(
+                    color: resolveIosSystemColor(
+                      context,
+                      CupertinoColors.secondarySystemGroupedBackground,
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: resolveIosSystemColor(
+                            context,
+                            CupertinoColors.tertiarySystemFill,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          _getCategoryIcon(cat.categoryId, categoryName),
+                          size: 19,
+                          color: resolveIosSystemColor(
+                            context,
+                            CupertinoColors.label,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          categoryName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: resolveIosSystemColor(
+                              context,
+                              CupertinoColors.label,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+                Text(
+                  context.l10n.groups.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: resolveIosSystemColor(
+                      context,
+                      CupertinoColors.secondaryLabel,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Material(
+                    color: resolveIosSystemColor(
+                      context,
+                      CupertinoColors.secondarySystemGroupedBackground,
+                    ),
+                    child: Column(
+                      children: [
+                        for (final group in _groups) ...[
+                          if (group != _groups.first)
+                            Container(
+                              height: 1 / MediaQuery.devicePixelRatioOf(context),
+                              margin: const EdgeInsetsDirectional.only(
+                                start: 64,
+                                end: 14,
+                              ),
+                              color: isDarkMode
+                                  ? Color.alphaBlend(
+                                      Colors.white.withValues(alpha: 0.075),
+                                      resolveIosSystemColor(
+                                        context,
+                                        CupertinoColors.secondarySystemGroupedBackground,
+                                      ),
+                                    )
+                                  : resolveIosSystemColor(
+                                      context,
+                                      CupertinoColors.label,
+                                    ).withValues(alpha: 0.10),
+                            ),
+                          groupChoice(
+                            title: group.localizedName(isAr),
+                            icon: _getGroupIcon(group),
+                            groupColor: group.color,
+                            selected: currentGroupId == group.id,
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              _moveCategoryToGroupFlow(
+                                cat,
+                                group.id,
+                                isDarkMode: isDarkMode,
+                                isAr: isAr,
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Material(
+                    color: resolveIosSystemColor(
+                      context,
+                      CupertinoColors.secondarySystemGroupedBackground,
+                    ),
+                    child: groupChoice(
+                      title: context.l10n.noGroup,
+                      icon: CupertinoIcons.square_stack_3d_down_dottedline,
+                      selected: currentGroupId == null,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _moveCategoryToGroupFlow(
+                          cat,
+                          null,
+                          isDarkMode: isDarkMode,
+                          isAr: isAr,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  context.l10n.category.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 13,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDarkMode
+                        ? const Color(0xFF222228)
+                        : const Color(0xFFF4F4F5),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: isDarkMode
+                              ? const Color(0xFF34343A)
+                              : Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          _getCategoryIcon(cat.categoryId, categoryName),
+                          size: 19,
+                          color: isDarkMode ? Colors.white : Colors.black,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          categoryName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: isDarkMode ? Colors.white : Colors.black,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  context.l10n.groups.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                    color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Material(
+                    color: isDarkMode
+                        ? const Color(0xFF222228)
+                        : const Color(0xFFF4F4F5),
+                    child: Column(
+                      children: [
+                        for (final group in _groups) ...[
+                          if (group != _groups.first)
+                            Divider(
+                              height: 1,
+                              indent: 64,
+                              color: isDarkMode
+                                  ? const Color(0xFF3F3F46)
+                                  : const Color(0xFFE4E4E7),
+                            ),
+                          groupChoice(
+                            title: group.localizedName(isAr),
+                            icon: _getGroupIcon(group),
+                            groupColor: group.color,
+                            selected: currentGroupId == group.id,
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              _moveCategoryToGroupFlow(
+                                cat,
+                                group.id,
+                                isDarkMode: isDarkMode,
+                                isAr: isAr,
+                              );
+                            },
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Material(
+                    color: isDarkMode
+                        ? const Color(0xFF222228)
+                        : const Color(0xFFF4F4F5),
+                    child: groupChoice(
+                      title: context.l10n.noGroup,
+                      icon: Icons.layers_clear_outlined,
+                      selected: currentGroupId == null,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _moveCategoryToGroupFlow(
+                          cat,
+                          null,
+                          isDarkMode: isDarkMode,
+                          isAr: isAr,
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
     );
   }
 
@@ -1793,7 +2248,7 @@ class _BudgetsTabState extends State<BudgetsTab>
       message: context.l10n.setCategorySpendingLimit,
       isDarkMode: isDarkMode,
       currentAmount: cat.budget,
-      removeLabel: isAr ? 'إزالة الحد' : 'Remove limit',
+      removeLabel: context.l10n.removeLimit,
     );
     if (!mounted || amount == null) return;
     HapticFeedback.mediumImpact();
@@ -2324,8 +2779,8 @@ class _BudgetsTabState extends State<BudgetsTab>
                 leading: const Icon(Icons.account_balance_wallet_outlined),
                 title: Text(
                   hasBudget
-                      ? (isAr ? 'تعديل الميزانية' : 'Edit budget')
-                      : (isAr ? 'تحديد ميزانية' : 'Set budget'),
+                      ? (context.l10n.editBudget)
+                      : (context.l10n.setBudget3),
                 ),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -2344,7 +2799,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                     color: Colors.redAccent,
                   ),
                   title: Text(
-                    isAr ? 'إزالة الميزانية' : 'Remove budget',
+                    context.l10n.removeBudget,
                     style: const TextStyle(color: Colors.redAccent),
                   ),
                   onTap: () {
@@ -2595,7 +3050,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         color: CupertinoColors.destructiveRed,
                       ),
                       title: Text(
-                        isAr ? 'إزالة الميزانية' : 'Remove budget',
+                        context.l10n.removeBudget,
                         style: const TextStyle(
                           fontWeight: FontWeight.w600,
                           color: CupertinoColors.destructiveRed,
@@ -2620,7 +3075,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         color: isDarkMode ? Colors.white : Colors.black,
                       ),
                       title: Text(
-                        isAr ? 'تغيير المجموعة' : 'Change group',
+                        context.l10n.changeGroup,
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           color: isDarkMode ? Colors.white : Colors.black,
@@ -2640,7 +3095,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         color: isDarkMode ? Colors.white : Colors.black,
                       ),
                       title: Text(
-                        isAr ? 'إزالة من المجموعة' : 'Remove from group',
+                        context.l10n.removeFromGroup,
                         style: TextStyle(
                           fontWeight: FontWeight.w600,
                           color: isDarkMode ? Colors.white : Colors.black,
@@ -2843,7 +3298,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         ),
                       ),
                       title: Text(
-                        isAr ? 'إزالة الميزانية' : 'Remove budget',
+                        context.l10n.removeBudget,
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
@@ -2883,7 +3338,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         ),
                       ),
                       title: Text(
-                        isAr ? 'تغيير المجموعة' : 'Change group',
+                        context.l10n.changeGroup,
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
@@ -2918,7 +3373,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         ),
                       ),
                       title: Text(
-                        isAr ? 'إزالة من المجموعة' : 'Remove from group',
+                        context.l10n.removeFromGroup,
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
@@ -2991,12 +3446,12 @@ class _BudgetsTabState extends State<BudgetsTab>
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final isIOS =
         Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
-    final bgColor = isDarkMode
-        ? const Color(0xFF09090B)
-        : const Color(0xFFF8F8FA);
-    final borderColor = isDarkMode
-        ? const Color(0xFF27272A)
-        : const Color(0xFFE4E4E7);
+    final bgColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.systemGroupedBackground)
+        : (isDarkMode ? const Color(0xFF09090B) : const Color(0xFFF8F8FA));
+    final borderColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.separator)
+        : (isDarkMode ? const Color(0xFF27272A) : const Color(0xFFE4E4E7));
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -3012,7 +3467,9 @@ class _BudgetsTabState extends State<BudgetsTab>
             fontSize: 20,
             fontWeight: FontWeight.w800,
             letterSpacing: -0.4,
-            color: isDarkMode ? Colors.white : const Color(0xFF09090B),
+            color: isIOS
+                ? resolveIosSystemColor(context, CupertinoColors.label)
+                : (isDarkMode ? Colors.white : const Color(0xFF09090B)),
           ),
         ),
         centerTitle: false,
@@ -3145,6 +3602,20 @@ class _BudgetsTabState extends State<BudgetsTab>
     Color borderColor, {
     bool scrollable = true,
   }) {
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final cardColor = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.secondarySystemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF141418) : Colors.white);
+    final insetCardColor = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.tertiarySystemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF1B1B22) : const Color(0xFFF8F9FA));
     if (_budgetData == null && _loadError != null) {
       return Padding(
         padding: const EdgeInsets.all(20),
@@ -3270,10 +3741,10 @@ class _BudgetsTabState extends State<BudgetsTab>
             Container(
               width: double.infinity,
               decoration: BoxDecoration(
-                color: isDarkMode ? const Color(0xFF141418) : Colors.white,
+                color: cardColor,
                 borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: borderColor, width: 1),
-                boxShadow: [
+                border: isIOS ? null : Border.all(color: borderColor, width: 1),
+                boxShadow: isIOS ? null : [
                   BoxShadow(
                     color: Colors.black.withValues(
                       alpha: isDarkMode ? 0.30 : 0.04,
@@ -3308,11 +3779,15 @@ class _BudgetsTabState extends State<BudgetsTab>
                                         width: 32,
                                         height: 32,
                                         decoration: BoxDecoration(
-                                          color:
-                                              (isDarkMode
-                                                      ? Colors.white
-                                                      : Colors.black)
-                                                  .withValues(alpha: 0.07),
+                                          color: isIOS
+                                              ? resolveIosSystemColor(
+                                                  context,
+                                                  CupertinoColors.tertiarySystemFill,
+                                                )
+                                              : (isDarkMode
+                                                        ? Colors.white
+                                                        : Colors.black)
+                                                    .withValues(alpha: 0.07),
                                           borderRadius: BorderRadius.circular(
                                             10,
                                           ),
@@ -3320,9 +3795,9 @@ class _BudgetsTabState extends State<BudgetsTab>
                                         child: Icon(
                                           Icons.account_balance_wallet_rounded,
                                           size: 16,
-                                          color: isDarkMode
-                                              ? Colors.white
-                                              : Colors.black,
+                                          color: isIOS
+                                              ? resolveIosSystemColor(context, CupertinoColors.label)
+                                              : (isDarkMode ? Colors.white : Colors.black),
                                         ),
                                       ),
                                       const SizedBox(width: 10),
@@ -3443,15 +3918,18 @@ class _BudgetsTabState extends State<BudgetsTab>
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Text(
-                                    isAr
-                                        ? 'على مستوى كل الحسابات'
-                                        : 'Across all your accounts',
+                                    context.l10n.acrossAllYourAccounts,
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w500,
-                                      color: isDarkMode
-                                          ? Colors.grey[500]
-                                          : Colors.grey[600],
+                                      color: isIOS
+                                          ? resolveIosSystemColor(
+                                              context,
+                                              CupertinoColors.secondaryLabel,
+                                            )
+                                          : (isDarkMode
+                                                ? Colors.grey[500]
+                                                : Colors.grey[600]),
                                     ),
                                   ),
                                   if (unbudgetedCount > 0)
@@ -3522,14 +4000,14 @@ class _BudgetsTabState extends State<BudgetsTab>
                                         vertical: 9,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: isDarkMode
-                                            ? const Color(0xFF1B1B22)
-                                            : const Color(0xFFF8F9FA),
+                                        color: insetCardColor,
                                         borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: borderColor,
-                                          width: 0.8,
-                                        ),
+                                        border: isIOS
+                                            ? null
+                                            : Border.all(
+                                                color: borderColor,
+                                                width: 0.8,
+                                              ),
                                       ),
                                       child: Column(
                                         crossAxisAlignment:
@@ -3576,14 +4054,14 @@ class _BudgetsTabState extends State<BudgetsTab>
                                         vertical: 9,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: isDarkMode
-                                            ? const Color(0xFF1B1B22)
-                                            : const Color(0xFFF8F9FA),
+                                        color: insetCardColor,
                                         borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: borderColor,
-                                          width: 0.8,
-                                        ),
+                                        border: isIOS
+                                            ? null
+                                            : Border.all(
+                                                color: borderColor,
+                                                width: 0.8,
+                                              ),
                                       ),
                                       child: Column(
                                         crossAxisAlignment:
@@ -3688,7 +4166,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                                       ),
                                       child: Center(
                                         child: Text(
-                                          isAr ? 'بلا حد' : 'No cap',
+                                          context.l10n.noCap,
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
                                             fontSize: 10.5,
@@ -3707,9 +4185,14 @@ class _BudgetsTabState extends State<BudgetsTab>
                             Divider(
                               height: 1,
                               thickness: 1,
-                              color: isDarkMode
-                                  ? const Color(0xFF222228)
-                                  : const Color(0xFFF1F1F4),
+                              color: isIOS
+                                  ? resolveIosSystemColor(
+                                      context,
+                                      CupertinoColors.label,
+                                    ).withValues(alpha: isDarkMode ? 0.08 : 0.10)
+                                  : (isDarkMode
+                                        ? const Color(0xFF222228)
+                                        : const Color(0xFFF1F1F4)),
                             ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(
@@ -3722,9 +4205,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      isAr
-                                          ? 'اضبط ميزانية الشهر لتتبع المتبقي'
-                                          : 'Set a monthly limit to track what\'s left',
+                                      context.l10n.setAMonthlyLimitTo,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -3738,7 +4219,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
-                                    isAr ? 'تحديد' : 'Set',
+                                    context.l10n.setAction,
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w800,
@@ -3792,9 +4273,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        isAr
-                            ? 'فيه حركات بعملة أجنبية لم تُحتسب لعدم توفر سعر الصرف. إجمالي المصروفات المعروض قد يكون غير مكتمل.'
-                            : 'Some foreign-currency transactions are excluded because an exchange rate is unavailable. The spending total may be incomplete.',
+                        context.l10n.someForeignCurrencyTransactionsAre,
                         style: TextStyle(
                           fontSize: 12.5,
                           height: 1.4,
@@ -3818,9 +4297,9 @@ class _BudgetsTabState extends State<BudgetsTab>
                   vertical: 13,
                 ),
                 decoration: BoxDecoration(
-                  color: isDarkMode ? const Color(0xFF141418) : Colors.white,
+                  color: cardColor,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: borderColor),
+                  border: isIOS ? null : Border.all(color: borderColor),
                 ),
                 child: Row(
                   children: [
@@ -3829,7 +4308,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            isAr ? 'مصروفات أخرى' : 'Other spending',
+                            context.l10n.otherSpending,
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
@@ -3838,9 +4317,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            isAr
-                                ? 'بلا تصنيف، تصنيف مخفي، ورسوم تحويل'
-                                : 'Uncategorized, hidden categories & transfer fees',
+                            context.l10n.uncategorizedHiddenCategoriesTransferFees,
                             style: TextStyle(
                               fontSize: 11.5,
                               color: isDarkMode
@@ -3940,16 +4417,12 @@ class _BudgetsTabState extends State<BudgetsTab>
                     width: double.infinity,
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: isDarkMode
-                          ? const Color(0xFF141418)
-                          : Colors.white,
+                      color: cardColor,
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: borderColor, width: 1),
+                      border: isIOS ? null : Border.all(color: borderColor, width: 1),
                     ),
                     child: Text(
-                      isAr
-                          ? 'جميع الفئات لديها حد ميزانية في هذه الفترة'
-                          : 'All categories have a budget set for this period',
+                      context.l10n.allCategoriesHaveABudget,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 13,
@@ -3963,12 +4436,10 @@ class _BudgetsTabState extends State<BudgetsTab>
                 return _groups.isEmpty
                     ? Container(
                         decoration: BoxDecoration(
-                            color: isDarkMode
-                                ? const Color(0xFF141418)
-                                : Colors.white,
+                            color: cardColor,
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: borderColor, width: 1),
-                            boxShadow: [
+                            border: isIOS ? null : Border.all(color: borderColor, width: 1),
+                            boxShadow: isIOS ? null : [
                               BoxShadow(
                                 color: Colors.black.withValues(
                                   alpha: isDarkMode ? 0.25 : 0.03,
@@ -3986,9 +4457,11 @@ class _BudgetsTabState extends State<BudgetsTab>
                             separatorBuilder: (context, index) => Divider(
                               height: 1,
                               thickness: 1,
-                              color: isDarkMode
-                                  ? const Color(0xFF222228)
-                                  : const Color(0xFFF4F4F5),
+                              color: isIOS
+                                  ? borderColor
+                                  : (isDarkMode
+                                        ? const Color(0xFF222228)
+                                        : const Color(0xFFF4F4F5)),
                             ),
                             itemBuilder: (context, index) =>
                                 _buildCategoryBudgetRow(
@@ -4096,10 +4569,15 @@ class _BudgetsTabState extends State<BudgetsTab>
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: isDarkMode ? const Color(0xFF141418) : Colors.white,
+        color: isIOS
+            ? resolveIosSystemColor(
+                context,
+                CupertinoColors.secondarySystemGroupedBackground,
+              )
+            : (isDarkMode ? const Color(0xFF141418) : Colors.white),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor, width: 1),
-        boxShadow: [
+        border: isIOS ? null : Border.all(color: borderColor, width: 1),
+        boxShadow: isIOS ? null : [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDarkMode ? 0.25 : 0.03),
             blurRadius: 14,
@@ -4136,19 +4614,32 @@ class _BudgetsTabState extends State<BudgetsTab>
                     width: 38,
                     height: 38,
                     decoration: BoxDecoration(
-                      color: group.color.withValues(
-                        alpha: isDarkMode ? 0.22 : 0.12,
-                      ),
+                      color: isIOS
+                          ? resolveIosSystemColor(
+                              context,
+                              CupertinoColors.tertiarySystemFill,
+                            )
+                          : group.color.withValues(
+                              alpha: isDarkMode ? 0.22 : 0.12,
+                            ),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: group.color.withValues(
-                          alpha: isDarkMode ? 0.40 : 0.25,
-                        ),
-                        width: 1,
-                      ),
+                      border: isIOS
+                          ? null
+                          : Border.all(
+                              color: group.color.withValues(
+                                alpha: isDarkMode ? 0.40 : 0.25,
+                              ),
+                              width: 1,
+                            ),
                     ),
                     child: Center(
-                      child: Icon(groupIcon, size: 18, color: group.color),
+                      child: Icon(
+                        groupIcon,
+                        size: 18,
+                        color: isIOS
+                            ? resolveIosSystemColor(context, CupertinoColors.label)
+                            : group.color,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -4158,18 +4649,35 @@ class _BudgetsTabState extends State<BudgetsTab>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          group.localizedName(isAr),
-                          style: TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                            color: isDarkMode
-                                ? Colors.white
-                                : const Color(0xFF09090B),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                group.localizedName(isAr),
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
+                                  color: isDarkMode
+                                      ? Colors.white
+                                      : const Color(0xFF09090B),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (isIOS) ...[
+                              const SizedBox(width: 7),
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: group.color,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                         if (hasBudget &&
                             _childrenBudgetSumForGroup(group.id) >
@@ -4284,16 +4792,14 @@ class _BudgetsTabState extends State<BudgetsTab>
                                 IosContextMenuAction(
                                   id: 'set_group_budget',
                                   title: hasBudget
-                                      ? (isAr ? 'تعديل الميزانية' : 'Edit budget')
-                                      : (isAr ? 'تحديد ميزانية' : 'Set budget'),
+                                      ? (context.l10n.editBudget)
+                                      : (context.l10n.setBudget3),
                                   iconSystemName: 'slider.horizontal.3',
                                 ),
                                 if (hasBudget)
                                   IosContextMenuAction(
                                     id: 'remove_group_budget',
-                                    title: isAr
-                                        ? 'إزالة الميزانية'
-                                        : 'Remove budget',
+                                    title: context.l10n.removeBudget,
                                     iconSystemName: 'minus.circle',
                                     destructive: true,
                                   ),
@@ -4476,7 +4982,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            isAr ? 'إضافة فئة' : 'Add category',
+                            context.l10n.addCategory3,
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700,
@@ -4512,14 +5018,21 @@ class _BudgetsTabState extends State<BudgetsTab>
     if (ungroupedCats.isEmpty) return const SizedBox.shrink();
     final isCollapsed = _collapsedGroupIds.contains('ungrouped');
     final totalSpent = ungroupedCats.fold<double>(0.0, (s, c) => s + c.spent);
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: isDarkMode ? const Color(0xFF141418) : Colors.white,
+        color: isIOS
+            ? resolveIosSystemColor(
+                context,
+                CupertinoColors.secondarySystemGroupedBackground,
+              )
+            : (isDarkMode ? const Color(0xFF141418) : Colors.white),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: borderColor, width: 1),
-        boxShadow: [
+        border: isIOS ? null : Border.all(color: borderColor, width: 1),
+        boxShadow: isIOS ? null : [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDarkMode ? 0.25 : 0.03),
             blurRadius: 14,
@@ -4554,15 +5067,22 @@ class _BudgetsTabState extends State<BudgetsTab>
                     width: 38,
                     height: 38,
                     decoration: BoxDecoration(
-                      color: (isDarkMode ? Colors.white : Colors.black)
-                          .withValues(alpha: 0.08),
+                      color: isIOS
+                          ? resolveIosSystemColor(
+                              context,
+                              CupertinoColors.tertiarySystemFill,
+                            )
+                          : (isDarkMode ? Colors.white : Colors.black)
+                              .withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Center(
                       child: Icon(
                         CupertinoIcons.square_stack_3d_down_dottedline,
                         size: 18,
-                        color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
+                        color: isIOS
+                            ? resolveIosSystemColor(context, CupertinoColors.label)
+                            : (isDarkMode ? Colors.grey[400] : Colors.grey[600]),
                       ),
                     ),
                   ),
@@ -4643,9 +5163,11 @@ class _BudgetsTabState extends State<BudgetsTab>
                 Divider(
                   height: 1,
                   thickness: 1,
-                  color: isDarkMode
-                      ? const Color(0xFF222228)
-                      : const Color(0xFFF4F4F5),
+                  color: isIOS
+                      ? borderColor
+                      : (isDarkMode
+                            ? const Color(0xFF222228)
+                            : const Color(0xFFF4F4F5)),
                 ),
                 ListView.separated(
                   shrinkWrap: true,
@@ -4655,9 +5177,11 @@ class _BudgetsTabState extends State<BudgetsTab>
                   separatorBuilder: (context, index) => Divider(
                     height: 1,
                     thickness: 1,
-                    color: isDarkMode
-                        ? const Color(0xFF222228)
-                        : const Color(0xFFF4F4F5),
+                    color: isIOS
+                        ? borderColor
+                        : (isDarkMode
+                              ? const Color(0xFF222228)
+                              : const Color(0xFFF4F4F5)),
                   ),
                   itemBuilder: (context, index) => _buildCategoryBudgetRow(
                     cat: ungroupedCats[index],
@@ -4730,15 +5254,22 @@ class _BudgetsTabState extends State<BudgetsTab>
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: (isDarkMode ? Colors.white : Colors.black).withValues(
-                    alpha: 0.07,
-                  ),
+                  color: isIOS
+                      ? resolveIosSystemColor(
+                          context,
+                          CupertinoColors.tertiarySystemFill,
+                        )
+                      : (isDarkMode ? Colors.white : Colors.black).withValues(
+                          alpha: 0.07,
+                        ),
                   borderRadius: BorderRadius.circular(11),
                 ),
                 child: Icon(
                   icon,
                   size: 18,
-                  color: isDarkMode ? Colors.white : Colors.black,
+                  color: isIOS
+                      ? resolveIosSystemColor(context, CupertinoColors.label)
+                      : (isDarkMode ? Colors.white : Colors.black),
                 ),
               ),
               const SizedBox(width: 12),
@@ -4783,7 +5314,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: Text(
-                                    isAr ? 'مخصصة' : 'Custom',
+                                    context.l10n.custom,
                                     style: TextStyle(
                                       fontSize: 9.5,
                                       fontWeight: FontWeight.w700,
@@ -4917,7 +5448,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                       ),
                     ),
                     child: Text(
-                      isAr ? 'تحديد' : 'Set',
+                      context.l10n.setAction,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
@@ -4959,26 +5490,20 @@ class _BudgetsTabState extends State<BudgetsTab>
                             if (hasBudget)
                               IosContextMenuAction(
                                 id: 'remove_budget',
-                                title: isAr
-                                    ? 'إزالة الميزانية'
-                                    : 'Remove budget',
+                                title: context.l10n.removeBudget,
                                 iconSystemName: 'minus.circle',
                                 destructive: true,
                               ),
                             if (_groups.isNotEmpty)
                               IosContextMenuAction(
                                 id: 'change_group',
-                                title: isAr
-                                    ? 'تغيير المجموعة'
-                                    : 'Change group',
+                                title: context.l10n.changeGroup,
                                 iconSystemName: 'folder',
                               ),
                             if (_categoryGroupMap[cat.categoryId] != null)
                               IosContextMenuAction(
                                 id: 'remove_from_group',
-                                title: isAr
-                                    ? 'إزالة من المجموعة'
-                                    : 'Remove from group',
+                                title: context.l10n.removeFromGroup,
                                 iconSystemName: 'folder.badge.minus',
                               ),
                             IosContextMenuAction(
@@ -5079,12 +5604,10 @@ class _BudgetsTabState extends State<BudgetsTab>
     if (Platform.isIOS) {
       final amount = await _askIosBudgetAmount(
         title: group.localizedName(isAr),
-        message: isAr
-            ? 'كم تريد تخصيصه لهذه المجموعة في الفترة الحالية؟'
-            : 'How much do you want to allow this group this period?',
+        message: context.l10n.howMuchDoYouWant,
         isDarkMode: isDarkMode,
         currentAmount: currentCap,
-        removeLabel: isAr ? 'إزالة الحد' : 'Remove limit',
+        removeLabel: context.l10n.removeLimit,
       );
       if (!mounted || amount == null) return;
       HapticFeedback.mediumImpact();
@@ -5117,7 +5640,7 @@ class _BudgetsTabState extends State<BudgetsTab>
         children: [
           _buildUnifiedSheetHeader(
             sheetContext: ctx,
-            title: isAr ? 'ميزانية المجموعة' : 'Group Budget',
+            title: context.l10n.groupBudget,
             isDarkMode: isDarkMode,
           ),
           const SizedBox(height: 14),
@@ -5186,13 +5709,11 @@ class _BudgetsTabState extends State<BudgetsTab>
           _buildBudgetAmountField(
             controller: controller,
             isDarkMode: isDarkMode,
-            hint: isAr ? 'الحد المستقل للمجموعة' : 'Independent group limit',
+            hint: context.l10n.independentGroupLimit,
           ),
           const SizedBox(height: 8),
           Text(
-            isAr
-                ? 'حد مستقل للمجموعة ولا يُجمع فوق حدود الفئات الفرعية.'
-                : 'Independent cap for the group; never double-counts child category limits.',
+            context.l10n.independentCapForTheGroup,
             style: TextStyle(
               fontSize: 11.5,
               color: isDarkMode ? Colors.grey[500] : Colors.grey[600],
@@ -5226,7 +5747,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                 ),
               ),
               child: Text(
-                isAr ? 'حفظ حد المجموعة' : 'Save group budget',
+                context.l10n.saveGroupBudget,
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w800,
@@ -5247,7 +5768,7 @@ class _BudgetsTabState extends State<BudgetsTab>
                 );
               },
               child: Text(
-                isAr ? 'إزالة حد المجموعة' : 'Remove group limit',
+                context.l10n.removeGroupLimit,
                 style: const TextStyle(
                   color: Colors.redAccent,
                   fontWeight: FontWeight.w700,
@@ -5291,21 +5812,30 @@ class _BudgetsTabState extends State<BudgetsTab>
         quality: GlassQuality.standard,
         indicatorExpansion: const EdgeInsets.symmetric(horizontal: 8),
         backgroundColor: isDarkMode
-            ? Colors.white.withValues(alpha: 0.08)
+            ? resolveIosSystemColor(
+                context,
+                CupertinoColors.secondarySystemGroupedBackground,
+              )
             : Colors.black.withValues(alpha: 0.06),
-        indicatorColor: isDarkMode ? Colors.white : Colors.black,
+        indicatorColor: isDarkMode
+            ? resolveIosSystemColor(
+                context,
+                CupertinoColors.tertiarySystemGroupedBackground,
+              )
+            : Colors.white,
         selectedTextStyle: TextStyle(
           fontSize: 13.5,
           fontWeight: FontWeight.w700,
-          color: isDarkMode ? Colors.black : Colors.white,
+          color: resolveIosSystemColor(context, CupertinoColors.label),
           fontFamily: isAr ? 'Cairo' : null,
         ),
         unselectedTextStyle: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w500,
-          color: isDarkMode
-              ? Colors.white.withValues(alpha: 0.6)
-              : Colors.black.withValues(alpha: 0.55),
+          color: resolveIosSystemColor(
+            context,
+            CupertinoColors.secondaryLabel,
+          ),
           fontFamily: isAr ? 'Cairo' : null,
         ),
       );
@@ -5427,7 +5957,7 @@ class _BudgetsTabState extends State<BudgetsTab>
         _selectedYear == now.year && _selectedMonth == now.month;
     final monthDate = DateTime(_selectedYear, _selectedMonth, 1);
     final monthName = DateFormat(
-      isAr ? 'MMMM' : 'MMM',
+      context.l10n.mmm,
       isAr ? 'ar' : 'en',
     ).format(monthDate);
     final yearLabel = isCurrentMonth
@@ -5575,7 +6105,7 @@ class _BudgetsTabState extends State<BudgetsTab>
           Expanded(
             child: Text(
               _loadError ??
-                  (isAr ? 'تعذر تحديث الميزانية' : 'Could not refresh budget'),
+                  (context.l10n.couldNotRefreshBudget),
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -5585,7 +6115,7 @@ class _BudgetsTabState extends State<BudgetsTab>
           ),
           TextButton(
             onPressed: () => _loadBudget(forceRefresh: true),
-            child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+            child: Text(context.l10n.retry),
           ),
         ],
       ),

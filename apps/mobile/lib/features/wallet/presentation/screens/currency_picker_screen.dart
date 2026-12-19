@@ -5,6 +5,7 @@ import 'package:my_wallet/core/widgets/app_adaptive_search_field.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
+import 'package:my_wallet/core/themes/ios_system_colors.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 
 /// Full-page currency picker screen with real-time bilingual search,
@@ -67,22 +68,34 @@ class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
   @override
   Widget build(BuildContext context) {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
     final isAr = Directionality.of(context) == TextDirection.rtl;
     final safeAreaBottom = MediaQuery.paddingOf(context).bottom;
 
-    final bgColor = isDarkMode
-        ? const Color(0xFF09090B)
-        : const Color(0xFFF8F8FA);
-    final cardBg = isDarkMode ? const Color(0xFF141418) : Colors.white;
-    final borderColor = isDarkMode
-        ? Colors.white.withValues(alpha: 0.10)
-        : const Color(0xFFE4E4E7);
-    final primaryTextColor = isDarkMode
-        ? Colors.white
-        : const Color(0xFF09090B);
-    final secondaryTextColor = isDarkMode
-        ? const Color(0xFFA1A1AA)
-        : const Color(0xFF71717A);
+    final bgColor = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.systemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF09090B) : const Color(0xFFF8F8FA));
+    final cardBg = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.secondarySystemGroupedBackground,
+          )
+        : (isDarkMode ? const Color(0xFF141418) : Colors.white);
+    final borderColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.separator)
+        : (isDarkMode
+              ? Colors.white.withValues(alpha: 0.10)
+              : const Color(0xFFE4E4E7));
+    final primaryTextColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : (isDarkMode ? Colors.white : const Color(0xFF09090B));
+    final secondaryTextColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.secondaryLabel)
+        : (isDarkMode ? const Color(0xFFA1A1AA) : const Color(0xFF71717A));
 
     final filteredCurrencies = kAllCurrencies
         .where((c) => c.matches(_searchQuery))
@@ -213,6 +226,8 @@ class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
     required Color primaryTextColor,
     required Color secondaryTextColor,
   }) {
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
     final symbol = isAr ? currency.symbolAr : currency.symbol;
     final fullName = isAr ? currency.nameAr : currency.nameEn;
 
@@ -226,18 +241,27 @@ class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
             color: isSelected
-                ? (isDarkMode
-                      ? Colors.white.withValues(alpha: 0.10)
-                      : Colors.black.withValues(alpha: 0.05))
+                ? (isIOS
+                      ? resolveIosSystemColor(
+                          context,
+                          CupertinoColors.tertiarySystemGroupedBackground,
+                        )
+                      : (isDarkMode
+                            ? Colors.white.withValues(alpha: 0.10)
+                            : Colors.black.withValues(alpha: 0.05)))
                 : cardBg,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isSelected
-                  ? (isDarkMode ? Colors.white : Colors.black)
-                  : borderColor,
-              width: isSelected ? 1.5 : 1.0,
-            ),
-            boxShadow: isDarkMode
+            border: isSelected
+                ? Border.all(
+                    color: isIOS
+                        ? resolveIosSystemColor(context, CupertinoColors.label)
+                        : (isDarkMode ? Colors.white : Colors.black),
+                    width: 1.5,
+                  )
+                : (isIOS && !MediaQuery.highContrastOf(context)
+                      ? null
+                      : Border.all(color: borderColor, width: 1.0)),
+            boxShadow: isIOS || isDarkMode
                 ? null
                 : [
                     BoxShadow(
@@ -251,14 +275,19 @@ class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
             children: [
               // 1. Flag Avatar Container
               Container(
-                width: 44,
-                height: 44,
+                width: isIOS ? 48 : 44,
+                height: isIOS ? 48 : 44,
                 decoration: BoxDecoration(
-                  color: isDarkMode
-                      ? Colors.white.withValues(alpha: 0.07)
-                      : Colors.black.withValues(alpha: 0.04),
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(
+                  color: isIOS
+                      ? resolveIosSystemColor(
+                          context,
+                          CupertinoColors.tertiarySystemGroupedBackground,
+                        )
+                      : (isDarkMode
+                            ? Colors.white.withValues(alpha: 0.07)
+                            : Colors.black.withValues(alpha: 0.04)),
+                  borderRadius: BorderRadius.circular(isIOS ? 14 : 13),
+                  border: isIOS ? null : Border.all(
                     color: isDarkMode
                         ? Colors.white.withValues(alpha: 0.08)
                         : Colors.black.withValues(alpha: 0.05),
@@ -268,7 +297,10 @@ class _CurrencyPickerScreenState extends State<CurrencyPickerScreen> {
                 child: Center(
                   child: Text(
                     currency.flag,
-                    style: const TextStyle(fontSize: 22),
+                    style: TextStyle(
+                      fontSize: Platform.isIOS ? 29 : 22,
+                      height: 1,
+                    ),
                   ),
                 ),
               ),
