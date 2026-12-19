@@ -262,7 +262,16 @@ class AppAdaptiveTextField extends StatelessWidget {
           (placeholderStyle ??
                   inputDecoration?.hintStyle ??
                   const TextStyle(fontSize: 14))
-              .copyWith(fontFamily: fontFamily, color: muted),
+              .copyWith(
+                fontFamily:
+                    placeholderStyle?.fontFamily ??
+                    inputDecoration?.hintStyle?.fontFamily ??
+                    fontFamily,
+                color:
+                    placeholderStyle?.color ??
+                    inputDecoration?.hintStyle?.color ??
+                    muted,
+              ),
       prefix: resolvedPrefix,
       suffix: resolvedSuffix,
       padding:

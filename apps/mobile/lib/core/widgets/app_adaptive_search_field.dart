@@ -16,6 +16,7 @@ class AppAdaptiveSearchField extends StatelessWidget {
     this.textColor,
     this.hintColor,
     this.border,
+    this.centerContent = false,
   });
 
   final TextEditingController controller;
@@ -29,6 +30,7 @@ class AppAdaptiveSearchField extends StatelessWidget {
   final Color? textColor;
   final Color? hintColor;
   final BoxBorder? border;
+  final bool centerContent;
 
   @override
   Widget build(BuildContext context) {
@@ -60,10 +62,21 @@ class AppAdaptiveSearchField extends StatelessWidget {
         onChanged: onChanged,
         onSubmitted: onSubmitted,
         cursorColor: foreground,
-        padding: const EdgeInsetsDirectional.fromSTEB(6, 13, 12, 13),
+        textAlignVertical:
+            centerContent ? TextAlignVertical.center : null,
+        padding: centerContent
+            ? const EdgeInsetsDirectional.fromSTEB(6, 0, 12, 0)
+            : const EdgeInsetsDirectional.fromSTEB(6, 13, 12, 13),
         prefix: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(14, 0, 6, 0),
-          child: Icon(CupertinoIcons.search, size: 18, color: muted),
+          child: centerContent
+              ? SizedBox(
+                  height: 50,
+                  child: Center(
+                    child: Icon(CupertinoIcons.search, size: 18, color: muted),
+                  ),
+                )
+              : Icon(CupertinoIcons.search, size: 18, color: muted),
         ),
         clearButtonMode: OverlayVisibilityMode.editing,
         placeholder: placeholder,
