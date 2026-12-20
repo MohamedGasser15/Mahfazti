@@ -555,7 +555,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
         initialDate: safeInitialDate,
         firstDate: DateTime(2000, 1, 1),
         lastDate: today,
-        locale: Locale(isAr ? 'ar' : 'en'),
+        locale: Locale(context.l10n.en),
         builder: (context, child) {
           return Theme(
             data: (isDark ? ThemeData.dark() : ThemeData.light()).copyWith(
@@ -911,9 +911,9 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                                             final label = ts != null
                                                 ? DateFormat(
                                                     'd MMM, h:mm a',
-                                                    isAr ? 'ar' : 'en',
+                                                    context.l10n.en,
                                                   ).format(ts)
-                                                : (isAr ? 'غير معروف' : 'Unknown');
+                                                : (context.l10n.unknownLabel);
                                             return isAr
                                                 ? 'وضع عدم الاتصال · آخر تحديث: $label'
                                                 : 'Offline · Last updated: $label';
@@ -1138,13 +1138,16 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
         ? (isDark ? const Color(0xFF483B24) : const Color(0xFFF1E6CE))
         : (isDark ? const Color(0xFF364149) : const Color(0xFFE8EFF3));
     final hasHistory = _history.length >= 2;
-    final locale = isAr ? 'ar' : 'en';
+    final locale = context.l10n.en;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 15, 18, 14),
-      decoration: BoxDecoration(color: cardColor,
+      decoration: BoxDecoration(
+          color: cardColor,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: border)),
+          border: MediaQuery.highContrastOf(context)
+              ? Border.all(color: border)
+              : null),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text(context.l10n.valueOverTime,
@@ -1231,8 +1234,12 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(color: cardColor,
-              borderRadius: BorderRadius.circular(19), border: Border.all(color: border)),
+          decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(19),
+              border: MediaQuery.highContrastOf(context)
+                  ? Border.all(color: border)
+                  : null),
           child: Text(context.l10n.noHoldingsRecordedYet,
               style: TextStyle(color: muted, fontSize: 13)),
         )
@@ -1241,8 +1248,12 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
           padding: const EdgeInsets.only(bottom: 6),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            decoration: BoxDecoration(color: cardColor,
-                borderRadius: BorderRadius.circular(19), border: Border.all(color: border)),
+            decoration: BoxDecoration(
+                color: cardColor,
+                borderRadius: BorderRadius.circular(19),
+                border: MediaQuery.highContrastOf(context)
+                    ? Border.all(color: border)
+                    : null),
             child: Row(children: [
               Container(
                 width: 41, height: 41,
@@ -1705,7 +1716,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
           .toList();
       if (buys.isNotEmpty) {
         lastPurchaseStr =
-            '${context.l10n.lastPurchase} · ${DateFormat('d MMM yyyy', isAr ? 'ar' : 'en').format(buys.first.transactionDate)}';
+            '${context.l10n.lastPurchase} · ${DateFormat('d MMM yyyy', context.l10n.en).format(buys.first.transactionDate)}';
       }
     }
 
@@ -1919,8 +1930,15 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
             physics: const NeverScrollableScrollPhysics(),
             itemCount: transactionsToShow.length,
             separatorBuilder: (context, _) => isIOS
-                ? Divider(height: 8, indent: 48, color: isDark
-                    ? const Color(0xFF30343A) : const Color(0xFFE9EBEA))
+                ? Divider(
+                    height: 0.5,
+                    thickness: 0.5,
+                    indent: isAr ? 0 : 48,
+                    endIndent: isAr ? 48 : 0,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.black.withValues(alpha: 0.08),
+                  )
                 : const SizedBox(height: 6),
             itemBuilder: (context, index) {
               final tx = transactionsToShow[index];
@@ -1950,7 +1968,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
 
               final dateStr = DateFormat(
                 'd MMM yyyy',
-                isAr ? 'ar' : 'en',
+                context.l10n.en,
               ).format(tx.transactionDate);
 
               return GestureDetector(
@@ -2998,7 +3016,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                                     Text(
                                       DateFormat(
                                         'd MMM yyyy',
-                                        isAr ? 'ar' : 'en',
+                                        context.l10n.en,
                                       ).format(transactionDate),
                                       style: TextStyle(
                                         fontSize: 12.5,
@@ -3148,9 +3166,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
       if (mounted) {
         MessageService.showSuccess(
           context: context,
-          message: Localizations.localeOf(context).languageCode == 'ar'
-              ? 'تم إضافة الشراء بنجاح'
-              : 'Purchase added successfully',
+          message: context.l10n.purchaseAddedSuccessfully,
         );
       }
     } catch (e) {
@@ -3906,7 +3922,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                                     Text(
                                       DateFormat(
                                         'd MMM yyyy',
-                                        isAr ? 'ar' : 'en',
+                                        context.l10n.en,
                                       ).format(transactionDate),
                                       style: TextStyle(
                                         fontSize: 12.5,
@@ -4062,9 +4078,7 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
       if (mounted) {
         MessageService.showSuccess(
           context: context,
-          message: Localizations.localeOf(context).languageCode == 'ar'
-              ? 'تم تسجيل العملية بنجاح'
-              : 'Operation recorded successfully',
+          message: context.l10n.operationRecordedSuccessfully,
         );
       }
     } catch (e) {
@@ -5277,8 +5291,13 @@ class _MetalAccountDetailsModalState extends State<MetalAccountDetailsModal> {
                       ),
                     ),
                     if (index < matches.length - 1)
-                      Divider(height: 1, thickness: 0.5,
-                          color: muted.withValues(alpha: 0.22)),
+                      Divider(
+                        height: 0.5,
+                        thickness: 0.5,
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.black.withValues(alpha: 0.08),
+                      ),
                   ],
                 );
               },

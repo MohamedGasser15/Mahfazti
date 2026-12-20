@@ -15,6 +15,7 @@ import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:intl/intl.dart';
 import 'package:my_wallet/core/constants/currency_constants.dart';
 import 'package:my_wallet/core/services/message_service.dart';
+import 'package:my_wallet/core/themes/ios_system_colors.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
 import 'package:my_wallet/core/widgets/app_icon_picker_modal.dart';
 import 'package:my_wallet/core/widgets/app_progress_indicator.dart';
@@ -31,7 +32,10 @@ Future<T?> _presentDirectValuationGlassSheet<T>({
   required GlassSheetState initialState,
   required WidgetBuilder builder,
 }) {
-  final surface = isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8);
+  final surface = resolveIosSystemColor(
+    context,
+    CupertinoColors.systemGroupedBackground,
+  );
   final glassSettings = LiquidGlassSettings(
     thickness: 0,
     blur: 0,
@@ -69,19 +73,22 @@ Future<T?> _presentDirectValuationGlassSheet<T>({
     enableInteractionGlow: false,
     enableSaturationGlow: false,
     fillThreshold: 1.0,
-    expandedColor: const Color(0xFFF7F8F8),
-    expandedDarkColor: const Color(0xFF16161A),
+    expandedColor: surface,
+    expandedDarkColor: surface,
     quality: GlassQuality.minimal,
     settings: glassSettings,
     halfSettings: glassSettings,
     fullSettings: glassSettings,
-    builder: (sheetContext) => Material(
-      type: MaterialType.transparency,
-      child: DefaultTextStyle(
-        style: Theme.of(
-          sheetContext,
-        ).textTheme.bodyMedium!.copyWith(decoration: TextDecoration.none),
-        child: builder(sheetContext),
+    builder: (sheetContext) => CupertinoUserInterfaceLevel(
+      data: CupertinoUserInterfaceLevelData.elevated,
+      child: Material(
+        type: MaterialType.transparency,
+        child: DefaultTextStyle(
+          style: Theme.of(
+            sheetContext,
+          ).textTheme.bodyMedium!.copyWith(decoration: TextDecoration.none),
+          child: builder(sheetContext),
+        ),
       ),
     ),
   );
@@ -219,7 +226,7 @@ class AssetAccountDetailsModal extends StatefulWidget {
                   .toUpperCase();
           final todayLabel = DateFormat(
             'd MMM yyyy',
-            isAr ? 'ar' : 'en',
+            context.l10n.en,
           ).format(DateTime.now());
 
           final body = Column(
@@ -608,7 +615,6 @@ class AssetAccountDetailsModal extends StatefulWidget {
   }) async {
     if (account.isArchived) return;
     final accountRepository = AccountRepository();
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
 
     await HomeTab.showAssetCapitalSheet(
       context,
@@ -636,8 +642,8 @@ class AssetAccountDetailsModal extends StatefulWidget {
               'title': title.isNotEmpty
                   ? title
                   : (isTopUp
-                        ? (isAr ? 'إيداع رأس مال' : 'Top up')
-                        : (isAr ? 'سحب رأس مال' : 'Withdraw')),
+                        ? (context.l10n.topUpLabel)
+                        : (context.l10n.withdrawCapitalShort)),
               'notes': note.isNotEmpty ? note : null,
               'financialAccountId': financialAccountId != null
                   ? int.tryParse(financialAccountId)
@@ -651,12 +657,8 @@ class AssetAccountDetailsModal extends StatefulWidget {
               MessageService.showSuccess(
                 context: context,
                 message: isTopUp
-                    ? (isAr
-                          ? 'تم إيداع رأس المال بنجاح'
-                          : 'Capital added successfully')
-                    : (isAr
-                          ? 'تم سحب رأس المال بنجاح'
-                          : 'Capital withdrawn successfully'),
+                    ? (context.l10n.capitalAddedSuccessfully2)
+                    : (context.l10n.capitalWithdrawnSuccessfully),
               );
             }
           },
@@ -1693,7 +1695,7 @@ class AssetAccountDetailsModal extends StatefulWidget {
                                         Text(
                                           DateFormat(
                                             'd MMM yyyy',
-                                            isAr ? 'ar' : 'en',
+                                            context.l10n.en,
                                           ).format(selectedDate),
                                           style: TextStyle(
                                             fontSize: 13.5,
@@ -1922,9 +1924,10 @@ class AssetAccountDetailsModal extends StatefulWidget {
   }) {
     if (Platform.isIOS) {
       final isDark = Theme.of(context).brightness == Brightness.dark;
-      final surface = isDark
-          ? const Color(0xFF16161A)
-          : const Color(0xFFF7F8F8);
+      final surface = resolveIosSystemColor(
+        context,
+        CupertinoColors.systemGroupedBackground,
+      );
       final sheetController = GlassModalSheetController();
       final glassSettings = LiquidGlassSettings(
         thickness: 0,
@@ -1967,25 +1970,28 @@ class AssetAccountDetailsModal extends StatefulWidget {
         enableInteractionGlow: false,
         enableSaturationGlow: false,
         fillThreshold: 1.0,
-        expandedColor: const Color(0xFFF7F8F8),
-        expandedDarkColor: const Color(0xFF16161A),
+        expandedColor: surface,
+        expandedDarkColor: surface,
         quality: GlassQuality.minimal,
         settings: glassSettings,
         halfSettings: glassSettings,
         fullSettings: glassSettings,
-        builder: (sheetContext) => Material(
-          type: MaterialType.transparency,
-          child: DefaultTextStyle(
-            style: Theme.of(
-              sheetContext,
-            ).textTheme.bodyMedium!.copyWith(decoration: TextDecoration.none),
-            child: AssetAccountDetailsModal(
-              account: account,
-              availableFinancialAccounts: availableFinancialAccounts,
-              initialAction: initialAction,
-              sheetController: sheetController,
-              onAccountUpdated: onAccountUpdated,
-              onAccountDeleted: onAccountDeleted,
+        builder: (sheetContext) => CupertinoUserInterfaceLevel(
+          data: CupertinoUserInterfaceLevelData.elevated,
+          child: Material(
+            type: MaterialType.transparency,
+            child: DefaultTextStyle(
+              style: Theme.of(
+                sheetContext,
+              ).textTheme.bodyMedium!.copyWith(decoration: TextDecoration.none),
+              child: AssetAccountDetailsModal(
+                account: account,
+                availableFinancialAccounts: availableFinancialAccounts,
+                initialAction: initialAction,
+                sheetController: sheetController,
+                onAccountUpdated: onAccountUpdated,
+                onAccountDeleted: onAccountDeleted,
+              ),
             ),
           ),
         ),
@@ -2068,12 +2074,9 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
 
   Future<void> _persistAssetDetailUpdate(AccountItem updated) async {
     if (_isOffline) {
-      final isAr = Localizations.localeOf(context).languageCode == 'ar';
       MessageService.showError(
         context: context,
-        message: isAr
-            ? 'لا يمكن تعديل الأصل دون اتصال بالإنترنت.'
-            : 'Cannot update asset while offline.',
+        message: context.l10n.cannotUpdateAssetWhileOffline,
       );
       return;
     }
@@ -2429,11 +2432,9 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                                                   final label = ts != null
                                                       ? DateFormat(
                                                           'd MMM, h:mm a',
-                                                          isAr ? 'ar' : 'en',
+                                                          context.l10n.en,
                                                         ).format(ts)
-                                                      : (isAr
-                                                            ? 'غير معروف'
-                                                            : 'Unknown');
+                                                      : (context.l10n.unknownLabel);
                                                   return isAr
                                                       ? 'وضع عدم الاتصال · آخر تحديث: $label'
                                                       : 'Offline · Last updated: $label';
@@ -2977,9 +2978,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                 )
               : Center(
                   child: Text(
-                    isAr
-                        ? 'سجّل تقييمًا آخر لعرض الرسم البياني'
-                        : 'Record another value to see the chart',
+                    context.l10n.recordAnotherValueToSeeThe,
                     style: TextStyle(
                       fontSize: 12,
                       color: isDark
@@ -2996,8 +2995,8 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
               Expanded(
                 child: Text(
                   selectedIndex != null && selectedIndex >= 0
-                      ? '${DateFormat('d MMM yyyy', isAr ? 'ar' : 'en').format(displayedPts[selectedIndex].date)} · ${account.currency} ${numberFormat.format(displayedPts[selectedIndex].value)}'
-                      : '${DateFormat('d MMM', isAr ? 'ar' : 'en').format(displayedPts.first.date)}  –  ${DateFormat('d MMM', isAr ? 'ar' : 'en').format(displayedPts.last.date)}',
+                      ? '${DateFormat('d MMM yyyy', context.l10n.en).format(displayedPts[selectedIndex].date)} · ${account.currency} ${numberFormat.format(displayedPts[selectedIndex].value)}'
+                      : '${DateFormat('d MMM', context.l10n.en).format(displayedPts.first.date)}  –  ${DateFormat('d MMM', context.l10n.en).format(displayedPts.last.date)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -3010,7 +3009,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
               ),
               if (recentPts.length < valuationPts.length) ...[
                 _assetHistoryPeriodButton(
-                  isAr ? 'الأخير' : 'Recent',
+                  context.l10n.recent2,
                   !_showAllAssetHistory,
                   isDark,
                   () {
@@ -3022,7 +3021,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                 ),
                 const SizedBox(width: 4),
                 _assetHistoryPeriodButton(
-                  isAr ? 'الكل' : 'All',
+                  context.l10n.all,
                   _showAllAssetHistory,
                   isDark,
                   () {
@@ -3040,7 +3039,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
         Row(
           children: [
             Text(
-              isAr ? 'فرق القيمة' : 'Value change',
+              context.l10n.valueChange,
               style: TextStyle(
                 fontSize: 12.5,
                 color: isDark
@@ -3131,12 +3130,20 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
   ) {
     final d = _details!;
     final numberFormat = NumberFormat('#,##0.##', 'en_US');
-    final cardBg = isDark
-        ? const Color(0xFF212127).withValues(alpha: 0.65)
-        : Colors.white.withValues(alpha: 0.75);
-    final borderColor = isDark
-        ? const Color(0xFF2C2C36)
-        : const Color(0xFFE4E4E7);
+    final showCardBorder = MediaQuery.highContrastOf(context);
+    final cardBg = resolveIosSystemColor(
+      context,
+      CupertinoColors.secondarySystemGroupedBackground,
+    );
+    final borderColor = resolveIosSystemColor(
+      context,
+      CupertinoColors.separator,
+    );
+    final labelColor = resolveIosSystemColor(context, CupertinoColors.label);
+    final mutedColor = resolveIosSystemColor(
+      context,
+      CupertinoColors.secondaryLabel,
+    );
 
     final isFund = cat == 'fund';
     final leftLabel = isFund
@@ -3147,12 +3154,12 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
         ? '${account.currency} ${numberFormat.format(d.totalInvestedCapital)}'
         : '${netOp >= 0 ? '+' : '-'}${account.currency} ${numberFormat.format(netOp.abs())}';
     final leftColor = isFund
-        ? (isDark ? Colors.white : Colors.black)
+        ? labelColor
         : (netOp > 0
               ? const Color(0xFF22C55E)
               : (netOp < 0
                     ? const Color(0xFFEF4444)
-                    : (isDark ? Colors.white : Colors.black)));
+                    : labelColor));
 
     final rightLabel = isFund
         ? context.l10n.estYield.toUpperCase()
@@ -3161,13 +3168,13 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
     final rightValue = isFund
         ? (hasFundYield
               ? '${account.annualYieldRate!.toStringAsFixed(1)}%'
-              : (isAr ? 'العائد التقديري غير محدد' : 'Estimated yield not set'))
+              : (context.l10n.estimatedYieldNotSet))
         : '${account.currency} ${numberFormat.format(d.totalInvestedCapital)}';
     final rightColor = isFund
         ? (hasFundYield
               ? const Color(0xFF22C55E)
-              : (isDark ? Colors.white54 : Colors.black54))
-        : (isDark ? Colors.white : Colors.black);
+              : mutedColor)
+        : labelColor;
 
     return Row(
       children: [
@@ -3177,7 +3184,9 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
             decoration: BoxDecoration(
               color: cardBg,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: borderColor, width: 0.8),
+              border: showCardBorder
+                  ? Border.all(color: borderColor, width: 0.8)
+                  : null,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -3188,9 +3197,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.5,
-                    color: isDark
-                        ? const Color(0xFF8E8E93)
-                        : const Color(0xFF71717A),
+                    color: mutedColor,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -3217,7 +3224,9 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
             decoration: BoxDecoration(
               color: cardBg,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: borderColor, width: 0.8),
+              border: showCardBorder
+                  ? Border.all(color: borderColor, width: 0.8)
+                  : null,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -3228,9 +3237,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.5,
-                    color: isDark
-                        ? const Color(0xFF8E8E93)
-                        : const Color(0xFF71717A),
+                    color: mutedColor,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -3256,15 +3263,27 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
 
   Widget _buildIosActionsSection(bool isDark, bool isAr, String? cat) {
     final isFund = cat == 'fund';
-    final cardBg = isDark
-        ? const Color(0xFF212127).withValues(alpha: 0.65)
-        : Colors.white.withValues(alpha: 0.85);
-    final borderColor = isDark
-        ? const Color(0xFF2C2C36)
-        : const Color(0xFFE4E4E7);
+    final showCardBorder = MediaQuery.highContrastOf(context);
+    final cardBg = resolveIosSystemColor(
+      context,
+      CupertinoColors.secondarySystemGroupedBackground,
+    );
+    final borderColor = resolveIosSystemColor(
+      context,
+      CupertinoColors.separator,
+    );
     final dividerColor = isDark
-        ? const Color(0xFF2C2C36)
-        : const Color(0xFFF1F3F5);
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.black.withValues(alpha: 0.08);
+    final labelColor = resolveIosSystemColor(context, CupertinoColors.label);
+    final subtitleColor = resolveIosSystemColor(
+      context,
+      CupertinoColors.secondaryLabel,
+    );
+    final chevronColor = resolveIosSystemColor(
+      context,
+      CupertinoColors.tertiaryLabel,
+    );
 
     Widget actionRow({
       required IconData icon,
@@ -3303,9 +3322,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
-                        color:
-                            titleColor ??
-                            (isDark ? Colors.white : Colors.black),
+                        color: titleColor ?? labelColor,
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -3314,9 +3331,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                       style: TextStyle(
                         fontSize: 11.5,
                         height: 1.3,
-                        color: isDark
-                            ? const Color(0xFFA1A1AA)
-                            : const Color(0xFF71717A),
+                        color: subtitleColor,
                       ),
                     ),
                   ],
@@ -3328,9 +3343,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                       ? CupertinoIcons.chevron_left
                       : CupertinoIcons.chevron_right,
                   size: 16,
-                  color: isDark
-                      ? const Color(0xFF636366)
-                      : const Color(0xFFA1A1AA),
+                  color: chevronColor,
                 ),
             ],
           ),
@@ -3356,81 +3369,61 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
           icon: CupertinoIcons.add,
           iconColor: positiveGreen,
           title: context.l10n.topUp,
-          subtitle: isAr
-              ? 'انقل فلوس من محفظة إلى الصندوق'
-              : 'Move money from a wallet into the fund',
+          subtitle: context.l10n.moveMoneyFromAWalletInto,
           onTap: () => _showTopUpDialog(isDark, isAr),
         ),
         actionRow(
           icon: Icons.remove_rounded,
           iconColor: const Color(0xFFEF4444),
           title: context.l10n.withdraw,
-          subtitle: isAr
-              ? 'ارجع فلوس من الصندوق إلى محفظة'
-              : 'Move money from the fund back to a wallet',
+          subtitle: context.l10n.moveMoneyFromTheFundBack,
           onTap: () => _showWithdrawDialog(isDark, isAr),
         ),
         actionRow(
           icon: CupertinoIcons.square_pencil,
           iconColor: isDark ? Colors.white : const Color(0xFF111111),
           title: context.l10n.recordValue,
-          subtitle: isAr
-              ? 'سجّل قيمة الصندوق الحالية لحساب الربح أو الخسارة'
-              : 'Record its current value to track gains or losses',
+          subtitle: context.l10n.recordItsCurrentValueToTrack,
           onTap: () => _showUpdateValueDialog(isDark, isAr),
         ),
       ] else if (isFourAsset) ...[
         actionRow(
           icon: Icons.swap_vert_rounded,
           iconColor: positiveGreen,
-          title: isAr ? 'أضف عملية' : 'Add Transaction',
-          subtitle: isAr
-              ? 'سجّل إيرادًا أو مصروف تشغيل في حساب مالي؛ القيمة السوقية لا تتغير'
-              : 'Record operating income or expense in a wallet; market value stays the same',
+          title: context.l10n.addTransaction2,
+          subtitle: context.l10n.recordOperatingIncomeOrExpenseIn,
           onTap: () => _showRecordIncomeDialog(isDark, isAr),
         ),
         actionRow(
           icon: CupertinoIcons.add,
           iconColor: positiveGreen,
-          title: isAr ? 'إيداع رأس مال' : 'Top up',
-          subtitle: isAr
-              ? 'انقل رأس مال من حساب مالي إلى الأصل دون افتراض تغيّر سعره السوقي'
-              : 'Move capital from a financial account into this asset without assuming market change',
+          title: context.l10n.topUpLabel,
+          subtitle: context.l10n.moveCapitalFromAFinancialAccount,
           onTap: () => _showAddCapitalDialog(isDark, isAr),
         ),
         actionRow(
           icon: Icons.remove_rounded,
           iconColor: const Color(0xFFEF4444),
-          title: isAr ? 'سحب رأس مال' : 'Withdraw',
-          subtitle: isAr
-              ? 'استرد رأس مال من الأصل إلى حساب مالي ضمن رأس المال القابل للاسترداد'
-              : 'Withdraw recoverable capital from this asset back into a financial account',
+          title: context.l10n.withdrawCapitalShort,
+          subtitle: context.l10n.withdrawRecoverableCapitalFromThisAsset,
           onTap: () => _showWithdrawCapitalDialog(isDark, isAr),
         ),
         actionRow(
           icon: CupertinoIcons.square_pencil,
           iconColor: isDark ? Colors.white : const Color(0xFF111111),
           title: context.l10n.recordValue,
-          subtitle: isAr
-              ? 'سجّل القيمة السوقية الحالية يدويًا من غير نقل أموال'
-              : 'Record the current market value manually without moving money',
+          subtitle: context.l10n.recordTheCurrentMarketValueManually,
           onTap: () => _showUpdateValueDialog(isDark, isAr),
         ),
         actionRow(
           icon: CupertinoIcons.waveform_path,
           iconColor: isDark ? Colors.white70 : const Color(0xFF444444),
           title: (_details?.account.autoEstimateValue ?? false)
-              ? (isAr ? 'تقدير سنوي للقيمة' : 'Yearly value estimate')
-              : (isAr
-                    ? 'تتغير فقط عند تسجيلها'
-                    : 'Moves only when you record it'),
+              ? (context.l10n.yearlyValueEstimate)
+              : (context.l10n.movesOnlyWhenYouRecordIt),
           subtitle: (_details?.account.autoEstimateValue ?? false)
-              ? (isAr
-                    ? 'تقدير استرشادي؛ القيمة المسجّلة لا تتغير'
-                    : 'An estimate; the recorded value stays unchanged')
-              : (isAr
-                    ? 'سجّل قيمتها بنفسك وحدد موعد تذكيرك'
-                    : 'Record the value yourself and choose a reminder'),
+              ? (context.l10n.anEstimateTheRecordedValueStays)
+              : (context.l10n.recordTheValueYourselfAndChoose),
           onTap: () => _showValuationPreferencesSheet(isDark, isAr),
         ),
       ] else ...[
@@ -3439,27 +3432,21 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
           icon: Icons.arrow_downward_rounded,
           iconColor: positiveGreen,
           title: context.l10n.recordIncome,
-          subtitle: isAr
-              ? 'سجّل إيراد الأصل في المحفظة التي استلمته'
-              : 'Record money earned by this asset in a wallet',
+          subtitle: context.l10n.recordMoneyEarnedByThisAsset,
           onTap: () => _showRecordIncomeDialog(isDark, isAr),
         ),
         actionRow(
           icon: Icons.arrow_upward_rounded,
           iconColor: const Color(0xFFEF4444),
           title: context.l10n.recordExpense,
-          subtitle: isAr
-              ? 'ادفع مصاريف التشغيل من محفظة؛ قيمة الأصل لا تتغير'
-              : 'Pay running costs from a wallet; asset value stays the same',
+          subtitle: context.l10n.payRunningCostsFromAWallet,
           onTap: () => _showRecordExpenseDialog(isDark, isAr),
         ),
         actionRow(
           icon: CupertinoIcons.square_pencil,
           iconColor: isDark ? Colors.white : const Color(0xFF111111),
           title: context.l10n.recordValue,
-          subtitle: isAr
-              ? 'حدّد قيمته اليوم؛ هكذا تُسجّل زيادة القيمة أو نقصانها'
-              : 'Set what it is worth today to record a gain or loss',
+          subtitle: context.l10n.setWhatItIsWorthToday,
           onTap: () => _showUpdateValueDialog(isDark, isAr),
         ),
       ],
@@ -3470,18 +3457,14 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
           title: cat == 'business'
               ? context.l10n.sellBusinessAsset
               : context.l10n.sellAsset,
-          subtitle: isAr
-              ? 'سجّل مبلغ البيع وأرشف الأصل مع الاحتفاظ بتاريخه'
-              : 'Record the sale and keep its history archived',
+          subtitle: context.l10n.recordTheSaleAndKeepIts,
           onTap: () => _showSellAssetDialog(isDark, isAr),
         ),
       actionRow(
         icon: Icons.delete_outline_rounded,
         iconColor: const Color(0xFFEF4444),
         title: context.l10n.deleteAsset,
-        subtitle: isAr
-            ? 'احذف الأصل واختر ما يحدث لقيمته'
-            : 'Remove the asset and choose what happens to its value',
+        subtitle: context.l10n.removeTheAssetAndChooseWhat,
         titleColor: const Color(0xFFEF4444),
         showChevron: false,
         onTap: () => _showDeleteAssetAlert(isDark, isAr),
@@ -3500,7 +3483,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,
-              color: isDark ? Colors.white : Colors.black,
+              color: labelColor,
             ),
           ),
         ),
@@ -3511,7 +3494,9 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
           decoration: BoxDecoration(
             color: cardBg,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: borderColor, width: 0.8),
+            border: showCardBorder
+                ? Border.all(color: borderColor, width: 0.8)
+                : null,
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
@@ -3520,8 +3505,8 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
               for (var i = 0; i < rows.length; i++) ...[
                 if (i > 0)
                   Divider(
-                    height: 1,
-                    thickness: 1,
+                    height: 0.5,
+                    thickness: 0.5,
                     indent: 58,
                     color: dividerColor,
                   ),
@@ -3550,17 +3535,27 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
     String? cat, {
     required bool readOnly,
   }) {
-    final cardBg = isDark
-        ? const Color(0xFF212127).withValues(alpha: 0.65)
-        : Colors.white.withValues(alpha: 0.85);
-    final borderColor = isDark
-        ? const Color(0xFF2C2C36)
-        : const Color(0xFFE4E4E7);
+    final showCardBorder = MediaQuery.highContrastOf(context);
+    final cardBg = resolveIosSystemColor(
+      context,
+      CupertinoColors.secondarySystemGroupedBackground,
+    );
+    final borderColor = resolveIosSystemColor(
+      context,
+      CupertinoColors.separator,
+    );
     final dividerColor = isDark
-        ? const Color(0xFF2C2C36)
-        : const Color(0xFFF1F3F5);
-    final foreground = isDark ? Colors.white : Colors.black;
-    final muted = isDark ? const Color(0xFF8E8E93) : const Color(0xFF71717A);
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.black.withValues(alpha: 0.08);
+    final foreground = resolveIosSystemColor(context, CupertinoColors.label);
+    final muted = resolveIosSystemColor(
+      context,
+      CupertinoColors.secondaryLabel,
+    );
+    final chevronColor = resolveIosSystemColor(
+      context,
+      CupertinoColors.tertiaryLabel,
+    );
 
     Widget detailRow({
       required String label,
@@ -3596,9 +3591,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                       ? CupertinoIcons.chevron_left
                       : CupertinoIcons.chevron_right,
                   size: 16,
-                  color: isDark
-                      ? const Color(0xFF636366)
-                      : const Color(0xFFA1A1AA),
+                  color: chevronColor,
                 ),
               ],
             ],
@@ -3764,7 +3757,9 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
           decoration: BoxDecoration(
             color: cardBg,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: borderColor, width: 0.8),
+            border: showCardBorder
+                ? Border.all(color: borderColor, width: 0.8)
+                : null,
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
@@ -3773,8 +3768,8 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
               for (var i = 0; i < detailRows.length; i++) ...[
                 if (i > 0)
                   Divider(
-                    height: 1,
-                    thickness: 1,
+                    height: 0.5,
+                    thickness: 0.5,
                     indent: 16,
                     color: dividerColor,
                   ),
@@ -3795,7 +3790,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
   ) {
     final d = _details!;
     final numberFormat = NumberFormat('#,##0.##', 'en_US');
-    final dateFmt = DateFormat('d MMM yyyy', isAr ? 'ar' : 'en');
+    final dateFmt = DateFormat('d MMM yyyy', context.l10n.en);
     final cardBg = isDark ? const Color(0xFF191920) : const Color(0xFFF9FAFC);
     final borderColor = isDark
         ? const Color(0xFF292934)
@@ -3990,7 +3985,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
     final txs = _details?.transactions ?? const <AssetTransactionItem>[];
     if (txs.isEmpty) return const SizedBox.shrink();
     final numberFormat = NumberFormat('#,##0.##', 'en_US');
-    final dateFmt = DateFormat('d MMM yyyy', isAr ? 'ar' : 'en');
+    final dateFmt = DateFormat('d MMM yyyy', context.l10n.en);
     final cardBg = isDark ? const Color(0xFF191920) : const Color(0xFFF9FAFC);
     final borderColor = isDark
         ? const Color(0xFF292934)
@@ -4098,7 +4093,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
     if (d.lastValuationDate != null) {
       lastUpdatedText = DateFormat(
         'd MMM yyyy',
-        isAr ? 'ar' : 'en',
+        context.l10n.en,
       ).format(d.lastValuationDate!);
     }
 
@@ -4213,7 +4208,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            isAr ? 'تقدير استرشادي' : 'Indicative estimate',
+                            context.l10n.indicativeEstimate,
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -4253,7 +4248,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                       final dateStr = baseDate != null
                           ? DateFormat(
                               'd MMM yyyy',
-                              isAr ? 'ar' : 'en',
+                              context.l10n.en,
                             ).format(baseDate.toLocal())
                           : null;
                       if (isAr) {
@@ -4918,7 +4913,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
             width: 98,
             child: _buildActionButton(
               icon: Icons.swap_vert_rounded,
-              label: isAr ? 'أضف عملية' : 'Add Transaction',
+              label: context.l10n.addTransaction2,
               color: accentGreen,
               onTap: () => _showRecordIncomeDialog(isDark, isAr),
             ),
@@ -4928,7 +4923,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
             width: 84,
             child: _buildActionButton(
               icon: Icons.add_rounded,
-              label: isAr ? 'إيداع' : 'Top up',
+              label: context.l10n.topUp,
               color: accentGreen,
               onTap: () => _showAddCapitalDialog(isDark, isAr),
             ),
@@ -4938,7 +4933,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
             width: 84,
             child: _buildActionButton(
               icon: Icons.remove_rounded,
-              label: isAr ? 'سحب' : 'Withdraw',
+              label: context.l10n.withdraw,
               color: const Color(0xFFEF4444),
               onTap: () => _showWithdrawCapitalDialog(isDark, isAr),
             ),
@@ -5117,9 +5112,16 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
 
   void _showMoreActionsSheet(bool isDark, bool isAr, String? cat) {
     Widget buildActionsBody(BuildContext ctx, {required bool isIosSheet}) {
-      final dividerColor = isDark
-          ? const Color(0xFF2A2A35)
-          : const Color(0xFFECEEF2);
+      final dividerColor = isIosSheet
+          ? (isDark
+                ? Colors.white.withValues(alpha: 0.08)
+                : Colors.black.withValues(alpha: 0.08))
+          : (isDark ? const Color(0xFF2A2A35) : const Color(0xFFECEEF2));
+      final rowDivider = Divider(
+        height: isIosSheet ? 0.5 : 1,
+        thickness: isIosSheet ? 0.5 : null,
+        color: dividerColor,
+      );
       final cardBg = isDark ? const Color(0xFF23252B) : Colors.white;
       final listContent = Column(
         mainAxisSize: MainAxisSize.min,
@@ -5210,7 +5212,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                         _showWithdrawDialog(isDark, isAr);
                       },
                     ),
-                    Divider(height: 1, color: dividerColor),
+                    rowDivider,
                     ListTile(
                       leading: Icon(
                         Icons.refresh_rounded,
@@ -5228,7 +5230,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                         _showUpdateValueDialog(isDark, isAr);
                       },
                     ),
-                    Divider(height: 1, color: dividerColor),
+                    rowDivider,
                   ] else ...[
                     ListTile(
                       leading: const Icon(
@@ -5247,7 +5249,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                         _showRecordIncomeDialog(isDark, isAr);
                       },
                     ),
-                    Divider(height: 1, color: dividerColor),
+                    rowDivider,
                     ListTile(
                       leading: const Icon(
                         Icons.remove_circle_outline_rounded,
@@ -5265,7 +5267,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                         _showRecordExpenseDialog(isDark, isAr);
                       },
                     ),
-                    Divider(height: 1, color: dividerColor),
+                    rowDivider,
                   ],
                 ],
 
@@ -5278,12 +5280,8 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                     ),
                     title: Text(
                       (_details?.account.autoEstimateValue ?? false)
-                          ? (isAr
-                                ? 'تقدير سنوي للقيمة'
-                                : 'Yearly value estimate')
-                          : (isAr
-                                ? 'تتغير فقط عند تسجيلها'
-                                : 'Moves only when you record it'),
+                          ? (context.l10n.yearlyValueEstimate)
+                          : (context.l10n.movesOnlyWhenYouRecordIt),
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         color: isDark ? Colors.white : Colors.black,
@@ -5291,12 +5289,8 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                     ),
                     subtitle: Text(
                       (_details?.account.autoEstimateValue ?? false)
-                          ? (isAr
-                                ? 'تقدير استرشادي؛ القيمة المسجّلة لا تتغير'
-                                : 'An estimate; the recorded value stays unchanged')
-                          : (isAr
-                                ? 'سجّل قيمتها بنفسك وحدد موعد تذكيرك'
-                                : 'Record the value yourself and choose a reminder'),
+                          ? (context.l10n.anEstimateTheRecordedValueStays)
+                          : (context.l10n.recordTheValueYourselfAndChoose),
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark ? Colors.grey[400] : Colors.grey[600],
@@ -5307,7 +5301,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                       _showValuationPreferencesSheet(isDark, isAr);
                     },
                   ),
-                  Divider(height: 1, color: dividerColor),
+                  rowDivider,
                 ],
 
                 // Capital additions for Car, Apartment, Business, Something else (isolated from stocks_crypto & fund)
@@ -5340,7 +5334,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                       _showAddCapitalDialog(isDark, isAr);
                     },
                   ),
-                  Divider(height: 1, color: dividerColor),
+                  rowDivider,
                   ListTile(
                     leading: const Icon(
                       Icons.move_down_rounded,
@@ -5365,7 +5359,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                       _showWithdrawCapitalDialog(isDark, isAr);
                     },
                   ),
-                  Divider(height: 1, color: dividerColor),
+                  rowDivider,
                 ],
 
                 // Sell Asset option (for Car, Apartment, Business, Other)
@@ -5396,7 +5390,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                       _showSellAssetDialog(isDark, isAr);
                     },
                   ),
-                  Divider(height: 1, color: dividerColor),
+                  rowDivider,
                 ],
 
                 // Edit
@@ -5417,7 +5411,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                     _showSettingsSheet(context, isDark, isAr);
                   },
                 ),
-                Divider(height: 1, color: dividerColor),
+                rowDivider,
 
                 // Delete
                 ListTile(
@@ -6097,12 +6091,12 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
         final formattedRecorded =
             '${NumberFormat('#,##0.##', 'en_US').format(account.balance)} ${account.currency}';
         final formattedLastDate = DateFormat.yMMMd(
-          isAr ? 'ar' : 'en',
+          context.l10n.en,
         ).format(lastDate);
 
         Widget buildModeTabs() {
-          final manualLabel = isAr ? 'تسجيل يدوي' : 'Record manually';
-          final estimateLabel = isAr ? 'تقدير سنوي' : 'Yearly estimate';
+          final manualLabel = context.l10n.recordManually;
+          final estimateLabel = context.l10n.yearlyEstimate;
 
           if (isGlass) {
             return GlassSegmentedControl(
@@ -6240,10 +6234,10 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
 
         Widget buildReminderSelector() {
           final options = [
-            ('monthly', isAr ? 'شهريًا' : 'Monthly'),
-            ('3_months', isAr ? '٣ شهور' : '3 months'),
-            ('6_months', isAr ? '٦ شهور' : '6 months'),
-            ('never', isAr ? 'أبدًا' : 'Never'),
+            ('monthly', context.l10n.monthly2),
+            ('3_months', context.l10n.n3Months),
+            ('6_months', context.l10n.n6Months),
+            ('never', context.l10n.never2),
           ];
           final activeIdx = options
               .indexWhere((o) => o.$1 == reminder)
@@ -6408,13 +6402,13 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                         for (final entry in [
                           (
                             id: 'up',
-                            label: isAr ? 'زيادة' : 'Up',
+                            label: context.l10n.up3,
                             icon: Icons.trending_up_rounded,
                             fg: upFg,
                           ),
                           (
                             id: 'down',
-                            label: isAr ? 'نقصان' : 'Down',
+                            label: context.l10n.down3,
                             icon: Icons.trending_down_rounded,
                             fg: downFg,
                           ),
@@ -6535,7 +6529,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                         const SizedBox(width: 36),
                       Expanded(
                         child: Text(
-                          isAr ? 'طريقة تحديث القيمة' : 'How value updates',
+                          context.l10n.howValueUpdates,
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 17.5,
@@ -6625,9 +6619,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                                           alignment:
                                               AlignmentDirectional.centerStart,
                                           child: Text(
-                                            isAr
-                                                ? 'معدل التغير السنوي'
-                                                : 'Yearly change',
+                                            context.l10n.yearlyChange,
                                             style: TextStyle(
                                               fontSize: 13.5,
                                               fontWeight: FontWeight.w700,
@@ -6691,9 +6683,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                                                                   .center,
                                                           children: [
                                                             Text(
-                                                              isAr
-                                                                  ? '٪ سنويًا'
-                                                                  : '% / year',
+                                                              context.l10n.year,
                                                               style: TextStyle(
                                                                 fontSize: 13,
                                                                 fontWeight:
@@ -6774,9 +6764,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                                                   children: [
                                                     Flexible(
                                                       child: Text(
-                                                        isAr
-                                                            ? 'التقدير الاسترشادي اليوم'
-                                                            : 'Estimated today',
+                                                        context.l10n.estimatedToday,
                                                         style: TextStyle(
                                                           fontSize: 12.5,
                                                           fontWeight:
@@ -6818,9 +6806,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                                                     children: [
                                                       Flexible(
                                                         child: Text(
-                                                          isAr
-                                                              ? 'مبني على آخر تسجيل'
-                                                              : 'Based on last recorded',
+                                                          context.l10n.basedOnLastRecorded,
                                                           style: TextStyle(
                                                             fontSize: 11.5,
                                                             color: muted,
@@ -6878,9 +6864,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                                               const SizedBox(width: 8),
                                               Expanded(
                                                 child: Text(
-                                                  isAr
-                                                      ? 'تتغير القيمة فقط عند تسجيلها يدويًا'
-                                                      : 'Moves only when you record it',
+                                                  context.l10n.movesOnlyWhenYouRecordIt2,
                                                   style: TextStyle(
                                                     fontSize: 13.5,
                                                     fontWeight: FontWeight.w700,
@@ -6900,9 +6884,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                                             children: [
                                               Flexible(
                                                 child: Text(
-                                                  isAr
-                                                      ? 'القيمة المسجّلة الحالية'
-                                                      : 'Current recorded value',
+                                                  context.l10n.currentRecordedValue,
                                                   style: TextStyle(
                                                     fontSize: 12.5,
                                                     color: muted,
@@ -6936,9 +6918,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                         Align(
                           alignment: AlignmentDirectional.centerStart,
                           child: Text(
-                            isAr
-                                ? 'التذكير بتسجيل القيمة'
-                                : 'Value update reminder',
+                            context.l10n.valueUpdateReminder,
                             style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w700,
@@ -6961,9 +6941,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: Text(
-                            isAr
-                                ? 'القيمة المسجّلة تدخل في صافي الثروة، بينما التقدير السنوي للعرض الاسترشادي فقط ولا يغيّرها.'
-                                : 'Your recorded value counts toward net worth, while the yearly estimate is for preview only and does not change it.',
+                            context.l10n.yourRecordedValueCountsTowardNet,
                             style: TextStyle(
                               fontSize: 12,
                               height: 1.45,
@@ -6993,9 +6971,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
                                   (rate == null || rate <= 0 || rate > 100)) {
                                 MessageService.showError(
                                   context: ctx,
-                                  message: isAr
-                                      ? 'اكتب نسبة أكبر من صفر ولا تتجاوز ١٠٠٪'
-                                      : 'Enter a rate above 0% and at most 100%',
+                                  message: context.l10n.enterARateAbove0And,
                                 );
                                 return;
                               }
@@ -7750,7 +7726,7 @@ class _AssetAccountDetailsModalState extends State<AssetAccountDetailsModal> {
         : const Color(0xFFE5E7EB);
     final dateStr = DateFormat(
       'd MMMM yyyy',
-      isAr ? 'ar' : 'en',
+      context.l10n.en,
     ).format(currentDate);
 
     return InkWell(

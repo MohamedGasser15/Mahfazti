@@ -16,6 +16,7 @@ import 'package:my_wallet/features/wallet/data/repositories/portfolio_repository
 import 'package:my_wallet/features/wallet/presentation/screens/home_tab.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/add_stocks_crypto_flow_sheet.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 
 class InvestmentPortfolioDetailsModal extends StatefulWidget {
   final int portfolioAccountId;
@@ -872,8 +873,11 @@ class _InvestmentPortfolioDetailsModalState
         : const Color(0xFFF1F5F9);
     final mutedColor =
         isDark ? const Color(0xFFA1A1AA) : const Color(0xFF71717A);
-    final dividerColor =
-        isDark ? const Color(0xFF2C2C36) : const Color(0xFFF1F3F5);
+    final dividerColor = isIOS
+        ? (isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.08))
+        : (isDark ? const Color(0xFF2C2C36) : const Color(0xFFF1F3F5));
     final activePositions =
         s.positions.where((p) => p.isQuantityUnknown || p.quantity > 0).toList();
     final isPartial = s.valuationStatus == 'partial';
@@ -937,7 +941,7 @@ class _InvestmentPortfolioDetailsModalState
           const SizedBox(height: 6),
           if (isPartial) ...[
             Text(
-              isAr ? '-- · تقييم غير مكتمل' : '-- · Incomplete valuation',
+              context.l10n.incompleteValuation,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 24,
@@ -1024,9 +1028,7 @@ class _InvestmentPortfolioDetailsModalState
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 18),
               child: Text(
-                isAr
-                    ? 'يظهر أداء المحفظة بعد توفر نقطتي تقييم حقيقيتين.'
-                    : 'Portfolio performance appears after two real valuations are available.',
+                context.l10n.portfolioPerformanceAppearsAfterTwoReal,
                 textAlign: TextAlign.center,
                 style: TextStyle(color: mutedColor, fontSize: 12),
               ),
@@ -1046,7 +1048,7 @@ class _InvestmentPortfolioDetailsModalState
                         onTap: () => _openBuySheet(s),
                         child: Center(
                           child: Text(
-                            isAr ? 'شراء' : 'Buy',
+                            context.l10n.buy,
                             style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w700,
@@ -1070,7 +1072,7 @@ class _InvestmentPortfolioDetailsModalState
                         onTap: () => _openCashTransferSheet(s, isTopUp: true),
                         child: Center(
                           child: Text(
-                            isAr ? 'إيداع نقد' : 'Top up',
+                            context.l10n.topUp6,
                             style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w700,
@@ -1106,12 +1108,8 @@ class _InvestmentPortfolioDetailsModalState
                 Expanded(
                   child: Text(
                     s.status == 'archived'
-                        ? (isAr
-                            ? 'محفظة مؤرشفة (قراءة فقط — ما زالت ضمن صافي الثروة)'
-                            : 'Archived portfolio (read-only — included in Net Worth)')
-                        : (isAr
-                            ? 'محفظة مغلقة (قراءة فقط — الحركات مقفلة)'
-                            : 'Closed portfolio (read-only — history locked)'),
+                        ? (context.l10n.archivedPortfolioReadOnlyIncludedIn)
+                        : (context.l10n.closedPortfolioReadOnlyHistoryLocked),
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -1122,7 +1120,7 @@ class _InvestmentPortfolioDetailsModalState
                 if (s.status == 'archived')
                   TextButton(
                     onPressed: () => _applyLifecycle(s, 'unarchive'),
-                    child: Text(isAr ? 'استعادة' : 'Restore'),
+                    child: Text(context.l10n.restore),
                   ),
               ],
             ),
@@ -1141,25 +1139,25 @@ class _InvestmentPortfolioDetailsModalState
             child: Column(
               children: [
                 _buildDetailRow(
-                  label: isAr ? 'النقد المتاح (Cash)' : 'Cash',
+                  label: context.l10n.cash5,
                   value: _fmtMoney(s.cashBalance, s.currency),
                   isDark: isDark,
                 ),
-                Divider(height: 1, color: dividerColor),
+                Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                 _buildDetailRow(
-                  label: isAr ? 'المُدخل (Put in)' : 'Put in',
+                  label: context.l10n.putIn,
                   value: _fmtMoney(s.putIn, s.currency),
                   isDark: isDark,
                 ),
-                Divider(height: 1, color: dividerColor),
+                Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                 _buildDetailRow(
-                  label: isAr ? 'المسحوب (Took out)' : 'Took out',
+                  label: context.l10n.tookOut,
                   value: _fmtMoney(s.tookOut, s.currency),
                   isDark: isDark,
                 ),
-                Divider(height: 1, color: dividerColor),
+                Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                 _buildDetailRow(
-                  label: isAr ? 'الربح المحقق' : 'Realized P&L',
+                  label: context.l10n.realizedPL,
                   value: (s.realizedPnLStatus == 'complete' &&
                           s.realizedPnL != null)
                       ? '${s.realizedPnL! >= 0 ? '+' : ''}${_fmtMoney(s.realizedPnL!, s.currency)}'
@@ -1180,7 +1178,7 @@ class _InvestmentPortfolioDetailsModalState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isAr ? 'القيمة الآن' : 'Worth now',
+                  context.l10n.worthNow,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
@@ -1190,7 +1188,7 @@ class _InvestmentPortfolioDetailsModalState
                 const SizedBox(height: 4),
                 if (isPartial) ...[
                   Text(
-                    isAr ? '-- · تقييم غير مكتمل' : '-- · Incomplete valuation',
+                    context.l10n.incompleteValuation,
                     style: TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
@@ -1260,7 +1258,7 @@ class _InvestmentPortfolioDetailsModalState
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(
-                          isAr ? 'العائد البسيط' : 'Simple return',
+                          context.l10n.simpleReturn,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 12,
@@ -1292,14 +1290,14 @@ class _InvestmentPortfolioDetailsModalState
                   children: [
                     Expanded(
                       child: _MetricChip(
-                        label: isAr ? 'المُدخل (Put in)' : 'Put in',
+                        label: context.l10n.putIn,
                         value: _fmtMoney(s.putIn, s.currency),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: _MetricChip(
-                        label: isAr ? 'المسحوب (Took out)' : 'Took out',
+                        label: context.l10n.tookOut,
                         value: _fmtMoney(s.tookOut, s.currency),
                       ),
                     ),
@@ -1315,13 +1313,13 @@ class _InvestmentPortfolioDetailsModalState
                   ),
                 ],
                 const SizedBox(height: 14),
-                Divider(height: 1, color: dividerColor),
+                Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                 const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      isAr ? 'الربح المحقق' : 'Realized P&L',
+                      context.l10n.realizedPL,
                       style: TextStyle(
                         fontSize: 12.5,
                         color: mutedColor,
@@ -1385,7 +1383,7 @@ class _InvestmentPortfolioDetailsModalState
                 ),
                 const SizedBox(width: 12),
                 Text(
-                  isAr ? 'النقد المتاح (Cash)' : 'Cash',
+                  context.l10n.cash5,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
@@ -1423,12 +1421,10 @@ class _InvestmentPortfolioDetailsModalState
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(18),
-              border: isIOS ? Border.all(color: cardBorderColor) : null,
+              border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
             ),
             child: Text(
-              isAr
-                  ? 'لا توجد مراكز نشطة بعد. اضغط «شراء» للبدء.'
-                  : 'No active holdings yet. Tap "Buy" to start.',
+              context.l10n.noActiveHoldingsYetTapBuy,
               style: TextStyle(color: mutedColor, fontSize: 14),
             ),
           )
@@ -1437,7 +1433,7 @@ class _InvestmentPortfolioDetailsModalState
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(18),
-              border: isIOS ? Border.all(color: cardBorderColor) : null,
+              border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(
@@ -1460,7 +1456,7 @@ class _InvestmentPortfolioDetailsModalState
           Padding(
             padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
             child: Text(
-              isAr ? 'إدارة المحفظة' : 'Manage',
+              context.l10n.manage3,
               style: sectionTitleStyle,
             ),
           ),
@@ -1468,7 +1464,7 @@ class _InvestmentPortfolioDetailsModalState
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(18),
-              border: isIOS ? Border.all(color: cardBorderColor) : null,
+              border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(
@@ -1480,10 +1476,8 @@ class _InvestmentPortfolioDetailsModalState
                   iconColor: isDark
                       ? const Color(0xFF10B981)
                       : const Color(0xFF059669),
-                  title: isAr ? 'شراء أصل جديد' : 'Buy',
-                  subtitle: isAr
-                      ? 'إضافة سهم أو عملة لهذه المحفظة'
-                      : 'Add a stock or coin to this portfolio',
+                  title: context.l10n.buy2,
+                  subtitle: context.l10n.addAStockOrCoinTo,
                   onTap: () => _openBuySheet(s),
                   isDark: isDark,
                 ),
@@ -1498,10 +1492,8 @@ class _InvestmentPortfolioDetailsModalState
                   iconColor: isDark
                       ? const Color(0xFF10B981)
                       : const Color(0xFF059669),
-                  title: isAr ? 'إيداع نقد' : 'Top up',
-                  subtitle: isAr
-                      ? 'تحويل أموال من حساب آخر'
-                      : 'Move money in from another account',
+                  title: context.l10n.topUp6,
+                  subtitle: context.l10n.moveMoneyInFromAnotherAccount,
                   onTap: () => _openCashTransferSheet(s, isTopUp: true),
                   isDark: isDark,
                 ),
@@ -1512,17 +1504,13 @@ class _InvestmentPortfolioDetailsModalState
                 _buildActionRow(
                   icon: Icons.remove_rounded,
                   iconColor: const Color(0xFFEF4444),
-                  title: isAr ? 'سحب نقد' : 'Withdraw',
-                  subtitle: isAr
-                      ? 'إرجاع أموال إلى حساب آخر'
-                      : 'Move money back to another account',
+                  title: context.l10n.withdraw5,
+                  subtitle: context.l10n.moveMoneyBackToAnotherAccount,
                   onTap: () {
                     if (s.cashBalance <= 0) {
                       MessageService.showWarning(
                         context: context,
-                        message: isAr
-                            ? 'لا يوجد نقد متاح للسحب في المحفظة حالياً.'
-                            : 'No cash available in portfolio to withdraw.',
+                        message: context.l10n.noCashAvailableInPortfolioTo,
                       );
                       return;
                     }
@@ -1538,10 +1526,8 @@ class _InvestmentPortfolioDetailsModalState
                   icon: isIOS
                       ? CupertinoIcons.archivebox
                       : Icons.archive_outlined,
-                  title: isAr ? 'أرشفة أو إغلاق المحفظة' : 'Archive or close',
-                  subtitle: isAr
-                      ? 'إخفاء أو إغلاق المحفظة نهائياً'
-                      : 'Hide or permanently close portfolio',
+                  title: context.l10n.archiveOrClose,
+                  subtitle: context.l10n.hideOrPermanentlyClosePortfolio,
                   iconColor: const Color(0xFFEF4444),
                   titleColor: const Color(0xFFEF4444),
                   onTap: () => _openLifecycleSheet(s, activePositions),
@@ -1557,7 +1543,7 @@ class _InvestmentPortfolioDetailsModalState
         Padding(
           padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
           child: Text(
-            isAr ? 'تفاصيل المحفظة' : 'Details',
+            context.l10n.details2,
             style: sectionTitleStyle,
           ),
         ),
@@ -1565,7 +1551,7 @@ class _InvestmentPortfolioDetailsModalState
           decoration: BoxDecoration(
             color: cardColor,
             borderRadius: BorderRadius.circular(18),
-            border: isIOS ? Border.all(color: cardBorderColor) : null,
+            border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
@@ -1581,7 +1567,7 @@ class _InvestmentPortfolioDetailsModalState
                   child: Row(
                     children: [
                       Text(
-                        isAr ? 'الاسم' : 'Name',
+                        context.l10n.name,
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w500,
@@ -1619,9 +1605,7 @@ class _InvestmentPortfolioDetailsModalState
                                     decoration: null,
                                     cursorColor:
                                         isDark ? Colors.white : Colors.black,
-                                    placeholder: isAr
-                                        ? 'اسم المحفظة'
-                                        : 'Portfolio name',
+                                    placeholder: context.l10n.portfolioName,
                                     placeholderStyle: TextStyle(
                                       color: mutedColor.withValues(alpha: 0.6),
                                       fontSize: 15,
@@ -1644,9 +1628,7 @@ class _InvestmentPortfolioDetailsModalState
                                           isDark ? Colors.white : Colors.black,
                                     ),
                                     decoration: InputDecoration.collapsed(
-                                      hintText: isAr
-                                          ? 'اسم المحفظة'
-                                          : 'Portfolio name',
+                                      hintText: context.l10n.portfolioName,
                                       hintStyle: TextStyle(
                                         color:
                                             mutedColor.withValues(alpha: 0.6),
@@ -1667,7 +1649,7 @@ class _InvestmentPortfolioDetailsModalState
                 color: dividerColor,
               ),
               _buildDetailRow(
-                label: isAr ? 'الوسيط / المنصة' : 'Broker / Platform',
+                label: context.l10n.brokerPlatform,
                 value: s.brokerPlatform,
                 isDark: isDark,
               ),
@@ -1676,7 +1658,7 @@ class _InvestmentPortfolioDetailsModalState
                 color: dividerColor,
               ),
               _buildDetailRow(
-                label: isAr ? 'عملة المحفظة' : 'Currency',
+                label: context.l10n.currency3,
                 value: s.currency,
                 isDark: isDark,
               ),
@@ -1685,7 +1667,7 @@ class _InvestmentPortfolioDetailsModalState
                 color: dividerColor,
               ),
               _buildDetailRow(
-                label: isAr ? 'الحالة' : 'Status',
+                label: context.l10n.status,
                 value: s.status.toUpperCase(),
                 isDark: isDark,
               ),
@@ -1699,17 +1681,17 @@ class _InvestmentPortfolioDetailsModalState
   String _statusDisplayName(String status, bool isAr) {
     switch (status.toLowerCase()) {
       case 'live':
-        return isAr ? 'مباشر' : 'Live';
+        return context.l10n.live;
       case 'delayed':
-        return isAr ? 'متأخر' : 'Delayed';
+        return context.l10n.delayed;
       case 'last_close':
-        return isAr ? 'آخر إغلاق' : 'Last close';
+        return context.l10n.lastClose;
       case 'cached':
-        return isAr ? 'محفوظ' : 'Cached';
+        return context.l10n.cached2;
       case 'manual':
-        return isAr ? 'يدوي' : 'Manual';
+        return context.l10n.manual2;
       default:
-        return isAr ? 'غير متاح' : 'Unavailable';
+        return context.l10n.unavailable2;
     }
   }
 
@@ -1729,7 +1711,7 @@ class _InvestmentPortfolioDetailsModalState
               : (isAr ? 'منذ ${diff.inMinutes.clamp(0, 59)} د' : '${diff.inMinutes.clamp(0, 59)}m ago'));
       agePart = ' · ${DateFormat('d MMM, HH:mm').format(local)} ($ageStr)';
     } else if (pos.priceStatus.toLowerCase() != 'unavailable') {
-      agePart = isAr ? ' · الوقت غير متوفر' : ' · Time unavailable';
+      agePart = context.l10n.timeUnavailable;
     }
     return '$st$src$agePart';
   }
@@ -1737,15 +1719,13 @@ class _InvestmentPortfolioDetailsModalState
   String _returnReasonLabel(String? reason, bool isAr) {
     switch (reason) {
       case 'partial_valuation':
-        return isAr ? 'تقييم غير مكتمل' : 'incomplete valuation';
+        return context.l10n.incompleteValuation2;
       case 'missing_historical_fx':
-        return isAr ? 'غياب سعر الصرف التاريخي' : 'missing historical FX';
+        return context.l10n.missingHistoricalFx;
       case 'unknown_cost_and_missing_fx':
-        return isAr
-            ? 'تكلفة وسعر صرف غير مسجلين'
-            : 'unknown cost & historical FX';
+        return context.l10n.unknownCostHistoricalFx;
       default:
-        return isAr ? 'تكلفة غير مسجلة' : 'unknown cost basis';
+        return context.l10n.unknownCostBasis;
     }
   }
 
@@ -1762,8 +1742,8 @@ class _InvestmentPortfolioDetailsModalState
         ? NumberFormat('#,##0.####').format(pos.quantity)
         : NumberFormat('#,##0.##').format(pos.quantity);
     final qtyStr = pos.isQuantityUnknown
-        ? (isAr ? 'كمية غير محددة' : 'Quantity unknown')
-        : '$formattedQty ${pos.assetClass == 'crypto' ? pos.symbol : (isAr ? 'سهم' : 'shares')}';
+        ? (context.l10n.quantityUnknown)
+        : '$formattedQty ${pos.assetClass == 'crypto' ? pos.symbol : (context.l10n.shares)}';
 
     return InkWell(
       onTap: () {
@@ -1816,12 +1796,8 @@ class _InvestmentPortfolioDetailsModalState
                       ),
                       child: Text(
                         pos.isQuantityUnknown
-                            ? (isAr
-                                ? 'حدّد الكمية قبل البيع'
-                                : 'Set quantity before selling')
-                            : (isAr
-                                ? 'أكّد الكمية (1)'
-                                : 'Confirm quantity'),
+                            ? (context.l10n.setQuantityBeforeSelling)
+                            : (context.l10n.confirmQuantity),
                         style: TextStyle(
                           fontSize: 10.5,
                           color: Colors.amber[800],
@@ -1931,8 +1907,11 @@ class _InvestmentPortfolioDetailsModalState
         isDark ? const Color(0xFF2C2C36) : const Color(0xFFE4E4E7);
     final mutedColor =
         isDark ? const Color(0xFFA1A1AA) : const Color(0xFF71717A);
-    final dividerColor =
-        isDark ? const Color(0xFF2C2C36) : const Color(0xFFF1F3F5);
+    final dividerColor = isIOS
+        ? (isDark
+              ? Colors.white.withValues(alpha: 0.08)
+              : Colors.black.withValues(alpha: 0.08))
+        : (isDark ? const Color(0xFF2C2C36) : const Color(0xFFF1F3F5));
     final posTxs = details.transactions
         .where((t) => t.positionId == pos.id)
         .toList();
@@ -1987,7 +1966,7 @@ class _InvestmentPortfolioDetailsModalState
         const SizedBox(height: 6),
         Text(
           pos.activePriceSourceType == 'unavailable'
-              ? (isAr ? '-- · السعر غير متاح' : '-- · Price unavailable')
+              ? (context.l10n.priceUnavailable2)
               : _fmtMoney(pos.marketValue, pos.currency),
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -2026,9 +2005,7 @@ class _InvestmentPortfolioDetailsModalState
                   ),
                 )
               : Text(
-                  isAr
-                      ? 'العائد غير متاح (تكلفة الشراء غير مسجلة)'
-                      : 'Return unavailable (buy cost not recorded)',
+                  context.l10n.returnUnavailableBuyCostNotRecorded,
                   style: TextStyle(fontSize: 12.5, color: mutedColor),
                 ),
         ),
@@ -2050,7 +2027,7 @@ class _InvestmentPortfolioDetailsModalState
                       onTap: () => _openBuySheet(s, prefillPosition: pos),
                       child: Center(
                         child: Text(
-                          isAr ? 'شراء المزيد' : 'Buy more',
+                          context.l10n.buyMore,
                           style: TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w700,
@@ -2070,7 +2047,7 @@ class _InvestmentPortfolioDetailsModalState
                     decoration: BoxDecoration(
                       color: cardColor,
                       borderRadius: BorderRadius.circular(22),
-                      border: isIOS ? Border.all(color: cardBorderColor) : null,
+                      border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: Material(
@@ -2097,7 +2074,7 @@ class _InvestmentPortfolioDetailsModalState
                         },
                         child: Center(
                           child: Text(
-                            isAr ? 'بيع' : 'Sell',
+                            context.l10n.sellAction,
                             style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w700,
@@ -2118,29 +2095,29 @@ class _InvestmentPortfolioDetailsModalState
           decoration: BoxDecoration(
             color: cardColor,
             borderRadius: BorderRadius.circular(18),
-            border: isIOS ? Border.all(color: cardBorderColor) : null,
+            border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
               _buildDetailRow(
-                label: isAr ? 'الحيازة' : 'Holding',
+                label: context.l10n.holding,
                 value: pos.isQuantityUnknown
-                    ? (isAr ? 'غير محددة' : 'Unknown')
-                    : '${pos.assetClass == 'crypto' ? NumberFormat('#,##0.####').format(pos.quantity) : NumberFormat('#,##0.##').format(pos.quantity)} ${pos.assetClass == 'crypto' ? pos.symbol : (isAr ? 'سهم' : 'shares')}',
+                    ? (context.l10n.unknown)
+                    : '${pos.assetClass == 'crypto' ? NumberFormat('#,##0.####').format(pos.quantity) : NumberFormat('#,##0.##').format(pos.quantity)} ${pos.assetClass == 'crypto' ? pos.symbol : (context.l10n.shares)}',
                 isDark: isDark,
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _buildDetailRow(
-                label: isAr ? 'متوسط التكلفة' : 'Average cost',
+                label: context.l10n.averageCost,
                 value: pos.hasKnownCostBasis && pos.averageCostPerUnit != null
                     ? _fmtMoney(pos.averageCostPerUnit!, pos.currency)
-                    : (isAr ? 'غير مسجلة' : 'Not recorded'),
+                    : (context.l10n.notRecorded),
                 isDark: isDark,
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _buildDetailRow(
-                label: isAr ? 'السعر' : 'Price',
+                label: context.l10n.price,
                 value: _formatPriceProvenance(pos, isAr),
                 isDark: isDark,
               ),
@@ -2177,7 +2154,7 @@ class _InvestmentPortfolioDetailsModalState
               children: [
                 Expanded(
                   child: Text(
-                    isAr ? 'تغيّر مُبلَّغ يدويًا' : 'Self-reported change',
+                    context.l10n.selfReportedChange,
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -2215,12 +2192,8 @@ class _InvestmentPortfolioDetailsModalState
                 Expanded(
                   child: Text(
                     pos.isQuantityUnknown
-                        ? (isAr
-                              ? 'الكمية غير محددة. حدّد الكمية الفعلية قبل أي بيع.'
-                              : 'Quantity is unknown. Confirm held quantity before selling.')
-                        : (isAr
-                              ? 'الكمية المسجلة (1) من النظام القديم — يرجى تأكيد الكمية الفعلية.'
-                              : 'Legacy quantity (1) needs confirmation before selling.'),
+                        ? (context.l10n.quantityIsUnknownConfirmHeldQuantity)
+                        : (context.l10n.legacyQuantity1NeedsConfirmationBefore),
                     style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
@@ -2229,7 +2202,7 @@ class _InvestmentPortfolioDetailsModalState
                 ),
                 TextButton(
                   onPressed: () => _confirmQuantityDialog(s, pos),
-                  child: Text(isAr ? 'تأكيد الكمية' : 'Confirm'),
+                  child: Text(context.l10n.confirm2),
                 ),
               ],
             ),
@@ -2241,7 +2214,7 @@ class _InvestmentPortfolioDetailsModalState
           Padding(
             padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
             child: Text(
-              isAr ? 'إدارة المركز' : 'Manage',
+              context.l10n.manage4,
               style: sectionTitleStyle,
             ),
           ),
@@ -2249,7 +2222,7 @@ class _InvestmentPortfolioDetailsModalState
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(18),
-              border: isIOS ? Border.all(color: cardBorderColor) : null,
+              border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(
@@ -2258,22 +2231,18 @@ class _InvestmentPortfolioDetailsModalState
                   icon: isIOS
                       ? CupertinoIcons.plus_circle
                       : Icons.add_circle_outline_rounded,
-                  title: isAr ? 'شراء المزيد' : 'Buy more',
-                  subtitle: isAr
-                      ? 'إضافة وحدات جديدة لهذا الأصل'
-                      : 'Add more units to this holding',
+                  title: context.l10n.buyMore,
+                  subtitle: context.l10n.addMoreUnitsToThisHolding,
                   onTap: () => _openBuySheet(s, prefillPosition: pos),
                   isDark: isDark,
                 ),
-                Divider(height: 1, color: dividerColor),
+                Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                 _buildActionRow(
                   icon: isIOS
                       ? CupertinoIcons.minus_circle
                       : Icons.remove_circle_outline_rounded,
-                  title: isAr ? 'بيع' : 'Sell',
-                  subtitle: isAr
-                      ? 'بيع جزء أو كل وحدات هذا الأصل'
-                      : 'Sell some or all units of this holding',
+                  title: context.l10n.sellAction,
+                  subtitle: context.l10n.sellSomeOrAllUnitsOf,
                   onTap: () async {
                     if (pos.isQuantityUnknown || !pos.isQuantityConfirmed) {
                       final confirmed = await _confirmQuantityDialog(s, pos);
@@ -2290,27 +2259,23 @@ class _InvestmentPortfolioDetailsModalState
                   },
                   isDark: isDark,
                 ),
-                Divider(height: 1, color: dividerColor),
+                Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                 _buildActionRow(
                   icon: isIOS
                       ? CupertinoIcons.slider_horizontal_3
                       : Icons.price_change_outlined,
-                  title: isAr ? 'تحديث السعر' : 'Update price',
-                  subtitle: isAr
-                      ? 'تعديل سعر الوحدة الحالي يدوياً'
-                      : 'Set current unit price manually',
+                  title: context.l10n.updatePrice,
+                  subtitle: context.l10n.setCurrentUnitPriceManually,
                   onTap: () => _openValuationDialog(s, pos),
                   isDark: isDark,
                 ),
-                Divider(height: 1, color: dividerColor),
+                Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                 _buildActionRow(
                   icon: isIOS
                       ? CupertinoIcons.chart_bar
                       : Icons.show_chart_rounded,
-                  title: isAr ? 'سجل الأسعار' : 'Price history',
-                  subtitle: isAr
-                      ? 'عرض تقييمات السعر السابقة'
-                      : 'View recorded price valuations',
+                  title: context.l10n.priceHistory,
+                  subtitle: context.l10n.viewRecordedPriceValuations,
                   onTap: () => _openHistoryDialog(s, pos),
                   isDark: isDark,
                 ),
@@ -2335,10 +2300,10 @@ class _InvestmentPortfolioDetailsModalState
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(18),
-              border: isIOS ? Border.all(color: cardBorderColor) : null,
+              border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
             ),
             child: Text(
-              isAr ? 'لا توجد حركات لهذا الأصل.' : 'No history yet.',
+              context.l10n.noHistoryYet,
               style: TextStyle(color: mutedColor, fontSize: 14),
             ),
           )
@@ -2347,7 +2312,7 @@ class _InvestmentPortfolioDetailsModalState
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(18),
-              border: isIOS ? Border.all(color: cardBorderColor) : null,
+              border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(
@@ -2439,7 +2404,7 @@ class _InvestmentPortfolioDetailsModalState
     final trendColor = change >= 0
         ? (isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A))
         : Colors.redAccent;
-    final dateFormat = DateFormat('d MMM', isAr ? 'ar' : 'en');
+    final dateFormat = DateFormat('d MMM', context.l10n.en);
 
     return Container(
       width: double.infinity,
@@ -2463,8 +2428,8 @@ class _InvestmentPortfolioDetailsModalState
               Expanded(
                 child: Text(
                   isRecorded
-                      ? (isAr ? 'الأسعار المسجلة' : 'Recorded prices')
-                      : (isAr ? 'أداء سعر الوحدة' : 'Unit price history'),
+                      ? (context.l10n.recordedPrices)
+                      : (context.l10n.unitPriceHistory),
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -2517,14 +2482,14 @@ class _InvestmentPortfolioDetailsModalState
           ] else if (_positionHistoryError != null && !isRecorded) ...[
             const SizedBox(height: 18),
             Text(
-              isAr ? 'تعذّر تحميل سجل الأسعار' : 'Could not load price history',
+              context.l10n.couldNotLoadPriceHistory,
               textAlign: TextAlign.center,
               style: TextStyle(color: mutedColor, fontSize: 12.5),
             ),
             Center(
               child: TextButton(
                 onPressed: () => _loadPositionHistory(pos.id),
-                child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                child: Text(context.l10n.retry),
               ),
             ),
           ] else if (points.isEmpty) ...[
@@ -2536,9 +2501,7 @@ class _InvestmentPortfolioDetailsModalState
             ),
             const SizedBox(height: 9),
             Text(
-              isAr
-                  ? 'لا توجد أسعار تاريخية لهذه الفترة'
-                  : 'No historical prices for this period',
+              context.l10n.noHistoricalPricesForThisPeriod,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12.5,
@@ -2602,16 +2565,10 @@ class _InvestmentPortfolioDetailsModalState
             const SizedBox(height: 8),
             Text(
               !hasTrend
-                  ? (isAr
-                      ? 'سعر واحد متاح؛ تظهر حركة السعر عند توفر سعر ثانٍ'
-                      : 'One price available; a second price is needed to show a trend')
+                  ? (context.l10n.onePriceAvailableASecondPrice)
                   : isRecorded
-                      ? (isAr
-                          ? 'نقاط من التداولات والتقييمات وآخر سعر متاح؛ الخط المتقطع لا يمثل أسعارًا يومية'
-                          : 'Trades, valuations and latest price; the dashed line is not daily market history')
-                      : (isAr
-                          ? 'أسعار سوق تاريخية'
-                          : 'Historical market prices'),
+                      ? (context.l10n.tradesValuationsAndLatestPriceThe)
+                      : (context.l10n.historicalMarketPrices),
               style: TextStyle(color: mutedColor, fontSize: 11),
             ),
           ],
@@ -2762,14 +2719,11 @@ class _InvestmentPortfolioDetailsModalState
     PortfolioSummaryModel summary, {
     required bool isTopUp,
   }) async {
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     if (_liquidAccounts.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isAr
-                ? 'أنشئ حساباً نقدياً أو بنكياً أو محفظة إلكترونية أولاً.'
-                : 'Create a Cash, Bank, or E-Wallet account first.',
+            context.l10n.createACashBankOrE,
           ),
         ),
       );
@@ -2830,8 +2784,8 @@ class _InvestmentPortfolioDetailsModalState
           MessageService.showSuccess(
             context: context,
             message: isTopUp
-                ? (isAr ? 'تم إيداع النقد بنجاح' : 'Cash topped up successfully')
-                : (isAr ? 'تم سحب النقد بنجاح' : 'Cash withdrawn successfully'),
+                ? (context.l10n.cashToppedUpSuccessfully)
+                : (context.l10n.cashWithdrawnSuccessfully),
           );
         }
       },
@@ -3198,10 +3152,6 @@ class _InvestmentPortfolioDetailsModalState
   }
 
   Future<AccountItem?> _pickLiquidAccountSheet(AccountItem? current) async {
-    final isAr = Localizations.localeOf(context)
-        .languageCode
-        .toLowerCase()
-        .startsWith('ar');
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = isDark ? const Color(0xFF1F1F23) : Colors.white;
     final cardBorderColor = isDark
@@ -3231,10 +3181,8 @@ class _InvestmentPortfolioDetailsModalState
           children: [
             _buildSheetHeader(
               sheetCtx,
-              title: isAr ? 'اختر حساب الإيداع' : 'Select Account',
-              subtitle: isAr
-                  ? 'الحساب الذي سيُودَع فيه عائد البيع'
-                  : 'Account to receive sale proceeds',
+              title: context.l10n.selectAccount3,
+              subtitle: context.l10n.accountToReceiveSaleProceeds,
             ),
             const SizedBox(height: 16),
             Container(
@@ -3247,7 +3195,7 @@ class _InvestmentPortfolioDetailsModalState
               child: Column(
                 children: [
                   for (var i = 0; i < _liquidAccounts.length; i++) ...[
-                    if (i > 0) Divider(height: 1, color: dividerColor),
+                    if (i > 0) Divider(height: Platform.isIOS ? 0.5 : 1, thickness: Platform.isIOS ? 0.5 : null, color: dividerColor),
                     Builder(builder: (_) {
                       final acc = _liquidAccounts[i];
                       final isSelected = current?.id == acc.id;
@@ -3436,7 +3384,7 @@ class _InvestmentPortfolioDetailsModalState
               children: [
                 _buildSheetHeader(
                   sheetCtx,
-                  title: isAr ? 'بيع أصل' : 'Sell Position',
+                  title: context.l10n.sellPosition,
                   subtitle: selected.name.isNotEmpty
                       ? '${selected.symbol} · ${selected.name}'
                       : selected.symbol,
@@ -3455,7 +3403,7 @@ class _InvestmentPortfolioDetailsModalState
                             context: sheetCtx,
                             builder: (ctx) => CupertinoActionSheet(
                               title: Text(
-                                isAr ? 'اختر الأصل' : 'Select Position',
+                                context.l10n.selectPosition,
                               ),
                               actions: positions
                                   .map((p) => CupertinoActionSheetAction(
@@ -3474,7 +3422,7 @@ class _InvestmentPortfolioDetailsModalState
                               cancelButton: CupertinoActionSheetAction(
                                 isDefaultAction: true,
                                 onPressed: () => Navigator.of(ctx).pop(),
-                                child: Text(isAr ? 'إلغاء' : 'Cancel'),
+                                child: Text(context.l10n.cancel),
                               ),
                             ),
                           );
@@ -3593,7 +3541,7 @@ class _InvestmentPortfolioDetailsModalState
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                isAr ? 'المتاح للبيع' : 'Available to sell',
+                                context.l10n.availableToSell,
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w700,
@@ -3602,7 +3550,7 @@ class _InvestmentPortfolioDetailsModalState
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${_formatCleanQty(selected.quantity)} ${isAr ? 'وحدة' : 'units'}${selected.currentPrice != null ? ' · ${_fmtMoney(selected.currentPrice!, selected.currency)}' : ''}',
+                                '${_formatCleanQty(selected.quantity)} ${context.l10n.units}${selected.currentPrice != null ? ' · ${_fmtMoney(selected.currentPrice!, selected.currency)}' : ''}',
                                 style:
                                     TextStyle(fontSize: 12, color: mutedColor),
                               ),
@@ -3622,16 +3570,16 @@ class _InvestmentPortfolioDetailsModalState
                     const SizedBox(width: 8),
                     pctChip('75%', 0.75),
                     const SizedBox(width: 8),
-                    pctChip(isAr ? 'الكل' : 'All', 1.0),
+                    pctChip(context.l10n.all, 1.0),
                   ],
                 ),
                 const SizedBox(height: 18),
                 _buildSheetNumberField(
                   controller: qtyCtrl,
-                  label: isAr ? 'الكمية المباعة' : 'Sell Quantity',
+                  label: context.l10n.sellQuantity,
                   suffixText: selected.assetClass.toLowerCase() == 'crypto'
                       ? selected.symbol
-                      : (isAr ? 'سهم' : 'shares'),
+                      : (context.l10n.shares),
                   isDark: isDark,
                   onSheetSurface: true,
                   onChanged: (_) => setSheetState(() => selectedPct = null),
@@ -3639,7 +3587,7 @@ class _InvestmentPortfolioDetailsModalState
                 const SizedBox(height: 14),
                 _buildSheetNumberField(
                   controller: priceCtrl,
-                  label: isAr ? 'سعر بيع الوحدة' : 'Sell Unit Price',
+                  label: context.l10n.sellUnitPrice,
                   prefixText: selected.currency,
                   isDark: isDark,
                   onSheetSurface: true,
@@ -3648,8 +3596,8 @@ class _InvestmentPortfolioDetailsModalState
                 const SizedBox(height: 14),
                 _buildSheetNumberField(
                   controller: feeCtrl,
-                  label: isAr ? 'الرسوم' : 'Fees',
-                  optionalTag: isAr ? '(اختياري)' : '(optional)',
+                  label: context.l10n.fees,
+                  optionalTag: context.l10n.optional2,
                   prefixText: selected.currency,
                   isDark: isDark,
                   onSheetSurface: true,
@@ -3657,7 +3605,7 @@ class _InvestmentPortfolioDetailsModalState
                 ),
                 const SizedBox(height: 18),
                 Text(
-                  isAr ? 'إيداع العائد في' : 'Deposit Proceeds To',
+                  context.l10n.depositProceedsTo2,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -3687,7 +3635,7 @@ class _InvestmentPortfolioDetailsModalState
                             ),
                             alignment: Alignment.center,
                             child: Text(
-                              isAr ? 'نقد المحفظة' : 'Portfolio Cash',
+                              context.l10n.portfolioCash,
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: settlementMode == 'portfolio_cash'
@@ -3723,7 +3671,7 @@ class _InvestmentPortfolioDetailsModalState
                             ),
                             alignment: Alignment.center,
                             child: Text(
-                              isAr ? 'حساب بنكي' : 'Liquid Account',
+                              context.l10n.liquidAccount,
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: settlementMode == 'liquid_account'
@@ -3777,9 +3725,7 @@ class _InvestmentPortfolioDetailsModalState
                               child: Text(
                                 destAcc != null
                                     ? '${destAcc!.name} (${destAcc!.currency})'
-                                    : (isAr
-                                        ? 'اختر الحساب'
-                                        : 'Select Account'),
+                                    : (context.l10n.selectAccount),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -3859,7 +3805,7 @@ class _InvestmentPortfolioDetailsModalState
                         child: Row(
                           children: [
                             Text(
-                              isAr ? 'تاريخ البيع' : 'Sale Date',
+                              context.l10n.saleDate,
                               style: TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w600,
@@ -3905,8 +3851,8 @@ class _InvestmentPortfolioDetailsModalState
                       child: Center(
                         child: Text(
                           netProceeds != null
-                              ? '${isAr ? 'تأكيد البيع' : 'Confirm Sale'} · ${_fmtMoney(netProceeds, selected.currency)}'
-                              : (isAr ? 'تأكيد البيع' : 'Confirm Sale'),
+                              ? '${context.l10n.confirmSale} · ${_fmtMoney(netProceeds, selected.currency)}'
+                              : (context.l10n.confirmSale),
                           style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w800,
@@ -3968,10 +3914,6 @@ class _InvestmentPortfolioDetailsModalState
     PortfolioSummaryModel summary,
     PortfolioPositionModel pos,
   ) async {
-    final isAr = Localizations.localeOf(context)
-        .languageCode
-        .toLowerCase()
-        .startsWith('ar');
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardColor = isDark ? const Color(0xFF1F1F23) : Colors.white;
     final cardBorderColor = isDark
@@ -4016,9 +3958,9 @@ class _InvestmentPortfolioDetailsModalState
               children: [
                 _buildSheetHeader(
                   sheetCtx,
-                  title: isAr ? 'تحديث السعر' : 'Update Price',
+                  title: context.l10n.updatePrice2,
                   subtitle:
-                      '${pos.symbol} · ${_formatCleanQty(pos.quantity)} ${isAr ? 'وحدة' : 'units'}',
+                      '${pos.symbol} · ${_formatCleanQty(pos.quantity)} ${context.l10n.units}',
                 ),
                 const SizedBox(height: 16),
                 Container(
@@ -4044,9 +3986,7 @@ class _InvestmentPortfolioDetailsModalState
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isAr
-                                  ? 'السعر المسجل حالياً'
-                                  : 'Current Recorded Price',
+                              context.l10n.currentRecordedPrice,
                               style: TextStyle(fontSize: 12, color: mutedColor),
                             ),
                             const SizedBox(height: 2),
@@ -4075,8 +4015,8 @@ class _InvestmentPortfolioDetailsModalState
                         ),
                         child: Text(
                           pos.activePriceSourceType == 'manual'
-                              ? (isAr ? 'يدوي' : 'Manual')
-                              : (isAr ? 'سوق' : 'Market'),
+                              ? (context.l10n.manual2)
+                              : (context.l10n.market),
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
@@ -4090,9 +4030,7 @@ class _InvestmentPortfolioDetailsModalState
                 const SizedBox(height: 18),
                 _buildSheetNumberField(
                   controller: priceCtrl,
-                  label: isAr
-                      ? 'سعر الوحدة الجديد'
-                      : 'New Unit Price',
+                  label: context.l10n.newUnitPrice,
                   prefixText: pos.currency,
                   fontSize: 20,
                   isDark: isDark,
@@ -4115,9 +4053,7 @@ class _InvestmentPortfolioDetailsModalState
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isAr
-                                  ? 'القيمة الإجمالية بعد التحديث'
-                                  : 'New Position Value',
+                              context.l10n.newPositionValue,
                               style: TextStyle(fontSize: 12, color: mutedColor),
                             ),
                             const SizedBox(height: 3),
@@ -4180,7 +4116,7 @@ class _InvestmentPortfolioDetailsModalState
                           : null,
                       child: Center(
                         child: Text(
-                          isAr ? 'حفظ السعر' : 'Save Price',
+                          context.l10n.savePrice,
                           style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w700,
@@ -4275,7 +4211,7 @@ class _InvestmentPortfolioDetailsModalState
             children: [
               _buildSheetHeader(
                 sheetCtx,
-                title: isAr ? 'سجل الأسعار' : 'Price History',
+                title: context.l10n.priceHistory2,
                 subtitle: '${pos.symbol} · ${pos.name}',
               ),
               const SizedBox(height: 16),
@@ -4288,9 +4224,7 @@ class _InvestmentPortfolioDetailsModalState
                     border: Border.all(color: cardBorderColor),
                   ),
                   child: Text(
-                    isAr
-                        ? 'لا يوجد سجل أسعار سوقي أو تقييمات مسجلة بعد.'
-                        : 'No verified market history or recorded valuations yet.',
+                    context.l10n.noVerifiedMarketHistoryOrRecorded,
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 13.5, color: mutedColor),
                   ),
@@ -4313,9 +4247,7 @@ class _InvestmentPortfolioDetailsModalState
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  isAr
-                                      ? 'أحدث تقييم مسجل'
-                                      : 'Latest Recorded Price',
+                                  context.l10n.latestRecordedPrice,
                                   style:
                                       TextStyle(fontSize: 12, color: mutedColor),
                                 ),
@@ -4380,7 +4312,7 @@ class _InvestmentPortfolioDetailsModalState
                   child: Column(
                     children: [
                       for (var i = 0; i < reversed.length; i++) ...[
-                        if (i > 0) Divider(height: 1, color: dividerColor),
+                        if (i > 0) Divider(height: Platform.isIOS ? 0.5 : 1, thickness: Platform.isIOS ? 0.5 : null, color: dividerColor),
                         Builder(builder: (_) {
                           final pt = reversed[i];
                           final isManual =
@@ -4428,7 +4360,7 @@ class _InvestmentPortfolioDetailsModalState
                                   ),
                                   child: Text(
                                     isManual
-                                        ? (isAr ? 'يدوي' : 'Manual')
+                                        ? (context.l10n.manual2)
                                         : (isAr ? 'السوق' : pt.source),
                                     style: TextStyle(
                                       fontSize: 11.5,
@@ -4555,7 +4487,7 @@ class _InvestmentPortfolioDetailsModalState
                   ),
                   const Spacer(),
                   Text(
-                    '${isAr ? 'الإجمالي الحالي' : 'Current'}: ${_fmtMoney(tx.grossAmount, tx.currency)}',
+                    '${context.l10n.current}: ${_fmtMoney(tx.grossAmount, tx.currency)}',
                     style: TextStyle(fontSize: 12.5, color: mutedColor),
                   ),
                 ],
@@ -4565,7 +4497,7 @@ class _InvestmentPortfolioDetailsModalState
             if (isTransfer)
               _buildSheetNumberField(
                 controller: grossCtrl,
-                label: isAr ? 'المبلغ' : 'Amount',
+                label: context.l10n.amount,
                 prefixText: tx.currency,
                 isDark: isDark,
                 onSheetSurface: true,
@@ -4573,14 +4505,14 @@ class _InvestmentPortfolioDetailsModalState
             else ...[
               _buildSheetNumberField(
                 controller: qtyCtrl,
-                label: isAr ? 'الكمية' : 'Quantity',
+                label: context.l10n.quantity,
                 isDark: isDark,
                 onSheetSurface: true,
               ),
               const SizedBox(height: 14),
               _buildSheetNumberField(
                 controller: priceCtrl,
-                label: isAr ? 'سعر الوحدة' : 'Unit Price',
+                label: context.l10n.unitPrice,
                 prefixText: tx.currency,
                 isDark: isDark,
                 onSheetSurface: true,
@@ -4588,8 +4520,8 @@ class _InvestmentPortfolioDetailsModalState
               const SizedBox(height: 14),
               _buildSheetNumberField(
                 controller: feeCtrl,
-                label: isAr ? 'الرسوم' : 'Fees',
-                optionalTag: isAr ? '(اختياري)' : '(optional)',
+                label: context.l10n.fees,
+                optionalTag: context.l10n.optional2,
                 prefixText: tx.currency,
                 isDark: isDark,
                 onSheetSurface: true,
@@ -4606,7 +4538,7 @@ class _InvestmentPortfolioDetailsModalState
                   onTap: () => Navigator.pop(sheetCtx, 'save'),
                   child: Center(
                     child: Text(
-                      isAr ? 'حفظ التعديلات' : 'Save changes',
+                      context.l10n.saveChanges2,
                       style: TextStyle(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w800,
@@ -4744,10 +4676,6 @@ class _InvestmentPortfolioDetailsModalState
     PortfolioSummaryModel summary,
     PortfolioTransactionModel tx,
   ) async {
-    final isAr = Localizations.localeOf(context)
-        .languageCode
-        .toLowerCase()
-        .startsWith('ar');
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isIOS = Platform.isIOS;
 
@@ -4755,19 +4683,17 @@ class _InvestmentPortfolioDetailsModalState
     if (isIOS) {
       await NeoAlertDialog.show(
         context: context,
-        title: isAr ? 'حذف العملية' : 'Delete Transaction',
-        message: isAr
-            ? 'سيتم عكس تأثير النقد والمراكز على الجانبين. هل أنت متأكد؟'
-            : 'This will reverse the cash and position impact on both sides.',
+        title: context.l10n.deleteTransaction2,
+        message: context.l10n.thisWillReverseTheCashAnd,
         isDark: isDark,
         actions: [
           NeoDialogAction(
-            title: isAr ? 'حذف' : 'Delete',
+            title: context.l10n.delete,
             role: NeoDialogActionRole.destructive,
             onPressed: () => ok = true,
           ),
           NeoDialogAction(
-            title: isAr ? 'إلغاء' : 'Cancel',
+            title: context.l10n.cancel,
             role: NeoDialogActionRole.cancel,
             onPressed: () {},
           ),
@@ -4777,23 +4703,21 @@ class _InvestmentPortfolioDetailsModalState
       final res = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text(isAr ? 'حذف العملية' : 'Delete Transaction'),
+          title: Text(context.l10n.deleteTransaction2),
           content: Text(
-            isAr
-                ? 'سيتم عكس تأثير النقد والمراكز على الجانبين. هل أنت متأكد؟'
-                : 'This will reverse the cash and position impact on both sides.',
+            context.l10n.thisWillReverseTheCashAnd,
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: Text(isAr ? 'إلغاء' : 'Cancel'),
+              child: Text(context.l10n.cancel),
             ),
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFFEF4444),
               ),
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text(isAr ? 'حذف' : 'Delete'),
+              child: Text(context.l10n.delete),
             ),
           ],
         ),
@@ -4828,7 +4752,7 @@ class _InvestmentPortfolioDetailsModalState
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(isAr ? 'تأكيد الكمية الفعلية' : 'Confirm held quantity'),
+        title: Text(context.l10n.confirmHeldQuantity),
         content: AppAdaptiveTextField(
           controller: ctrl,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -4839,11 +4763,11 @@ class _InvestmentPortfolioDetailsModalState
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: Text(isAr ? 'إلغاء' : 'Cancel'),
+            child: Text(context.l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(isAr ? 'تأكيد' : 'Confirm'),
+            child: Text(context.l10n.confirm),
           ),
         ],
       ),
@@ -4879,7 +4803,7 @@ class _InvestmentPortfolioDetailsModalState
     final isEmpty =
         summary.cashBalance.abs() <= 0.001 && activePositions.isEmpty;
 
-    final title = isAr ? 'أرشفة أو إغلاق المحفظة' : 'Archive or close';
+    final title = context.l10n.archiveOrClose;
     final message = isEmpty
         ? (isAr
             ? 'اختر الإجراء المناسب لـ "${summary.name}".'
@@ -4897,23 +4821,23 @@ class _InvestmentPortfolioDetailsModalState
         isDark: isDark,
         actions: [
           NeoDialogAction(
-            title: isAr ? 'أرشفة المحفظة' : 'Archive portfolio',
+            title: context.l10n.archivePortfolio,
             role: NeoDialogActionRole.standard,
             onPressed: () => mode = 'archive',
           ),
           if (isEmpty)
             NeoDialogAction(
-              title: isAr ? 'إغلاق المحفظة' : 'Close portfolio',
+              title: context.l10n.closePortfolio,
               role: NeoDialogActionRole.standard,
               onPressed: () => mode = 'close',
             ),
           NeoDialogAction(
-            title: isAr ? 'حذف المحفظة كخسارة' : 'Write off portfolio',
+            title: context.l10n.writeOffPortfolio,
             role: NeoDialogActionRole.destructive,
             onPressed: () => mode = 'write_off',
           ),
           NeoDialogAction(
-            title: isAr ? 'إلغاء' : 'Cancel',
+            title: context.l10n.cancel,
             role: NeoDialogActionRole.cancel,
             onPressed: () {},
           ),
@@ -4928,21 +4852,21 @@ class _InvestmentPortfolioDetailsModalState
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: Text(isAr ? 'إلغاء' : 'Cancel'),
+              child: Text(context.l10n.cancel),
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'archive'),
-              child: Text(isAr ? 'أرشفة المحفظة' : 'Archive portfolio'),
+              child: Text(context.l10n.archivePortfolio),
             ),
             if (isEmpty)
               TextButton(
                 onPressed: () => Navigator.pop(ctx, 'close'),
-                child: Text(isAr ? 'إغلاق المحفظة' : 'Close portfolio'),
+                child: Text(context.l10n.closePortfolio),
               ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, 'write_off'),
               child: Text(
-                isAr ? 'حذف المحفظة كخسارة' : 'Write off portfolio',
+                context.l10n.writeOffPortfolio,
                 style: const TextStyle(color: Color(0xFFEF4444)),
               ),
             ),
@@ -4957,19 +4881,17 @@ class _InvestmentPortfolioDetailsModalState
       if (isIOS) {
         await NeoAlertDialog.show(
           context: context,
-          title: isAr ? 'تأكيد حذف المحفظة' : 'Confirm Write-Off',
-          message: isAr
-              ? 'سيتم إزالة المحفظة من صافي الثروة وقفل سجلها نهائياً بدون تعديل أرصدة البنوك. هل أنت متأكد؟'
-              : 'This writes off the portfolio from Net Worth and locks history without altering bank balances. Continue?',
+          title: context.l10n.confirmWriteOff,
+          message: context.l10n.thisWritesOffThePortfolioFrom,
           isDark: isDark,
           actions: [
             NeoDialogAction(
-              title: isAr ? 'حذف نهائي' : 'Write Off',
+              title: context.l10n.writeOff,
               role: NeoDialogActionRole.destructive,
               onPressed: () => confirmed = true,
             ),
             NeoDialogAction(
-              title: isAr ? 'إلغاء' : 'Cancel',
+              title: context.l10n.cancel,
               role: NeoDialogActionRole.cancel,
               onPressed: () {},
             ),
@@ -4979,19 +4901,17 @@ class _InvestmentPortfolioDetailsModalState
         final dlg = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: Text(isAr ? 'تأكيد حذف المحفظة' : 'Confirm Write-Off'),
-            content: Text(isAr
-                ? 'سيتم إزالة المحفظة من صافي الثروة وقفل سجلها نهائياً بدون تعديل أرصدة البنوك. هل أنت متأكد؟'
-                : 'This writes off the portfolio from Net Worth and locks history without altering bank balances. Continue?'),
+            title: Text(context.l10n.confirmWriteOff),
+            content: Text(context.l10n.thisWritesOffThePortfolioFrom),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: Text(isAr ? 'إلغاء' : 'Cancel'),
+                child: Text(context.l10n.cancel),
               ),
               FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
                 onPressed: () => Navigator.pop(ctx, true),
-                child: Text(isAr ? 'حذف نهائي' : 'Write Off'),
+                child: Text(context.l10n.writeOff),
               ),
             ],
           ),
@@ -5192,9 +5112,7 @@ class _PortfolioChartWidgetState extends State<_PortfolioChartWidget> {
                     ? 'الخط المتقطع مرحّل من آخر تقييم (حتى $carriedMax يومًا)'
                     : 'Dashed: carried from last valuation (up to $carriedMax d)'),
               if (hasGaps)
-                (widget.isAr
-                    ? 'الفجوات تعني غياب سعر أو صرف تاريخي'
-                    : 'Gaps indicate missing historical price/FX'),
+                (context.l10n.gapsIndicateMissingHistoricalPriceFx),
             ].join(' · '),
             style: const TextStyle(fontSize: 10.5, color: Colors.grey),
           ),

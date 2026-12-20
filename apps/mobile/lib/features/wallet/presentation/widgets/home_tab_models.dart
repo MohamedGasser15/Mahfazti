@@ -87,6 +87,7 @@ class AccountItem {
   final String portfolioValuationStatus;
   final double? portfolioCashBalance;
   final double? portfolioPositionsValue;
+  final DateTime? createdAt;
 
   bool get isSavingsGoal => type.toLowerCase() == 'savings';
   bool get isIndependentSavingsGoal =>
@@ -200,6 +201,7 @@ class AccountItem {
     this.portfolioValuationStatus = 'complete',
     this.portfolioCashBalance,
     this.portfolioPositionsValue,
+    this.createdAt,
   });
 
   AccountItem copyWith({
@@ -275,6 +277,7 @@ class AccountItem {
     String? portfolioValuationStatus,
     double? portfolioCashBalance,
     double? portfolioPositionsValue,
+    DateTime? createdAt,
     bool clearArchivedFields = false,
     bool clearAccountNumber = false,
     bool clearBankName = false,
@@ -389,6 +392,7 @@ class AccountItem {
       portfolioCashBalance: portfolioCashBalance ?? this.portfolioCashBalance,
       portfolioPositionsValue:
           portfolioPositionsValue ?? this.portfolioPositionsValue,
+      createdAt: createdAt ?? this.createdAt,
     );
   }
 
@@ -468,6 +472,7 @@ class AccountItem {
       'linkedGoldBalance': linkedGoldBalance,
     if (linkedGoldAccounts.isNotEmpty)
       'linkedGoldAccounts': linkedGoldAccounts.map((g) => g.toJson()).toList(),
+      if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
   };
 
   factory AccountItem.fromJson(Map<String, dynamic> json) {
@@ -685,6 +690,11 @@ class AccountItem {
       portfolioCashBalance: (json['portfolioCashBalance'] as num?)?.toDouble(),
       portfolioPositionsValue:
           (json['portfolioPositionsValue'] as num?)?.toDouble(),
+      createdAt: (json['createdAt'] ?? json['CreatedAt']) != null
+          ? DateTime.tryParse(
+              (json['createdAt'] ?? json['CreatedAt']).toString(),
+            )
+          : null,
     );
   }
 }

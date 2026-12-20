@@ -1,4 +1,6 @@
+import 'package:flutter/cupertino.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 
 /// Categories for organizing the Hero account selector menu on iOS.
@@ -98,6 +100,7 @@ List<IosContextMenuItem> buildHeroAccountMenuActions({
     );
   }
 
+  final l10n = lookupAppLocalizations(Locale(isAr ? 'ar' : 'en'));
   final isAllSelected = selectedAccountId == 'all';
   final actions = <IosContextMenuItem>[
     IosContextMenuAction(
@@ -113,17 +116,17 @@ List<IosContextMenuItem> buildHeroAccountMenuActions({
   if (spendable.isNotEmpty) {
     actions.add(
       IosContextMenuSubmenu(
-        title: isAr ? 'متاح للإنفاق' : 'Spendable',
+        title: l10n.spendableLabel,
         iconSystemName: 'banknote',
         children: spendable.map(buildAccountAction).toList(),
-      ),
+      ), 
     );
   }
 
   if (invested.isNotEmpty) {
     actions.add(
       IosContextMenuSubmenu(
-        title: isAr ? 'مستثمر' : 'Invested',
+        title: l10n.investedLabel,
         iconSystemName: 'chart.line.uptrend.xyaxis',
         children: invested.map(buildAccountAction).toList(),
       ),
@@ -133,7 +136,7 @@ List<IosContextMenuItem> buildHeroAccountMenuActions({
   if (assets.isNotEmpty) {
     actions.add(
       IosContextMenuSubmenu(
-        title: isAr ? 'أصول' : 'Assets',
+        title: l10n.assets,
         iconSystemName: 'sparkles',
         children: assets.map(buildAccountAction).toList(),
       ),
@@ -143,7 +146,7 @@ List<IosContextMenuItem> buildHeroAccountMenuActions({
   if (debt.isNotEmpty) {
     actions.add(
       IosContextMenuSubmenu(
-        title: isAr ? 'ديون' : 'Debt',
+        title: l10n.debt,
         iconSystemName: 'creditcard',
         children: debt.map(buildAccountAction).toList(),
       ),
@@ -154,12 +157,12 @@ List<IosContextMenuItem> buildHeroAccountMenuActions({
     const IosContextMenuDivider(),
     IosContextMenuAction(
       id: 'manage_accounts',
-      title: isAr ? 'عرض كل الحسابات' : 'View all accounts',
+      title: l10n.viewAllAccounts,
       iconSystemName: 'slider.horizontal.3',
     ),
     IosContextMenuAction(
       id: 'add_account',
-      title: isAr ? 'إضافة حساب' : 'Add account',
+      title: l10n.addAccountLower,
       iconSystemName: 'plus',
     ),
   ]);

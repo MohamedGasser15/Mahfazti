@@ -22,6 +22,7 @@ import 'package:my_wallet/features/wallet/presentation/screens/add_account_scree
 import 'package:my_wallet/features/wallet/presentation/screens/bank_picker_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/home_tab.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 
 class _AsciiNumericInputFormatter extends TextInputFormatter {
   final bool allowDecimals;
@@ -342,7 +343,9 @@ class CreditCardDetailsModal {
               decoration: BoxDecoration(
                 color: cardColor,
                 borderRadius: BorderRadius.circular(20),
-                border: isIOS ? Border.all(color: borderColor) : null,
+                border: (isIOS && MediaQuery.highContrastOf(sheetCtx))
+                  ? Border.all(color: borderColor)
+                  : null,
               ),
               child: body,
             )
@@ -457,6 +460,109 @@ class CreditCardDetailsModal {
     return (closingDate: closing, dueDate: due);
   }
 
+  static EgyptianBank? _resolveBank(AccountItem acc) {
+    final allBanks = [
+      ...BankRepository().cachedBanks,
+      ...kAllEgyptianBanks,
+    ];
+    final queries = <String>[
+      if (acc.provider != null && acc.provider!.trim().isNotEmpty)
+        acc.provider!.trim().toLowerCase(),
+      if (acc.bankName != null && acc.bankName!.trim().isNotEmpty)
+        acc.bankName!.trim().toLowerCase(),
+      if (acc.name.trim().isNotEmpty) acc.name.trim().toLowerCase(),
+    ];
+
+    for (final q in queries) {
+      for (final b in allBanks) {
+        final id = b.id.trim().toLowerCase();
+        final shortName = b.shortName.trim().toLowerCase();
+        final nameEn = b.nameEn.trim().toLowerCase();
+        final nameAr = b.nameAr.trim().toLowerCase();
+        final cleanEn = b.cleanName(false).trim().toLowerCase();
+        final cleanAr = b.cleanName(true).trim().toLowerCase();
+        if ((id.isNotEmpty && id == q) ||
+            (shortName.isNotEmpty && shortName == q) ||
+            (nameEn.isNotEmpty && nameEn == q) ||
+            (nameAr.isNotEmpty && nameAr == q) ||
+            (cleanEn.isNotEmpty && cleanEn == q) ||
+            (cleanAr.isNotEmpty && cleanAr == q)) {
+          return b;
+        }
+      }
+      // Safe partial match fallback (e.g. "CIB Credit Card" or "Al Rajhi")
+      for (final b in allBanks) {
+        final shortName = b.shortName.trim().toLowerCase();
+        final cleanEn = b.cleanName(false).trim().toLowerCase();
+        final cleanAr = b.cleanName(true).trim().toLowerCase();
+        if ((shortName.length >= 2 && q.contains(shortName)) ||
+            (cleanEn.length >= 3 &&
+                (q.contains(cleanEn) || cleanEn.contains(q))) ||
+            (cleanAr.length >= 3 &&
+                (q.contains(cleanAr) || cleanAr.contains(q)))) {
+          return b;
+        }
+      }
+    }
+    return null;
+  }
+
+  static Widget _buildBankAvatar({
+    required AccountItem account,
+    required double size,
+    required double radius,
+    required bool isIOS,
+    required bool isDark,
+    required Color fallbackBg,
+    Color? fallbackBorderColor,
+  }) {
+    final bank = _resolveBank(account);
+    final fallbackIcon = Icon(
+      isIOS ? CupertinoIcons.creditcard_fill : Icons.credit_card_rounded,
+      size: size * 0.48,
+      color: isDark ? Colors.white : Colors.black,
+    );
+    final logoUrl = bank?.effectiveLogoUrl.trim() ?? '';
+    final logoAsset = bank?.logoAsset.trim() ?? '';
+
+    Widget content = fallbackIcon;
+    if (bank != null) {
+      final assetFallback = logoAsset.isNotEmpty
+          ? Image.asset(
+              logoAsset,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => fallbackIcon,
+            )
+          : fallbackIcon;
+      content = logoUrl.isNotEmpty
+          ? Image.network(
+              logoUrl,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => assetFallback,
+            )
+          : assetFallback;
+    }
+
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: bank != null ? Colors.transparent : fallbackBg,
+        borderRadius: BorderRadius.circular(radius),
+        border: (bank == null && fallbackBorderColor != null)
+            ? Border.all(color: fallbackBorderColor)
+            : null,
+      ),
+      clipBehavior: Clip.antiAlias,
+      alignment: Alignment.center,
+      child: content,
+    );
+  }
+
   static Future<void> showSplitExistingBalanceSheet(
     BuildContext context, {
     required AccountItem cardAccount,
@@ -503,7 +609,7 @@ class CreditCardDetailsModal {
 
     await _showStackedSheet<void>(
       context: context,
-      halfSize: 0.86,
+      halfSize: 0.62,
       builder: (sheetCtx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final isDark = Theme.of(ctx).brightness == Brightness.dark;
@@ -519,7 +625,7 @@ class CreditCardDetailsModal {
               ? const Color(0xFF2C2C2E)
               : const Color(0xFFF2F2F7);
           final fmt = NumberFormat('#,##0.##', 'en_US');
-          final dateFmt = DateFormat('d MMM yyyy', isAr ? 'ar' : 'en_US');
+          final dateFmt = DateFormat('d MMM yyyy', context.l10n.enUs);
 
           final parsedStmt =
               double.tryParse(stmtCtrl.text.trim().replaceAll(',', '')) ?? 0.0;
@@ -760,17 +866,13 @@ class CreditCardDetailsModal {
             final stmtAmt = MoneyFormatter.parse(rawStmtText);
             if (rawStmtText.isNotEmpty && (stmtAmt == null || stmtAmt < 0)) {
               setModalState(() {
-                errorMsg = isAr
-                    ? 'أدخل مبلغ فاتورة صحيحًا (0 أو أكبر).'
-                    : 'Enter a valid statement bill amount.';
+                errorMsg = context.l10n.enterAValidStatementBillAmount;
               });
               return;
             }
             if ((stmtAmt ?? 0) > 0 && dueDate.isBefore(closingDate)) {
               setModalState(() {
-                errorMsg = isAr
-                    ? 'تاريخ الاستحقاق لا يمكن أن يسبق تاريخ الإغلاق.'
-                    : 'Due date cannot be earlier than closing date.';
+                errorMsg = context.l10n.dueDateCannotBeEarlierThan;
               });
               return;
             }
@@ -786,9 +888,7 @@ class CreditCardDetailsModal {
                 }
                 if (title.isEmpty) {
                   setModalState(() {
-                    errorMsg = isAr
-                        ? 'أدخل وصف القسط القائم.'
-                        : 'Enter a title for the existing installment.';
+                    errorMsg = context.l10n.enterATitleForTheExisting;
                   });
                   return;
                 }
@@ -802,9 +902,7 @@ class CreditCardDetailsModal {
                 }
                 if (months < 1) {
                   setModalState(() {
-                    errorMsg = isAr
-                        ? 'عدد أشهر القسط يجب أن يكون 1 على الأقل.'
-                        : 'Installment months must be at least 1.';
+                    errorMsg = context.l10n.installmentMonthsMustBeAtLeast;
                   });
                   return;
                 }
@@ -870,155 +968,334 @@ class CreditCardDetailsModal {
             }
           }
 
-          return _buildSheetShell(
-            sheetCtx: sheetCtx,
-            title: isOpeningFlow
-                ? (isAr ? 'افتتاح البطاقة الائتمانية' : 'Credit card opening')
-                : (isAr
-                      ? 'تقسيم الرصيد القائم للبطاقة'
-                      : 'Split your existing card balance'),
-            subtitle: isOpeningFlow
-                ? (isAr
-                      ? 'الدين الحالي ${fmt.format(cardAccount.balance)} ${cardAccount.currency} · أضف آخر فاتورة والأقساط القائمة لتتبع دقيق، أو تخطَّ الآن.'
-                      : 'Current debt ${fmt.format(cardAccount.balance)} ${cardAccount.currency} · Add your last bill and existing installments, or skip.')
-                : (isAr
-                      ? 'الدين الحالي ${fmt.format(cardAccount.balance)} ${cardAccount.currency} · اربط فاتورة أو أقساط قائمة بدون مصروف وهمي.'
-                      : 'Debt ${fmt.format(cardAccount.balance)} ${cardAccount.currency} · Tag bill or installments without fake expenses.'),
-            submitting: saving,
-            wrapInCard: false,
-            secondaryLabel: isAr ? 'تخطي' : 'Skip',
-            onSecondary: handleSkip,
-            primaryKey: const ValueKey('cc_opening_save_btn'),
-            primaryLabel: errorMsg != null
-                ? (isAr ? 'إعادة المحاولة' : 'Retry')
-                : (isOpeningFlow
-                      ? (isAr ? 'حفظ ومتابعة' : 'Save & continue')
-                      : (isAr ? 'حفظ التقسيم' : 'Save Split')),
-            onPrimary: handleSave,
-            body: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (errorMsg != null) ...[
-                  Container(
-                    key: const ValueKey('cc_opening_error_banner'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEF4444).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: const Color(0xFFEF4444).withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: Text(
-                      errorMsg!,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFFEF4444),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                // 1. Last Bill Section
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: cardColor,
-                    borderRadius: BorderRadius.circular(20),
-                    border: isIOS ? Border.all(color: borderColor) : null,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+          return SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: EdgeInsets.fromLTRB(
+                20,
+                isIOS ? 12 : 16,
+                20,
+                20 + MediaQuery.viewInsetsOf(sheetCtx).bottom,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Close button aligned at top-end
+                  Stack(
+                    alignment: Alignment.topCenter,
                     children: [
-                      staticLabeledInput(
-                        fieldKey: const ValueKey('cc_opening_bill_input'),
-                        label: isAr
-                            ? 'آخر فاتورة ومبلغها (اختياري)'
-                            : 'Last statement bill (optional)',
-                        hintText: '0.00',
-                        controller: stmtCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        inputFormatters: const [MoneyInputFormatter()],
-                        suffixText: cardAccount.currency,
+                      Column(
+                        children: [
+                          const SizedBox(height: 8),
+                          _buildBankAvatar(
+                            account: cardAccount,
+                            size: 64,
+                            radius: 18,
+                            isIOS: isIOS,
+                            isDark: isDark,
+                            fallbackBg: isDark
+                                ? Colors.white.withValues(alpha: 0.10)
+                                : Colors.black.withValues(alpha: 0.06),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            isOpeningFlow
+                                ? (context.l10n.creditCardOpening)
+                                : (context.l10n.splitYourExistingCardBalance),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 21,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.4,
+                              color: isDark ? Colors.white : Colors.black,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            isAr
+                                ? 'الرصيد الحالي: ${fmt.format(cardAccount.balance)} ${cardAccount.currency}'
+                                : 'Current balance: ${fmt.format(cardAccount.balance)} ${cardAccount.currency}',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                              color: mutedColor,
+                            ),
+                          ),
+                        ],
                       ),
-                      if (parsedStmt > 0) ...[
-                        const SizedBox(height: 14),
+                      PositionedDirectional(
+                        top: 0,
+                        end: 0,
+                        child: isIOS
+                            ? GlassButton(
+                                key: const ValueKey('cc_sheet_close_btn'),
+                                width: 36,
+                                height: 36,
+                                shape: const LiquidOval(),
+                                useOwnLayer: true,
+                                quality: GlassQuality.premium,
+                                settings: isDark
+                                    ? LiquidGlassSettings.ios27Dark
+                                    : LiquidGlassSettings.ios27Light,
+                                onTap: () {
+                                  if (saving) return;
+                                  if (isOpeningFlow && persistedCard == null) {
+                                    unawaited(handleSkip());
+                                  } else {
+                                    Navigator.pop(sheetCtx);
+                                  }
+                                },
+                                icon: Icon(
+                                  CupertinoIcons.xmark,
+                                  size: 17,
+                                  color: isDark
+                                      ? Colors.white
+                                      : const Color(0xFF09090B),
+                                ),
+                              )
+                            : IconButton(
+                                key: const ValueKey('cc_sheet_close_btn'),
+                                onPressed: saving
+                                    ? null
+                                    : () {
+                                        if (isOpeningFlow &&
+                                            persistedCard == null) {
+                                          unawaited(handleSkip());
+                                        } else {
+                                          Navigator.pop(sheetCtx);
+                                        }
+                                      },
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  color: isDark ? Colors.white : Colors.black,
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+
+                  if (errorMsg != null) ...[
+                    Container(
+                      key: const ValueKey('cc_opening_error_banner'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: const Color(0xFFEF4444).withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        errorMsg!,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFEF4444),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+
+                  // 1. Centered Large Amount Input Card + Live Unallocated Pill
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+                    decoration: BoxDecoration(
+                      color: cardColor,
+                      borderRadius: BorderRadius.circular(22),
+                      border: (isIOS && MediaQuery.highContrastOf(context))
+                          ? Border.all(color: borderColor)
+                          : null,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                         Text(
-                          isAr
-                              ? 'هل دُفعت هذه الفاتورة بالفعل؟'
-                              : 'Was this bill already paid?',
+                          context.l10n.lastStatementBillOptional.toUpperCase(),
+                          textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: isAr ? 0 : 0.6,
                             color: mutedColor,
                           ),
                         ),
                         const SizedBox(height: 8),
-                        buildSegmentedYesNo(
-                          value: previousStatementPaid,
-                          yesLabel: isAr ? 'نعم، دُفعت' : 'Yes, paid',
-                          noLabel: isAr ? 'لا، غير مدفوعة' : 'No, unpaid',
-                          yesKey: const ValueKey('cc_opening_paid_yes'),
-                          noKey: const ValueKey('cc_opening_paid_no'),
-                          onChanged: (v) => setModalState(() {
-                            previousStatementPaid = v;
-                            errorMsg = null;
-                          }),
-                        ),
-                        const SizedBox(height: 12),
                         Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
                           children: [
-                            Expanded(
-                              child: InkWell(
-                                key: const ValueKey('cc_opening_closed_on'),
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: saving
-                                    ? null
-                                    : () => pickOpeningDate(isClosing: true),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 10,
+                            IntrinsicWidth(
+                              child: TextField(
+                                key: const ValueKey('cc_opening_bill_input'),
+                                controller: stmtCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                inputFormatters: const [MoneyInputFormatter()],
+                                textDirection: ui.TextDirection.ltr,
+                                textAlign: TextAlign.center,
+                                onChanged: (_) => setModalState(() {
+                                  errorMsg = null;
+                                }),
+                                style: TextStyle(
+                                  fontSize: 34,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.8,
+                                  color: isDark ? Colors.white : Colors.black,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  filled: false,
+                                  fillColor: Colors.transparent,
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  hintText: '0.00',
+                                  hintStyle: TextStyle(
+                                    fontSize: 34,
+                                    fontWeight: FontWeight.w800,
+                                    color: mutedColor.withValues(alpha: 0.45),
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: fill,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        isAr ? 'أُغلقت في' : 'Closed on',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: mutedColor,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        dateFmt.format(closingDate),
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: isDark
-                                              ? Colors.white
-                                              : Colors.black,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                  contentPadding: EdgeInsets.zero,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 10),
+                            const SizedBox(width: 6),
+                            Text(
+                              cardAccount.currency,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: mutedColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color:
+                                  (isOverDebt
+                                          ? const Color(0xFFEF4444)
+                                          : const Color(0xFF16A34A))
+                                      .withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              isOverDebt
+                                  ? (isAr
+                                        ? 'يتجاوز الدين بـ ${fmt.format(totalAllocated - cardAccount.balance)} ${cardAccount.currency}'
+                                        : 'Exceeds debt by ${fmt.format(totalAllocated - cardAccount.balance)} ${cardAccount.currency}')
+                                  : (isAr
+                                        ? '${fmt.format(remainingGeneral)} ${cardAccount.currency} غير موزّعة'
+                                        : '${fmt.format(remainingGeneral)} ${cardAccount.currency} remains unallocated'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: isOverDebt
+                                    ? const Color(0xFFEF4444)
+                                    : (isDark
+                                          ? const Color(0xFF4ADE80)
+                                          : const Color(0xFF16A34A)),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (parsedStmt > 0) ...[
+                          const SizedBox(height: 16),
+                          Divider(
+                            height: 0.5,
+                            thickness: 0.5,
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.08)
+                                : Colors.black.withValues(alpha: 0.08),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            context.l10n.wasThisBillAlreadyPaid,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: mutedColor,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          buildSegmentedYesNo(
+                            value: previousStatementPaid,
+                            yesLabel: context.l10n.yesPaid,
+                            noLabel: context.l10n.noUnpaid,
+                            yesKey: const ValueKey('cc_opening_paid_yes'),
+                            noKey: const ValueKey('cc_opening_paid_no'),
+                            onChanged: (v) => setModalState(() {
+                              previousStatementPaid = v;
+                              errorMsg = null;
+                            }),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  key: const ValueKey('cc_opening_closed_on'),
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: saving
+                                      ? null
+                                      : () => pickOpeningDate(isClosing: true),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: fill,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          context.l10n.closedOn,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: mutedColor,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          dateFmt.format(closingDate),
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: isDark
+                                                ? Colors.white
+                                                : Colors.black,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
                             Expanded(
                               child: InkWell(
                                 key: const ValueKey('cc_opening_due_on'),
@@ -1040,7 +1317,7 @@ class CreditCardDetailsModal {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        isAr ? 'تستحق في' : 'Due on',
+                                        context.l10n.dueOn,
                                         style: TextStyle(
                                           fontSize: 11,
                                           color: mutedColor,
@@ -1076,7 +1353,9 @@ class CreditCardDetailsModal {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(20),
-                    border: isIOS ? Border.all(color: borderColor) : null,
+                    border: (isIOS && MediaQuery.highContrastOf(context))
+                  ? Border.all(color: borderColor)
+                  : null,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1085,9 +1364,7 @@ class CreditCardDetailsModal {
                         children: [
                           Expanded(
                             child: Text(
-                              isAr
-                                  ? 'هل لديك أقساط قائمة؟'
-                                  : 'Do you have existing installments?',
+                              context.l10n.doYouHaveExistingInstallments,
                               style: TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w700,
@@ -1122,12 +1399,8 @@ class CreditCardDetailsModal {
                                   fieldKey: ValueKey(
                                     'cc_opening_inst_title_$idx',
                                   ),
-                                  label: isAr
-                                      ? 'وصف القسط'
-                                      : 'Installment title',
-                                  hintText: isAr
-                                      ? 'مثال: لابتوب، موبايل...'
-                                      : 'e.g. MacBook Air, Phone...',
+                                  label: context.l10n.installmentTitle,
+                                  hintText: context.l10n.eGMacbookAirPhone,
                                   controller: installmentDrafts[idx].titleCtrl,
                                 ),
                               ),
@@ -1155,7 +1428,7 @@ class CreditCardDetailsModal {
                                   fieldKey: ValueKey(
                                     'cc_opening_inst_total_$idx',
                                   ),
-                                  label: isAr ? 'المبلغ المتبقي' : 'Amount',
+                                  label: context.l10n.amount2,
                                   hintText: '0.00',
                                   controller: installmentDrafts[idx].totalCtrl,
                                   keyboardType:
@@ -1175,7 +1448,7 @@ class CreditCardDetailsModal {
                                   fieldKey: ValueKey(
                                     'cc_opening_inst_months_$idx',
                                   ),
-                                  label: isAr ? 'الأشهر' : 'Months',
+                                  label: context.l10n.months2,
                                   hintText: '6',
                                   controller: installmentDrafts[idx].monthsCtrl,
                                   keyboardType: TextInputType.number,
@@ -1239,7 +1512,7 @@ class CreditCardDetailsModal {
                                   }),
                             icon: const Icon(Icons.add_rounded, size: 18),
                             label: Text(
-                              isAr ? 'إضافة قسط آخر' : 'Add installment',
+                              context.l10n.addInstallment,
                             ),
                           ),
                         ),
@@ -1247,43 +1520,59 @@ class CreditCardDetailsModal {
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
+                  const SizedBox(height: 18),
 
-                // 3. Remaining General Balance Strip
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color:
-                        (isOverDebt
-                                ? const Color(0xFFEF4444)
-                                : const Color(0xFF16A34A))
-                            .withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: Text(
-                    isOverDebt
-                        ? (isAr
-                              ? 'يتجاوز الدين الحالي بمقدار ${fmt.format(totalAllocated - cardAccount.balance)} ${cardAccount.currency}'
-                              : 'Exceeds current debt by ${fmt.format(totalAllocated - cardAccount.balance)} ${cardAccount.currency}')
-                        : (isAr
-                              ? 'الرصيد العام المتبقي: ${fmt.format(remainingGeneral)} ${cardAccount.currency}'
-                              : 'Remaining general balance: ${fmt.format(remainingGeneral)} ${cardAccount.currency}'),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: isOverDebt
-                          ? const Color(0xFFEF4444)
-                          : (isDark
-                                ? const Color(0xFF4ADE80)
-                                : const Color(0xFF16A34A)),
+                  // 3. Full-width Save & Continue + Skip for now text button
+                  SizedBox(
+                    height: 52,
+                    child: FilledButton(
+                      key: const ValueKey('cc_opening_save_btn'),
+                      onPressed: saving ? null : handleSave,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: isDark ? Colors.white : Colors.black,
+                        foregroundColor: isDark ? Colors.black : Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(26),
+                        ),
+                      ),
+                      child: saving
+                          ? const CupertinoActivityIndicator()
+                          : Text(
+                              errorMsg != null
+                                  ? (context.l10n.retry)
+                                  : (isOpeningFlow
+                                        ? (context.l10n.saveContinue)
+                                        : (context.l10n.saveSplit)),
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  Center(
+                    child: TextButton(
+                      key: const ValueKey('cc_opening_skip_btn'),
+                      onPressed: saving ? null : handleSkip,
+                      style: TextButton.styleFrom(
+                        foregroundColor: mutedColor,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 8,
+                        ),
+                      ),
+                      child: Text(
+                        context.l10n.skipForNow,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           );
         },
@@ -1291,7 +1580,18 @@ class CreditCardDetailsModal {
     );
 
     try {
-      if (!completed && persistedCard != null && onAbandonPartialCard != null) {
+      if (!completed && persistedCard == null && isOpeningFlow) {
+        var activeCard = cardAccount;
+        if (onEnsureCardCreated != null) {
+          activeCard = await onEnsureCardCreated(cardAccount);
+          persistedCard = activeCard;
+        }
+        completed = true;
+        onCompletedWithCard?.call(activeCard);
+        onCompleted?.call();
+      } else if (!completed &&
+          persistedCard != null &&
+          onAbandonPartialCard != null) {
         try {
           await onAbandonPartialCard(persistedCard!);
         } catch (error) {
@@ -1329,7 +1629,7 @@ class CreditCardDetailsModal {
     final mutedColor = isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
     final dividerColor = isDark
         ? Colors.white.withValues(alpha: 0.08)
-        : const Color(0xFFF1F3F5);
+        : Colors.black.withValues(alpha: 0.08);
     final fmt = NumberFormat('#,##0.##', 'en_US');
 
     Widget accountOption({
@@ -1436,7 +1736,7 @@ class CreditCardDetailsModal {
       halfSize: 0.58,
       builder: (pickCtx) => _buildSheetShell(
         sheetCtx: pickCtx,
-        title: title ?? (isAr ? 'اختر الحساب' : 'Select account'),
+        title: title ?? (pickCtx.l10n.selectAccount2),
         subtitle: subtitle,
         wrapInCard: false,
         body: Container(
@@ -1452,15 +1752,15 @@ class CreditCardDetailsModal {
               if (includeNoneOption) ...[
                 accountOption(
                   icon: isIOS ? CupertinoIcons.nosign : Icons.block_rounded,
-                  name: isAr ? 'بدون حساب' : 'None',
+                  name: pickCtx.l10n.noAccountLabel,
                   selected: effectiveSelectedId == null,
                   onTap: () =>
                       Navigator.pop(pickCtx, (picked: true, account: null)),
                 ),
-                if (wallets.isNotEmpty) Divider(height: 1, color: dividerColor),
+                if (wallets.isNotEmpty) Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               ],
               for (int i = 0; i < wallets.length; i++) ...[
-                if (i > 0) Divider(height: 1, color: dividerColor),
+                if (i > 0) Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                 accountOption(
                   icon: wallets[i].icon,
                   name: wallets[i].name,
@@ -1573,6 +1873,11 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
       }
     });
     _load();
+    unawaited(
+      BankRepository().getBanks().then((_) {
+        if (mounted) setState(() {});
+      }),
+    );
   }
 
   @override
@@ -1717,12 +2022,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
 
   Future<void> _persistAccountUpdate(AccountItem next) async {
     if (_isOffline) {
-      final isAr = Localizations.localeOf(context).languageCode == 'ar';
       MessageService.showError(
         context: context,
-        message: isAr
-            ? 'لا يمكن تعديل البطاقة دون اتصال بالإنترنت.'
-            : 'Cannot update credit card while offline.',
+        message: context.l10n.cannotUpdateCreditCardWhileOffline,
       );
       return;
     }
@@ -1765,7 +2067,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
       if (mounted) {
         MessageService.showWarning(
           context: context,
-          message: isAr ? 'أدخل حداً ائتمانياً صحيحاً' : 'Enter a valid credit limit',
+          message: context.l10n.enterAValidCreditLimit,
         );
       }
       return;
@@ -1785,7 +2087,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
       if (mounted) {
         MessageService.showWarning(
           context: context,
-          message: isAr ? 'أدخل يوماً بين 1 و 31' : 'Enter a day between 1 and 31',
+          message: context.l10n.enterADayBetween1And,
         );
       }
       return;
@@ -1805,7 +2107,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
       if (mounted) {
         MessageService.showWarning(
           context: context,
-          message: isAr ? 'أدخل يوماً بين 1 و 31' : 'Enter a day between 1 and 31',
+          message: context.l10n.enterADayBetween1And,
         );
       }
       return;
@@ -1834,10 +2136,8 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
       _minPayCtrl.text = cur != null ? _formatPlainNum(cur) : '';
       if (!mounted || _showingMinPayAlert) return;
       _showingMinPayAlert = true;
-      final title = isAr ? 'نسبة غير صالحة' : 'Invalid percent';
-      final msg = isAr
-          ? 'استخدم نسبة أكبر من 0 وحتى 100، مثل 5.'
-          : 'Use a percent above 0 and up to 100, like 5.';
+      final title = context.l10n.invalidPercent;
+      final msg = context.l10n.useAPercentAbove0And;
       try {
         if (Platform.isIOS) {
           await NeoAlertDialog.show(
@@ -1847,7 +2147,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
             isDark: Theme.of(context).brightness == Brightness.dark,
             actions: [
               NeoDialogAction(
-                title: isAr ? 'حسناً' : 'OK',
+                title: context.l10n.ok,
                 role: NeoDialogActionRole.defaultAction,
                 onPressed: () {},
               ),
@@ -1864,7 +2164,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(dlgCtx),
-                    child: Text(isAr ? 'حسناً' : 'OK'),
+                    child: Text(context.l10n.ok),
                   ),
                 ],
               ),
@@ -1890,12 +2190,12 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
     String typeLabel(String t) {
       switch (t) {
         case 'bank':
-          return isAr ? 'حساب بنكي' : 'Bank Account';
+          return context.l10n.bankAccount;
         case 'ewallet':
-          return isAr ? 'محفظة إلكترونية' : 'E-Wallet';
+          return context.l10n.eWalletType;
         case 'cash':
         default:
-          return isAr ? 'نقدي (كاش)' : 'Cash';
+          return context.l10n.cash4;
       }
     }
 
@@ -1912,14 +2212,14 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
           .toList();
       actions.add(
         NeoDialogAction(
-          title: isAr ? 'إلغاء' : 'Cancel',
+          title: context.l10n.cancel,
           role: NeoDialogActionRole.cancel,
           onPressed: () {},
         ),
       );
       await NeoAlertDialog.show(
         context: context,
-        title: isAr ? 'نوع الحساب' : 'Account Type',
+        title: context.l10n.accountType,
         isDark: isDark,
         actions: actions,
       );
@@ -1929,7 +2229,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
         builder: (dlgCtx) => Directionality(
           textDirection: isAr ? ui.TextDirection.rtl : ui.TextDirection.ltr,
           child: SimpleDialog(
-            title: Text(isAr ? 'نوع الحساب' : 'Account Type'),
+            title: Text(context.l10n.accountType),
             children: otherTypes
                 .map(
                   (t) => SimpleDialogOption(
@@ -2010,20 +2310,22 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
             : const Color(0xFFF1F3F5);
         return CreditCardDetailsModal._buildSheetShell(
           sheetCtx: pickCtx,
-          title: isAr ? 'اختر المحفظة الإلكترونية' : 'Select E-Wallet',
+          title: context.l10n.selectEWallet,
           wrapInCard: false,
           body: Container(
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(20),
-              border: isIOS ? Border.all(color: borderColor) : null,
+              border: (isIOS && MediaQuery.highContrastOf(context))
+                  ? Border.all(color: borderColor)
+                  : null,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (int i = 0; i < kEWalletProviders.length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: dividerColor),
+                  if (i > 0) Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                   InkWell(
                     onTap: () => Navigator.pop(pickCtx, kEWalletProviders[i].id),
                     child: Padding(
@@ -2178,10 +2480,8 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
       wallets: liquid,
       selectedAccountId: _account.defaultPaymentAccountId,
       isAr: isAr,
-      title: isAr ? 'مصدر التمويل' : 'Funding source',
-      subtitle: isAr
-          ? 'الحساب الذي تسدد منه هذه البطاقة عادةً'
-          : 'The account you usually pay this card from',
+      title: context.l10n.fundingSourceLabel,
+      subtitle: context.l10n.usualPaymentAccountHint,
       includeNoneOption: true,
     );
     if (res == null || !res.picked || !mounted) return;
@@ -2238,9 +2538,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
     if (_account.isMain) {
       MessageService.showError(
         context: context,
-        message: isAr
-            ? 'لا يمكن حذف الحساب الافتراضي'
-            : 'Cannot delete the default account',
+        message: context.l10n.cannotDeleteTheDefaultAccount,
       );
       return;
     }
@@ -2248,18 +2546,18 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
     if (Platform.isIOS) {
       await NeoAlertDialog.show(
         context: context,
-        title: isAr ? 'حذف الحساب' : 'Delete Account',
+        title: context.l10n.deleteAccount2,
         message: isAr
             ? 'هل أنت متأكد من حذف «${_account.name}»؟'
             : 'Are you sure you want to delete "${_account.name}"?',
         actions: [
           NeoDialogAction(
-            title: isAr ? 'إلغاء' : 'Cancel',
+            title: context.l10n.cancel,
             role: NeoDialogActionRole.cancel,
             onPressed: () {},
           ),
           NeoDialogAction(
-            title: isAr ? 'حذف' : 'Delete',
+            title: context.l10n.delete,
             role: NeoDialogActionRole.destructive,
             onPressed: () => confirmed = true,
           ),
@@ -2270,7 +2568,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
           await showDialog<bool>(
             context: context,
             builder: (dlgCtx) => AlertDialog(
-              title: Text(isAr ? 'حذف الحساب' : 'Delete Account'),
+              title: Text(context.l10n.deleteAccount2),
               content: Text(
                 isAr
                     ? 'هل أنت متأكد من حذف «${_account.name}»؟'
@@ -2279,12 +2577,12 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(dlgCtx, false),
-                  child: Text(isAr ? 'إلغاء' : 'Cancel'),
+                  child: Text(context.l10n.cancel),
                 ),
                 TextButton(
                   onPressed: () => Navigator.pop(dlgCtx, true),
                   child: Text(
-                    isAr ? 'حذف' : 'Delete',
+                    context.l10n.delete,
                     style: const TextStyle(color: Color(0xFFEF4444)),
                   ),
                 ),
@@ -2311,13 +2609,13 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
   String _statementStatusLabel(String status, bool isAr) {
     switch (status) {
       case 'paid_in_full':
-        return isAr ? 'مدفوعة بالكامل' : 'Paid in full';
+        return context.l10n.paidInFull;
       case 'partially_paid':
-        return isAr ? 'مدفوعة جزئياً' : 'Partially paid';
+        return context.l10n.partiallyPaid;
       case 'overdue':
-        return isAr ? 'متأخرة' : 'Overdue';
+        return context.l10n.overdue;
       default:
-        return isAr ? 'غير مدفوعة' : 'Unpaid';
+        return context.l10n.unpaid;
     }
   }
 
@@ -2568,13 +2866,11 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
 
           return CreditCardDetailsModal._buildSheetShell(
             sheetCtx: dlgCtx,
-            title: isAr ? 'إضافة مبلغ الفاتورة' : 'Add bill amount',
-            subtitle: isAr
-                ? 'سجّل مبلغ فاتورة الدورة وتاريخ الاستحقاق.'
-                : 'Record your cycle statement bill and due date.',
+            title: context.l10n.addBillAmount,
+            subtitle: context.l10n.recordYourCycleStatementBillAnd,
             submitting: submitting,
             wrapInCard: false,
-            primaryLabel: isAr ? 'حفظ' : 'Save',
+            primaryLabel: context.l10n.save,
             onPrimary: () async {
               final amount = double.tryParse(
                 amtCtrl.text.trim().replaceAll(',', ''),
@@ -2582,9 +2878,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
               if (amount == null || amount < 0) {
                 MessageService.showError(
                   context: dlgCtx,
-                  message: isAr
-                      ? 'أدخل مبلغاً صحيحاً.'
-                      : 'Enter a valid statement amount.',
+                  message: context.l10n.enterAValidStatementAmount,
                 );
                 return;
               }
@@ -2623,7 +2917,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(20),
-                    border: isIOS ? Border.all(color: borderColor) : null,
+                    border: (isIOS && MediaQuery.highContrastOf(context))
+                  ? Border.all(color: borderColor)
+                  : null,
                   ),
                   child: Column(
                     children: [
@@ -2721,7 +3017,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(20),
-                    border: isIOS ? Border.all(color: borderColor) : null,
+                    border: (isIOS && MediaQuery.highContrastOf(context))
+                  ? Border.all(color: borderColor)
+                  : null,
                   ),
                   child: Column(
                     children: [
@@ -2731,7 +3029,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                           icon: isIOS
                               ? CupertinoIcons.calendar
                               : Icons.event_outlined,
-                          label: isAr ? 'تاريخ إقفال الدورة' : 'Closing date',
+                          label: context.l10n.closingDate,
                           value: DateFormat('yyyy-MM-dd').format(closingDate),
                           onTap: () async {
                             final picked = await _pickAdaptiveDate(
@@ -2754,7 +3052,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                           },
                         ),
                       ),
-                      Divider(height: 1, color: dividerColor),
+                      Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                       Builder(
                         builder: (anchorCtx) => Stack(
                           alignment: AlignmentDirectional.centerEnd,
@@ -2768,7 +3066,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                                 0xFF6366F1,
                               ).withValues(alpha: 0.12),
                               iconColor: const Color(0xFF4F46E5),
-                              label: isAr ? 'تاريخ الاستحقاق' : 'Due date',
+                              label: context.l10n.dueDate,
                               value: DateFormat('yyyy-MM-dd').format(dueDate),
                               onTap: () async {
                                 final picked = await _pickAdaptiveDate(
@@ -2818,15 +3116,13 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                           ],
                         ),
                       ),
-                      Divider(height: 1, color: dividerColor),
+                      Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                       Padding(
                         padding: const EdgeInsets.all(14),
                         child: _buildLabeledInput(
                           context: ctx,
-                          label: isAr ? 'ملاحظة (اختياري)' : 'Note (optional)',
-                          hintText: isAr
-                              ? 'مثال: فاتورة شهر ديسمبر'
-                              : 'e.g. December cycle statement',
+                          label: context.l10n.noteOptional3,
+                          hintText: context.l10n.eGDecemberCycleStatement,
                           controller: noteCtrl,
                         ),
                       ),
@@ -2872,10 +3168,8 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
       wallets: wallets,
       selectedAccountId: selectedId,
       isAr: isAr,
-      title: isAr ? 'حساب السداد الافتراضي' : 'Default payment account',
-      subtitle: isAr
-          ? 'بتسدد البطاقة دي عادةً من أي حساب؟'
-          : 'Which account do you usually pay from?',
+      title: context.l10n.defaultPaymentAccount,
+      subtitle: context.l10n.whichAccountDoYouUsuallyPay,
       includeNoneOption: true,
     );
     if (result == null || !result.picked || !mounted) return;
@@ -2905,7 +3199,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
     if (details == null || details.totalYouOwe <= 0) {
       MessageService.showError(
         context: context,
-        message: isAr ? 'لا يوجد دين مستحق للسداد.' : 'No balance owed to pay.',
+        message: context.l10n.noBalanceOwedToPay,
       );
       return;
     }
@@ -2924,9 +3218,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
     if (wallets.isEmpty) {
       MessageService.showError(
         context: context,
-        message: isAr
-            ? 'أضف محفظة أو حساباً بنكياً أولاً لسداد البطاقة.'
-            : 'Add a cash, bank, or e-wallet account first.',
+        message: context.l10n.addACashBankOrE,
       );
       return;
     }
@@ -3080,17 +3372,15 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
 
           return CreditCardDetailsModal._buildSheetShell(
             sheetCtx: dlgCtx,
-            title: isAr ? 'سداد البطاقة' : 'Pay card',
+            title: context.l10n.payCard,
             submitting: submitting,
             wrapInCard: false,
-            primaryLabel: isAr ? 'تأكيد السداد' : 'Confirm Payment',
+            primaryLabel: context.l10n.confirmPayment,
             onPrimary: () async {
               if (cardAmt <= 0) {
                 MessageService.showError(
                   context: dlgCtx,
-                  message: isAr
-                      ? 'اكتب مبلغ سداد أكبر من صفر.'
-                      : 'Enter a payment amount greater than zero.',
+                  message: context.l10n.enterAPaymentAmountGreaterThan,
                 );
                 return;
               }
@@ -3107,9 +3397,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
               if (walletId == null) {
                 MessageService.showError(
                   context: dlgCtx,
-                  message: isAr
-                      ? 'الحساب المختار غير متزامن مع الخادم.'
-                      : 'Selected wallet must be synced first.',
+                  message: context.l10n.selectedWalletMustBeSyncedFirst,
                 );
                 return;
               }
@@ -3155,9 +3443,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                       border: Border.all(color: const Color(0xFFF59E0B)),
                     ),
                     child: Text(
-                      isAr
-                          ? 'حساب السداد الافتراضي المحفوظ اتُحذف أو لم يعد صالحًا. اختر حسابًا آخر للسداد.'
-                          : 'Your saved default payment account was deleted or is no longer valid. Please choose another account.',
+                      context.l10n.yourSavedDefaultPaymentAccountWas,
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -3171,7 +3457,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(20),
-                    border: isIOS ? Border.all(color: borderColor) : null,
+                    border: (isIOS && MediaQuery.highContrastOf(context))
+                  ? Border.all(color: borderColor)
+                  : null,
                   ),
                   child: Column(
                     children: [
@@ -3279,7 +3567,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(20),
-                    border: isIOS ? Border.all(color: borderColor) : null,
+                    border: (isIOS && MediaQuery.highContrastOf(context))
+                  ? Border.all(color: borderColor)
+                  : null,
                   ),
                   child: Column(
                     children: [
@@ -3290,19 +3580,15 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                           icon: isIOS
                               ? CupertinoIcons.doc_text
                               : Icons.receipt_long_outlined,
-                          label: isAr ? 'ما الذي تسدده؟' : 'Paying toward',
+                          label: context.l10n.payingToward,
                           value: selectedInstallmentItemId == null
                               ? (details.currentStatement != null &&
                                         details
                                                 .currentStatement!
                                                 .remainingAmount >
                                             0
-                                    ? (isAr
-                                          ? 'فاتورة الدورة / الرصيد العام'
-                                          : 'Statement bill / General balance')
-                                    : (isAr
-                                          ? 'الرصيد العام'
-                                          : 'General balance'))
+                                    ? (context.l10n.statementBillGeneralBalance)
+                                    : (context.l10n.generalBalance))
                               : () {
                                   final match = unpaidInstallments.firstWhere(
                                     (e) =>
@@ -3316,11 +3602,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                               halfSize: 0.45,
                               builder: (pickCtx) => CreditCardDetailsModal._buildSheetShell(
                                 sheetCtx: pickCtx,
-                                title: isAr
-                                    ? 'ما الذي تسدده؟'
-                                    : 'Paying toward',
+                                title: context.l10n.payingToward,
                                 submitting: false,
-                                primaryLabel: isAr ? 'إلغاء' : 'Close',
+                                primaryLabel: context.l10n.close2,
                                 onPrimary: () => Navigator.pop(pickCtx),
                                 wrapInCard: false,
                                 body: Container(
@@ -3342,12 +3626,8 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                                                           .currentStatement!
                                                           .remainingAmount >
                                                       0
-                                              ? (isAr
-                                                    ? 'فاتورة الدورة / الرصيد العام'
-                                                    : 'Statement bill / General balance')
-                                              : (isAr
-                                                    ? 'الرصيد العام'
-                                                    : 'General balance'),
+                                              ? (context.l10n.statementBillGeneralBalance)
+                                              : (context.l10n.generalBalance),
                                         ),
                                         trailing:
                                             selectedInstallmentItemId == null
@@ -3417,7 +3697,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                             : Icons.account_balance_wallet_outlined,
                         iconBg: const Color(0xFF16A34A).withValues(alpha: 0.12),
                         iconColor: const Color(0xFF16A34A),
-                        label: isAr ? 'من حساب' : 'From account',
+                        label: context.l10n.fromAccount,
                         value:
                             '${selectedWallet.name} (${fmt.format(selectedWallet.balance)} ${selectedWallet.currency})',
                         onTap: () async {
@@ -3564,14 +3844,12 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
           return CreditCardDetailsModal._buildSheetShell(
             sheetCtx: dlgCtx,
             title: existing != null
-                ? (isAr ? 'تعديل القسط' : 'Edit installment')
-                : (isAr ? 'تتبع قسط' : 'Track an installment'),
-            subtitle: isAr
-                ? 'قسّم مشترياتك لأقساط شهرية وتابع مواعيد السداد.'
-                : 'Split a purchase into monthly payments and track due dates.',
+                ? (context.l10n.editInstallment)
+                : (context.l10n.trackAnInstallment),
+            subtitle: context.l10n.splitAPurchaseIntoMonthlyPayments,
             submitting: submitting,
             wrapInCard: false,
-            primaryLabel: isAr ? 'حفظ' : 'Save',
+            primaryLabel: context.l10n.save,
             onPrimary: () async {
               final total = double.tryParse(
                 totalCtrl.text.trim().replaceAll(',', ''),
@@ -3589,9 +3867,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                   months < 1) {
                 MessageService.showError(
                   context: dlgCtx,
-                  message: isAr
-                      ? 'أكمل بيانات القسط بشكل صحيح.'
-                      : 'Enter valid installment details.',
+                  message: context.l10n.enterValidInstallmentDetails,
                 );
                 return;
               }
@@ -3657,12 +3933,10 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                             },
                             segments: [
                               GlassSegment(
-                                label: isAr
-                                    ? 'مشمول بالدين'
-                                    : 'Already in balance',
+                                label: context.l10n.alreadyInBalance,
                               ),
                               GlassSegment(
-                                label: isAr ? 'شراء جديد' : 'New purchase',
+                                label: context.l10n.newPurchase,
                               ),
                             ],
                             height: 40,
@@ -3707,9 +3981,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                                     vertical: 8,
                                   ),
                                   child: Text(
-                                    isAr
-                                        ? 'مشمول بالدين'
-                                        : 'Already in balance',
+                                    context.l10n.alreadyInBalance,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -3730,7 +4002,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                                     vertical: 8,
                                   ),
                                   child: Text(
-                                    isAr ? 'شراء جديد' : 'New purchase',
+                                    context.l10n.newPurchase,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -3760,12 +4032,8 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Text(
                       mode == 'already_included'
-                          ? (isAr
-                                ? 'لن يضيف مصروفاً جديداً — يقسّم جزءاً من دين البطاقة الحالي فقط.'
-                                : 'No new expense added — splits part of your current card balance.')
-                          : (isAr
-                                ? 'يضيف مبلغ الشراء لدين البطاقة ويسجله كمصروف جديد.'
-                                : 'Adds the purchase to your card debt and records a new expense.'),
+                          ? (context.l10n.noNewExpenseAddedSplitsPart)
+                          : (context.l10n.addsThePurchaseToYourCard),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 12,
@@ -3781,22 +4049,22 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(20),
-                    border: isIOS ? Border.all(color: borderColor) : null,
+                    border: (isIOS && MediaQuery.highContrastOf(context))
+                  ? Border.all(color: borderColor)
+                  : null,
                   ),
                   child: Column(
                     children: [
                       _buildLabeledInput(
                         context: ctx,
-                        label: isAr ? 'الوصف' : 'Title',
-                        hintText: isAr
-                            ? 'مثال: آيفون، لابتوب...'
-                            : 'e.g. iPhone 16 Pro, Laptop...',
+                        label: context.l10n.title3,
+                        hintText: context.l10n.eGIphone16ProLaptop,
                         controller: titleCtrl,
                       ),
                       const SizedBox(height: 12),
                       _buildLabeledInput(
                         context: ctx,
-                        label: isAr ? 'إجمالي المبلغ' : 'Total amount',
+                        label: context.l10n.totalAmount2,
                         hintText: '0.00',
                         controller: totalCtrl,
                         keyboardType: const TextInputType.numberWithOptions(
@@ -3813,7 +4081,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                           Expanded(
                             child: _buildLabeledInput(
                               context: ctx,
-                              label: isAr ? 'عدد الأشهر' : 'Months',
+                              label: context.l10n.months3,
                               hintText: '6',
                               controller: monthsCtrl,
                               keyboardType: TextInputType.number,
@@ -3824,11 +4092,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                           Expanded(
                             child: _buildLabeledInput(
                               context: ctx,
-                              label: isAr ? 'الفائدة' : 'Interest',
+                              label: context.l10n.interest,
                               hintText: '0',
-                              helperText: isAr
-                                  ? 'إجمالي الفائدة على المدة'
-                                  : 'Total interest over plan',
+                              helperText: context.l10n.totalInterestOverPlan,
                               controller: interestCtrl,
                               keyboardType:
                                   const TextInputType.numberWithOptions(
@@ -3852,7 +4118,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                         builder: (anchorCtx) => ListTile(
                           contentPadding: EdgeInsets.zero,
                           title: Text(
-                            isAr ? 'تاريخ أول قسط' : 'First installment date',
+                            context.l10n.firstInstallmentDate,
                           ),
                           subtitle: Text(
                             DateFormat('yyyy-MM-dd').format(startDate),
@@ -3951,13 +4217,11 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
 
           return CreditCardDetailsModal._buildSheetShell(
             sheetCtx: dlgCtx,
-            title: isAr ? 'تحديث الرصيد المتاح' : 'Update available credit',
-            subtitle: isAr
-                ? 'طابق الرصيد المتاح الفعلي وسجّل الفرق كتسوية.'
-                : 'Sync your real card limit and record any difference.',
+            title: context.l10n.updateAvailableCreditLabel,
+            subtitle: context.l10n.syncYourRealCardLimitAnd,
             submitting: submitting,
             wrapInCard: false,
-            primaryLabel: isAr ? 'تحديث وتسوية' : 'Update & Record',
+            primaryLabel: context.l10n.updateRecord,
             onPrimary: () async {
               final nextAvail = double.tryParse(
                 ctrl.text.trim().replaceAll(',', ''),
@@ -3967,9 +4231,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                   nextAvail > details.creditLimit) {
                 MessageService.showError(
                   context: dlgCtx,
-                  message: isAr
-                      ? 'الرصيد المتاح يجب أن يكون بين 0 والحد الائتماني.'
-                      : 'Available credit must be between 0 and credit limit.',
+                  message: context.l10n.availableCreditMustBeBetween0,
                 );
                 return;
               }
@@ -4006,7 +4268,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(20),
-                    border: isIOS ? Border.all(color: borderColor) : null,
+                    border: (isIOS && MediaQuery.highContrastOf(context))
+                  ? Border.all(color: borderColor)
+                  : null,
                   ),
                   child: Column(
                     children: [
@@ -4084,14 +4348,14 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(20),
-                    border: isIOS ? Border.all(color: borderColor) : null,
+                    border: (isIOS && MediaQuery.highContrastOf(context))
+                  ? Border.all(color: borderColor)
+                  : null,
                   ),
                   child: _buildLabeledInput(
                     context: ctx,
-                    label: isAr ? 'سبب التسوية (اختياري)' : 'Reason (optional)',
-                    hintText: isAr
-                        ? 'مثال: رسوم بنكية، كاش باك، تسوية...'
-                        : 'e.g. Bank fee, cashback, adjustment',
+                    label: context.l10n.reasonOptional,
+                    hintText: context.l10n.eGBankFeeCashbackAdjustment,
                     controller: noteCtrl,
                   ),
                 ),
@@ -4170,7 +4434,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                             const SizedBox(height: 12),
                             ElevatedButton(
                               onPressed: _load,
-                              child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                              child: Text(context.l10n.retry),
                             ),
                           ],
                         ),
@@ -4240,7 +4504,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                               const SizedBox(height: 10),
                               OutlinedButton(
                                 onPressed: _load,
-                                child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                                child: Text(context.l10n.retry),
                               ),
                             ],
                           ),
@@ -4270,38 +4534,6 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
     );
   }
 
-  String? _resolveBankLogoUrl(AccountItem acc) {
-    final allBanks = [...BankRepository().cachedBanks, ...kAllEgyptianBanks];
-    final provider = acc.provider?.trim().toLowerCase();
-    if (provider != null && provider.isNotEmpty) {
-      for (final b in allBanks) {
-        if (b.id.toLowerCase() == provider ||
-            b.shortName.toLowerCase() == provider ||
-            b.cleanName(false).toLowerCase() == provider ||
-            b.nameAr.toLowerCase() == provider ||
-            b.nameEn.toLowerCase() == provider) {
-          return b.effectiveLogoUrl;
-        }
-      }
-    }
-    final bankName = acc.bankName?.trim().toLowerCase();
-    if (bankName != null && bankName.isNotEmpty) {
-      for (final b in allBanks) {
-        if (b.nameAr.toLowerCase() == bankName ||
-            b.nameEn.toLowerCase() == bankName ||
-            b.cleanName(true).toLowerCase() == bankName ||
-            b.cleanName(false).toLowerCase() == bankName ||
-            (b.shortName.isNotEmpty &&
-                (b.shortName.toLowerCase() == bankName ||
-                    bankName.contains(b.shortName.toLowerCase()))) ||
-            b.id.toLowerCase() == bankName) {
-          return b.effectiveLogoUrl;
-        }
-      }
-    }
-    return null;
-  }
-
   Widget _buildBody(
     BuildContext context,
     ScrollController? scrollCtrl,
@@ -4317,7 +4549,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
         : Colors.black.withValues(alpha: 0.05);
     final dividerColor = isDark
         ? Colors.white.withValues(alpha: 0.08)
-        : const Color(0xFFF1F3F5);
+        : Colors.black.withValues(alpha: 0.08);
     final mutedColor = isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
     final fieldFill = isDark
         ? const Color(0xFF2C2C2E)
@@ -4347,9 +4579,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
     final dueInLabel = dueDays == null
         ? '—'
         : dueDays < 0
-        ? (isAr ? 'متأخر' : 'Overdue')
+        ? (context.l10n.overdue2)
         : dueDays == 0
-        ? (isAr ? 'اليوم' : 'Today')
+        ? (context.l10n.today)
         : (isAr ? '$dueDays ي' : '${dueDays}d');
     final dueInColor = dueDays == null
         ? mutedColor
@@ -4486,9 +4718,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                     () {
                       final ts = _lastUpdatedAt?.toLocal();
                       final label = ts != null
-                          ? DateFormat('d MMM, h:mm a', isAr ? 'ar' : 'en')
+                          ? DateFormat('d MMM, h:mm a', context.l10n.en)
                               .format(ts)
-                          : (isAr ? 'غير معروف' : 'Unknown');
+                          : (context.l10n.unknownLabel);
                       return isAr
                           ? 'وضع عدم الاتصال · آخر تحديث: $label'
                           : 'Offline · Last updated: $label';
@@ -4505,45 +4737,23 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
           ),
         // Centered Card Identity (Exact Portfolio Details Rhythm)
         Center(
-          child: Builder(
-            builder: (_) {
-              final bankLogoUrl = _resolveBankLogoUrl(_account);
-              final fallbackIcon = Icon(
-                isIOS
-                    ? CupertinoIcons.creditcard_fill
-                    : Icons.credit_card_rounded,
-                size: 21,
-                color: isDark ? Colors.white : Colors.black,
-              );
-              return Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: cardColor,
-                  shape: BoxShape.circle,
-                  border: isIOS ? Border.all(color: cardBorderColor) : null,
-                ),
-                clipBehavior: Clip.antiAlias,
-                alignment: Alignment.center,
-                child: bankLogoUrl != null && bankLogoUrl.isNotEmpty
-                    ? Image.network(
-                        bankLogoUrl,
-                        width: 46,
-                        height: 46,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
-                            fallbackIcon,
-                      )
-                    : fallbackIcon,
-              );
-            },
+          child: CreditCardDetailsModal._buildBankAvatar(
+            account: _account,
+            size: 64,
+            radius: 18,
+            isIOS: isIOS,
+            isDark: isDark,
+            fallbackBg: cardColor,
+            fallbackBorderColor: (isIOS && MediaQuery.highContrastOf(context))
+                ? cardBorderColor
+                : null,
           ),
         ),
         const SizedBox(height: 10),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 40),
           child: Text(
-            '${_account.name} · ${isAr ? 'الحد' : 'Limit'} ${fmt.format(d.creditLimit)} ${d.currency}',
+            '${_account.name} · ${context.l10n.limit} ${fmt.format(d.creditLimit)} ${d.currency}',
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -4577,7 +4787,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
               borderRadius: BorderRadius.circular(20),
             ),
             child: Text(
-              '${isAr ? 'المتاح' : 'Available'}: ${fmt.format(d.availableCredit)} ${d.currency}',
+              '${context.l10n.available2}: ${fmt.format(d.availableCredit)} ${d.currency}',
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
@@ -4604,7 +4814,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 child: Column(
                   children: [
                     Text(
-                      isAr ? 'المستخدم' : 'Used',
+                      context.l10n.used,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
@@ -4629,7 +4839,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 child: Column(
                   children: [
                     Text(
-                      isAr ? 'الفاتورة' : 'Statement',
+                      context.l10n.statement,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
@@ -4660,7 +4870,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 child: Column(
                   children: [
                     Text(
-                      isAr ? 'الاستحقاق' : 'Due in',
+                      context.l10n.dueIn,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
@@ -4704,7 +4914,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                     },
                     child: Center(
                       child: Text(
-                        isAr ? 'سداد البطاقة' : 'Pay card',
+                        context.l10n.payCard,
                         style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w700,
@@ -4738,7 +4948,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                       ),
                       alignment: Alignment.center,
                       child: Text(
-                        isAr ? 'تتبع قسط' : 'Track an installment',
+                        context.l10n.trackAnInstallment,
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
@@ -4768,9 +4978,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isAr
-                      ? 'تأكيد رصيد البطاقة القديمة'
-                      : 'Confirm legacy card balance',
+                  context.l10n.confirmLegacyCardBalance,
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -4779,9 +4987,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  isAr
-                      ? 'تأكد من الرصيد المتاح الحالي للبطاقة قبل الاعتماد على تفاصيل الفاتورة.'
-                      : 'Confirm your current available credit before relying on statement details.',
+                  context.l10n.confirmYourCurrentAvailableCreditBefore,
                   style: TextStyle(fontSize: 12.5, color: mutedColor),
                 ),
                 const SizedBox(height: 10),
@@ -4791,7 +4997,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                     FilledButton.tonal(
                       onPressed: () => _showUpdateAvailableDialog(isAr),
                       child: Text(
-                        isAr ? 'تحديث المتاح' : 'Update available credit',
+                        context.l10n.updateAvailableCredit,
                       ),
                     ),
                     OutlinedButton(
@@ -4804,7 +5010,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                         await _load();
                         _notifyParent();
                       },
-                      child: Text(isAr ? 'تأكيد الحالي' : 'Confirm current'),
+                      child: Text(context.l10n.confirmCurrent),
                     ),
                   ],
                 ),
@@ -4818,7 +5024,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
         Padding(
           padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
           child: Text(
-            isAr ? 'الدورة والفاتورة' : 'Statement & Cycle',
+            context.l10n.statementCycle,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
@@ -4839,10 +5045,10 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 icon: isIOS
                     ? CupertinoIcons.doc_text
                     : Icons.receipt_long_outlined,
-                title: isAr ? 'فاتورة الدورة' : 'Statement bill',
+                title: context.l10n.statementBill,
                 subtitle: stmt == null
-                    ? (isAr ? 'لم تُضف بعد' : 'No bill added')
-                    : '${isAr ? 'متبقي' : 'Left'} ${fmt.format(stmt.remainingAmount)} ${d.currency}',
+                    ? (context.l10n.noBillAdded)
+                    : '${context.l10n.left} ${fmt.format(stmt.remainingAmount)} ${d.currency}',
                 value: stmt == null
                     ? '—'
                     : '${fmt.format(stmt.statementAmount)} ${d.currency} (${_statementStatusLabel(stmt.status, isAr)})',
@@ -4851,35 +5057,33 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                     : null,
                 onTap: () => _showAddBillDialog(isAr),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               infoRow(
                 icon: isIOS ? CupertinoIcons.calendar : Icons.event_outlined,
-                title: isAr ? 'الدفعة القادمة' : 'Next payment due',
+                title: context.l10n.nextPaymentDue,
                 subtitle: d.nextPaymentDueDate != null
                     ? DateFormat('yyyy-MM-dd').format(d.nextPaymentDueDate!)
-                    : (isAr ? 'لا توجد دفعة مستحقة' : 'None'),
+                    : (context.l10n.none2),
                 value: d.nextPaymentDueDate != null
                     ? '${fmt.format(d.nextPaymentDueAmount)} ${d.currency}'
                     : '—',
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               infoRow(
                 icon: isIOS ? CupertinoIcons.bag : Icons.shopping_bag_outlined,
-                title: isAr
-                    ? 'مشتريات الدورة الحالية'
-                    : 'Purchases (current cycle)',
+                title: context.l10n.purchasesCurrentCycle,
                 value: '${fmt.format(d.currentCyclePurchases)} ${d.currency}',
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               infoRow(
                 icon: isIOS ? CupertinoIcons.clock : Icons.schedule_rounded,
-                title: isAr ? 'أقساط مستقبلية' : 'Future installments',
+                title: context.l10n.futureInstallments,
                 subtitle: d.dueFromInstallments > 0
-                    ? '${isAr ? 'المستحق الآن' : 'Due now'}: ${fmt.format(d.dueFromInstallments)} ${d.currency}'
+                    ? '${context.l10n.dueNow}: ${fmt.format(d.dueFromInstallments)} ${d.currency}'
                     : null,
                 value: '${fmt.format(d.futureInstallmentsTotal)} ${d.currency}',
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               infoRow(
                 key: const ValueKey('cc_default_payment_card'),
                 icon: isInvalidDefault
@@ -4888,19 +5092,15 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                           ? CupertinoIcons.building_2_fill
                           : Icons.account_balance_wallet_outlined),
                 iconColor: isInvalidDefault ? const Color(0xFFF59E0B) : null,
-                title: isAr
-                    ? 'حساب السداد الافتراضي'
-                    : 'Default payment account',
+                title: context.l10n.defaultPaymentAccount,
                 subtitle: isValidDefault
                     ? '${d.defaultPaymentAccountName ?? ''} (${d.defaultPaymentAccountCurrency ?? ''})'
                     : isInvalidDefault
-                    ? (isAr
-                          ? 'الحساب المحفوظ اتُحذف أو لم يعد صالحًا — اختر حسابًا آخر'
-                          : 'Saved account deleted or invalid — choose another')
-                    : (isAr ? 'غير محدد' : 'Not set'),
+                    ? (context.l10n.savedAccountDeletedOrInvalidChoose)
+                    : (context.l10n.notSet2),
                 value: isValidDefault
-                    ? (isAr ? 'تغيير' : 'Change')
-                    : (isAr ? 'اختيار' : 'Choose'),
+                    ? (context.l10n.change)
+                    : (context.l10n.choose),
                 valueKey: const ValueKey('cc_change_default_payment_btn'),
                 valueColor: mutedColor,
                 onTap: () => _showDefaultPaymentAccountDialog(isAr),
@@ -4914,7 +5114,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
         Padding(
           padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
           child: Text(
-            '${isAr ? 'خطط الأقساط' : 'Installment plans'}${d.installmentPlans.isNotEmpty ? ' (${d.installmentPlans.length})' : ''}',
+            '${context.l10n.installmentPlans}${d.installmentPlans.isNotEmpty ? ' (${d.installmentPlans.length})' : ''}',
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
@@ -4931,7 +5131,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
               border: isIOS ? Border.all(color: cardBorderColor) : null,
             ),
             child: Text(
-              isAr ? 'لا توجد أقساط مسجلة.' : 'No installment plans.',
+              context.l10n.noInstallmentPlans,
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13.5, color: mutedColor),
             ),
@@ -4947,7 +5147,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
             child: Column(
               children: [
                 for (var i = 0; i < d.installmentPlans.length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: dividerColor),
+                  if (i > 0) Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                   Builder(
                     builder: (_) {
                       final plan = d.installmentPlans[i];
@@ -4962,21 +5162,19 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                             if (isIOS) {
                               await NeoAlertDialog.show(
                                 context: context,
-                                title: isAr
-                                    ? 'حذف القسط'
-                                    : 'Delete Installment',
+                                title: context.l10n.deleteInstallment,
                                 message: isAr
                                     ? 'هل تريد حذف خطة قسط "${plan.title}"؟'
                                     : 'Delete installment plan "${plan.title}"?',
                                 isDark: isDark,
                                 actions: [
                                   NeoDialogAction(
-                                    title: isAr ? 'حذف' : 'Delete',
+                                    title: context.l10n.delete,
                                     role: NeoDialogActionRole.destructive,
                                     onPressed: () => confirmed = true,
                                   ),
                                   NeoDialogAction(
-                                    title: isAr ? 'إلغاء' : 'Cancel',
+                                    title: context.l10n.cancel,
                                     role: NeoDialogActionRole.cancel,
                                     onPressed: () {},
                                   ),
@@ -4987,7 +5185,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                                 context: context,
                                 builder: (ctx) => AlertDialog(
                                   title: Text(
-                                    isAr ? 'حذف القسط' : 'Delete Installment',
+                                    context.l10n.deleteInstallment,
                                   ),
                                   content: Text(
                                     isAr
@@ -4998,11 +5196,11 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                                     TextButton(
                                       onPressed: () =>
                                           Navigator.pop(ctx, false),
-                                      child: Text(isAr ? 'إلغاء' : 'Cancel'),
+                                      child: Text(context.l10n.cancel),
                                     ),
                                     FilledButton(
                                       onPressed: () => Navigator.pop(ctx, true),
-                                      child: Text(isAr ? 'حذف' : 'Delete'),
+                                      child: Text(context.l10n.delete),
                                     ),
                                   ],
                                 ),
@@ -5075,7 +5273,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        '${isAr ? 'متبقي' : 'Left'} ${plan.remainingCount}/${plan.installmentCount} · ${fmt.format(plan.totalAmount)} ${d.currency}',
+                                        '${context.l10n.left} ${plan.remainingCount}/${plan.installmentCount} · ${fmt.format(plan.totalAmount)} ${d.currency}',
                                         style: TextStyle(
                                           fontSize: 11.5,
                                           color: mutedColor,
@@ -5119,7 +5317,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
         Padding(
           padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
           child: Text(
-            isAr ? 'إدارة البطاقة' : 'Manage',
+            context.l10n.manage2,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
@@ -5140,43 +5338,37 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 icon: isIOS
                     ? CupertinoIcons.calendar
                     : Icons.calendar_today_outlined,
-                title: isAr ? 'تتبع قسط' : 'Track an installment',
+                title: context.l10n.trackAnInstallment,
                 value: '',
                 onTap: () => _showTrackInstallmentDialog(isAr),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               infoRow(
                 icon: isIOS
                     ? CupertinoIcons.doc_append
                     : Icons.receipt_long_outlined,
-                title: isAr ? 'إضافة مبلغ الفاتورة' : 'Add bill amount',
-                subtitle: isAr
-                    ? 'تسجيل أو تعديل مبلغ كشف الحساب الحالي'
-                    : 'Set current statement bill amount',
+                title: context.l10n.addBillAmount,
+                subtitle: context.l10n.setCurrentStatementBillAmount,
                 value: '',
                 onTap: () => _showAddBillDialog(isAr),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               infoRow(
                 icon: isIOS
                     ? CupertinoIcons.slider_horizontal_3
                     : Icons.tune_rounded,
-                title: isAr ? 'تحديث الرصيد المتاح' : 'Update available credit',
-                subtitle: isAr
-                    ? 'تعديل المتاح يدوياً ومطابقة البطاقة'
-                    : 'Adjust available credit manually',
+                title: context.l10n.updateAvailableCreditLabel,
+                subtitle: context.l10n.adjustAvailableCreditManually,
                 value: '',
                 onTap: () => _showUpdateAvailableDialog(isAr),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               infoRow(
                 icon: isIOS
                     ? CupertinoIcons.square_split_2x1
                     : Icons.call_split_rounded,
-                title: isAr ? 'تقسيم الرصيد الحالي' : 'Split existing balance',
-                subtitle: isAr
-                    ? 'فصل الرصيد بين فاتورة وأقساط'
-                    : 'Split balance between bill & installments',
+                title: context.l10n.splitExistingBalance,
+                subtitle: context.l10n.splitBalanceBetweenBillInstallments,
                 value: '',
                 onTap: () =>
                     CreditCardDetailsModal.showSplitExistingBalanceSheet(
@@ -5189,7 +5381,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                       },
                     ),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               Material(
                 color: Colors.transparent,
                 child: InkWell(
@@ -5219,7 +5411,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                         ),
                         const SizedBox(width: 12),
                         Text(
-                          isAr ? 'حذف' : 'Delete',
+                          context.l10n.delete,
                           style: const TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
@@ -5240,7 +5432,7 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
         Padding(
           padding: const EdgeInsets.only(left: 4, right: 4, bottom: 8),
           child: Text(
-            isAr ? 'التفاصيل' : 'Details',
+            context.l10n.details,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
@@ -5258,31 +5450,31 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
           child: Column(
             children: [
               _creditDetailInputRow(
-                title: isAr ? 'اسم الحساب' : 'Account Name',
+                title: context.l10n.accountName,
                 controller: _nameCtrl,
                 focusNode: _nameFocus,
-                placeholder: isAr ? 'اسم الحساب' : 'Account Name',
+                placeholder: context.l10n.accountName,
                 isDark: isDark,
                 isAr: isAr,
                 mutedColor: mutedColor,
                 onCommit: _commitName,
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _creditDetailTextRow(
-                title: isAr ? 'نوع الحساب' : 'Account Type',
-                value: isAr ? 'بطاقة ائتمان' : 'Credit Card',
+                title: context.l10n.accountType,
+                value: context.l10n.creditCard,
                 isDark: isDark,
                 mutedColor: mutedColor,
                 mutedValue: true,
                 showChevron: true,
                 onTap: () => _selectAccountType(isAr),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _creditDetailTextRow(
-                title: isAr ? 'البنك أو التطبيق' : 'Bank or app',
+                title: context.l10n.bankOrApp,
                 value: _account.bankName ??
                     _account.provider ??
-                    (isAr ? 'لا يوجد' : 'None'),
+                    (context.l10n.none),
                 isDark: isDark,
                 mutedColor: mutedColor,
                 mutedValue:
@@ -5290,16 +5482,16 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 showChevron: true,
                 onTap: () => _pickBank(isAr),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _creditDetailTextRow(
-                title: isAr ? 'العملة' : 'Currency',
+                title: context.l10n.currency,
                 value: d.currency,
                 isDark: isDark,
                 mutedColor: mutedColor,
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _creditDetailInputRow(
-                title: isAr ? 'الحد الائتماني' : 'Credit Limit',
+                title: context.l10n.creditLimitLabel,
                 controller: _limitCtrl,
                 focusNode: _limitFocus,
                 placeholder: '0',
@@ -5310,9 +5502,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 mutedColor: mutedColor,
                 onCommit: () => _commitLimit(isAr),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _creditDetailInputRow(
-                title: isAr ? 'يوم السداد' : 'Payment due',
+                title: context.l10n.paymentDueLabel,
                 controller: _dueDayCtrl,
                 focusNode: _dueDayFocus,
                 placeholder: '1–31',
@@ -5323,9 +5515,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 mutedColor: mutedColor,
                 onCommit: () => _commitDueDay(isAr),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _creditDetailInputRow(
-                title: isAr ? 'يوم الفاتورة' : 'Bill day',
+                title: context.l10n.billDayLabel,
                 controller: _billDayCtrl,
                 focusNode: _billDayFocus,
                 placeholder: '1–31',
@@ -5336,12 +5528,12 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 mutedColor: mutedColor,
                 onCommit: () => _commitBillDay(isAr),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _creditDetailInputRow(
-                title: isAr ? 'الحد الأدنى للسداد (%)' : 'Minimum payment (%)',
+                title: context.l10n.minimumPaymentPct,
                 controller: _minPayCtrl,
                 focusNode: _minPayFocus,
-                placeholder: isAr ? 'لا يوجد' : 'None',
+                placeholder: context.l10n.none,
                 numeric: true,
                 allowDecimals: true,
                 isDark: isDark,
@@ -5349,11 +5541,11 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 mutedColor: mutedColor,
                 onCommit: () => _commitMinPay(isAr),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _creditDetailTextRow(
-                title: isAr ? 'أرقام البطاقة' : 'Card numbers',
+                title: context.l10n.cardNumbers2,
                 value: (_account.cardNumbers ?? []).isEmpty
-                    ? (isAr ? 'لا يوجد' : 'None')
+                    ? (context.l10n.none)
                     : _account.cardNumbers!.join(', '),
                 isDark: isDark,
                 mutedColor: mutedColor,
@@ -5361,34 +5553,34 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                 showChevron: true,
                 onTap: () => _editCardNumbers(isAr),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _creditDetailTextRow(
-                title: isAr ? 'عبارات الرسائل' : 'SMS phrases',
+                title: context.l10n.smsPhrases2,
                 value: (_account.note?.isNotEmpty ?? false)
                     ? _account.note!
-                    : (isAr ? 'لا يوجد' : 'None'),
+                    : (context.l10n.none),
                 isDark: isDark,
                 mutedColor: mutedColor,
                 mutedValue: _account.note == null || _account.note!.isEmpty,
                 showChevron: true,
                 onTap: () => _editSmsPhrases(isAr),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _creditDetailTextRow(
-                title: isAr ? 'مصدر التمويل' : 'Funding source',
+                title: context.l10n.fundingSourceLabel,
                 value: _account.defaultPaymentAccountId != null
                     ? (d.defaultPaymentAccountName ??
-                          (isAr ? 'بدون حساب' : 'None'))
-                    : (isAr ? 'بدون حساب' : 'None'),
+                          (context.l10n.noAccountLabel))
+                    : (context.l10n.noAccountLabel),
                 isDark: isDark,
                 mutedColor: mutedColor,
                 mutedValue: _account.defaultPaymentAccountId == null,
                 trailingIcon: CupertinoIcons.chevron_down,
                 onTap: () => _pickFundingSource(isAr, d),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _creditDetailSwitchRow(
-                title: isAr ? 'محتسب في الإجماليات' : 'Counted in totals',
+                title: context.l10n.countedInTotals2,
                 value: !_account.excludeFromTotal,
                 isDark: isDark,
                 isIOS: isIOS,
@@ -5398,9 +5590,9 @@ class _CreditCardDetailsSheetState extends State<_CreditCardDetailsSheet> {
                   _account.copyWith(excludeFromTotal: !val),
                 ),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               _creditDetailSwitchRow(
-                title: isAr ? 'الحساب الافتراضي' : 'Default account',
+                title: context.l10n.defaultAccount,
                 value: _account.isMain,
                 isDark: isDark,
                 isIOS: isIOS,

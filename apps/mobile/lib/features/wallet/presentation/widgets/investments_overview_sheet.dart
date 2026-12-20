@@ -360,7 +360,9 @@ class _InvestmentsOverviewContent extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: cardBg,
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: borderColor),
+                      border: (!isIOS || MediaQuery.highContrastOf(context))
+                          ? Border.all(color: borderColor)
+                          : null,
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: Column(
@@ -368,10 +370,15 @@ class _InvestmentsOverviewContent extends StatelessWidget {
                         for (int i = 0; i < ownedItems.length; i++) ...[
                           if (i > 0)
                             Divider(
-                              height: 1,
+                              height: isIOS ? 0.5 : 1,
+                              thickness: isIOS ? 0.5 : null,
                               indent: isRtl ? 0 : 62,
                               endIndent: isRtl ? 62 : 0,
-                              color: borderColor.withValues(alpha: 0.7),
+                              color: isIOS
+                                  ? (isDark
+                                        ? Colors.white.withValues(alpha: 0.08)
+                                        : Colors.black.withValues(alpha: 0.08))
+                                  : borderColor.withValues(alpha: 0.7),
                             ),
                           Builder(
                             builder: (context) {

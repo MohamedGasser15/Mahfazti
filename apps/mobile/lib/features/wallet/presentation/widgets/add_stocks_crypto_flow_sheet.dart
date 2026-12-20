@@ -16,6 +16,7 @@ import 'package:my_wallet/features/wallet/data/repositories/account_repository.d
 import 'package:my_wallet/features/wallet/data/repositories/portfolio_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/home_tab.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 
 class AddStocksCryptoFlowSheet extends StatefulWidget {
   final String userCurrency;
@@ -577,7 +578,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(isAr ? 'مصدر الدفع' : 'Paid from',
+                  Text(context.l10n.paidFrom2,
                       style: TextStyle(
                         color: textColor,
                         fontSize: isIOS ? 23 : 20,
@@ -585,9 +586,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                       )),
                   const SizedBox(height: 10),
                   Text(
-                    isAr
-                        ? 'اختر المكان اللي اتدفعت منه تكلفة الشراء'
-                        : 'Choose where the purchase was paid from',
+                    context.l10n.chooseWhereThePurchaseWasPaid,
                     style: TextStyle(
                       color: mutedColor,
                       fontSize: isIOS ? 14 : 12,
@@ -645,10 +644,8 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                 ],
                 group(option(
                   value: 'none',
-                  title: isAr ? 'بدون حساب' : 'None',
-                  subtitle: isAr
-                      ? 'مش هيتخصم مبلغ من أي حساب'
-                      : 'No money will be deducted from an account',
+                  title: context.l10n.noAccountLabel,
+                  subtitle: context.l10n.noMoneyWillBeDeductedFrom,
                   icon: Icons.money_off_rounded,
                   selected: _settlementMode == 'already_owned',
                 )),
@@ -716,13 +713,10 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
 
   Future<void> _submitNewPortfolio() async {
     if (_creatingPortfolio) return;
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final broker = _newPortBroker;
     final name = _newPortNameCtrl.text.trim();
     if (broker == null || name.isEmpty) {
-      _showError(isAr
-          ? 'اختر الوسيط وأدخل اسم المحفظة.'
-          : 'Select a broker and enter a portfolio name.');
+      _showError(context.l10n.selectABrokerAndEnterA);
       return;
     }
     setState(() => _creatingPortfolio = true);
@@ -769,7 +763,6 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
       return;
     }
 
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     double? totalVal;
     double? qty;
     double? unitPrice;
@@ -778,18 +771,18 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
       totalVal = MoneyFormatter.parse(_worthCtrl.text);
       if (totalVal == null || totalVal <= 0) {
         _showError(
-            isAr ? 'أدخل القيمة الحالية بشكل صحيح.' : 'Enter a valid value.');
+            context.l10n.enterAValidValue);
         return;
       }
     } else {
       qty = MoneyFormatter.parse(_qtyCtrl.text);
       unitPrice = MoneyFormatter.parse(_unitPriceCtrl.text);
       if (qty == null || qty <= 0) {
-        _showError(isAr ? 'أدخل كمية صحيحة.' : 'Enter a valid quantity.');
+        _showError(context.l10n.enterAValidQuantity);
         return;
       }
       if (unitPrice == null || unitPrice < 0) {
-        _showError(isAr ? 'أدخل سعر الشراء الفعلي.' : 'Enter actual buy price.');
+        _showError(context.l10n.enterActualBuyPrice);
         return;
       }
     }
@@ -797,7 +790,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
     final fxRate = MoneyFormatter.parse(_fxCtrl.text);
     final rawChange = MoneyFormatter.parse(_upDownCtrl.text);
     if (rawChange != null && rawChange != 0 && _isUp == null) {
-      _showError(isAr ? 'اختر ربح أو خسارة.' : 'Select Up or Down.');
+      _showError(context.l10n.selectUpOrDown);
       return;
     }
     final userReportedChange = rawChange == null
@@ -928,7 +921,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                 ? 'شراء ${widget.initialPosition!.symbol}'
                 : 'Buy ${widget.initialPosition!.symbol}')
             : (_selectedAsset?.symbol ?? ''))
-        : (_step == 2 ? (isAr ? 'مكان الحفظ' : 'Held at') : '');
+        : (_step == 2 ? (context.l10n.heldAt) : '');
 
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(
@@ -1022,7 +1015,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isAr ? 'ما هو الأصل؟' : 'What is it?',
+                  context.l10n.whatIsIt,
                   style: TextStyle(
                     fontSize: 28,
                     fontWeight: FontWeight.w800,
@@ -1032,9 +1025,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  isAr
-                      ? 'سهم أو صندوق مؤشر أو عملة رقمية.'
-                      : 'A stock, an ETF or a coin.',
+                  context.l10n.aStockAnEtfOrA,
                   style: TextStyle(fontSize: 14, color: mutedColor),
                 ),
               ],
@@ -1047,10 +1038,8 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
             controller: _searchCtrl,
             focusNode: _searchFocus,
             autofocus: true,
-            placeholder: isAr ? 'ابحث بالاسم أو الرمز' : 'Search by name or symbol',
-            androidPlaceholder: isAr
-                ? 'ابحث بالاسم أو الرمز (مثل CIB, AAPL, BTC)'
-                : 'Search by name or symbol',
+            placeholder: context.l10n.searchByNameOrSymbol,
+            androidPlaceholder: context.l10n.searchByNameOrSymbol2,
             onChanged: _onSearchChanged,
             onSubmitted: _runSearch,
           ),
@@ -1075,8 +1064,8 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                             4, 0, 4, 0),
                         child: Text(
                           hasQuery
-                              ? (isAr ? 'النتائج' : 'RESULTS')
-                              : (isAr ? 'الأكثر شيوعاً' : 'POPULAR'),
+                              ? (context.l10n.results)
+                              : (context.l10n.popular4),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -1145,7 +1134,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                             ),
                             if (item.priceStatus == 'last_close')
                               Text(
-                                isAr ? 'آخر إغلاق' : 'last close',
+                                context.l10n.lastClose2,
                                 style: TextStyle(fontSize: 10.5, color: mutedColor),
                               ),
                           ],
@@ -1343,22 +1332,22 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
     String label;
     Color fg;
     if (lower == 'live') {
-      label = isAr ? 'مباشر' : 'Live';
+      label = context.l10n.live;
       fg = const Color(0xFF16A34A);
     } else if (lower == 'delayed') {
-      label = isAr ? 'متأخر' : 'Delayed';
+      label = context.l10n.delayed;
       fg = Colors.orange[700]!;
     } else if (lower == 'last_close') {
-      label = isAr ? 'آخر إغلاق' : 'Last close';
+      label = context.l10n.lastClose;
       fg = Colors.blue[700]!;
     } else if (lower == 'cached') {
-      label = isAr ? 'محفوظ' : 'Cached';
+      label = context.l10n.cached2;
       fg = Colors.amber[800]!;
     } else if (lower == 'manual') {
-      label = isAr ? 'يدوي' : 'Manual';
+      label = context.l10n.manual2;
       fg = Colors.purple[600]!;
     } else {
-      label = isAr ? 'غير متاح' : 'Unavailable';
+      label = context.l10n.unavailable2;
       fg = isDark ? Colors.grey[400]! : Colors.grey[600]!;
     }
     final srcSuffix = (source != null && source.isNotEmpty) ? ' · $source' : '';
@@ -1392,7 +1381,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
     final mutedColor = isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
     final hasMarketPrice =
         asset.price != null && asset.priceStatus != 'unavailable';
-    final unitSuffix = isCrypto ? asset.symbol : (isAr ? 'سهم' : 'shares');
+    final unitSuffix = isCrypto ? asset.symbol : (context.l10n.shares);
     final sectionTitleStyle = TextStyle(
       fontSize: 15,
       fontWeight: FontWeight.w700,
@@ -1621,7 +1610,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            isAr ? 'القيمة الحالية' : "What it's worth",
+                            context.l10n.whatItSWorth,
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 13.5,
@@ -1663,8 +1652,8 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                           alignment: Alignment.center,
                           child: Text(
                             isCrypto
-                                ? (isAr ? 'الكمية وسعر الشراء' : 'Amount & buy price')
-                                : (isAr ? 'الأسهم وسعر الشراء' : 'Shares & buy price'),
+                                ? (context.l10n.amountBuyPrice)
+                                : (context.l10n.sharesBuyPrice),
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 13.5,
@@ -1685,7 +1674,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
 
                 if (_entryMode == 'current_value') ...[
                   Text(
-                    isAr ? 'ما قيمتها الحالية؟' : 'What is it worth now?',
+                    context.l10n.whatIsItWorthNow2,
                     style: bigTitleStyle,
                   ),
                   const SizedBox(height: 10),
@@ -1697,14 +1686,12 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    isAr
-                        ? 'القيمة التي يظهرها تطبيق التداول اليوم.'
-                        : 'The value your app shows for it today.',
+                    context.l10n.theValueYourAppShowsFor,
                     style: TextStyle(fontSize: 13, color: mutedColor),
                   ),
                   const SizedBox(height: 20),
                   Text(
-                    isAr ? 'ربح أم خسارة؟ (اختياري)' : 'Up or down? (optional)',
+                    context.l10n.upOrDownOptional,
                     style: sectionTitleStyle,
                   ),
                   const SizedBox(height: 10),
@@ -1728,7 +1715,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            isAr ? '▲ ربح' : '▲ Up',
+                            context.l10n.up2,
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
@@ -1758,7 +1745,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                           ),
                           alignment: Alignment.center,
                           child: Text(
-                            isAr ? '▼ خسارة' : '▼ Down',
+                            context.l10n.down2,
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
@@ -1780,14 +1767,12 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    isAr
-                        ? 'الرقم الظاهر أسفلها في التطبيق. اتركه فارغًا إذا اشتريتها للتو.'
-                        : 'The number under it in your app. Leave it empty if you just bought it.',
+                    context.l10n.theNumberUnderItInYour,
                     style: TextStyle(fontSize: 13, color: mutedColor),
                   ),
                 ] else ...[
                   Text(
-                    isAr ? 'كم عددها؟' : 'How many?',
+                    context.l10n.howMany,
                     style: bigTitleStyle,
                   ),
                   const SizedBox(height: 10),
@@ -1802,9 +1787,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                         ? (isAr
                             ? 'متوسط سعر الشراء لكل ${asset.symbol}'
                             : 'Average buy price per ${asset.symbol}')
-                        : (isAr
-                            ? 'متوسط سعر الشراء للسهم'
-                            : 'Average buy price per share'),
+                        : (context.l10n.averageBuyPricePerShare),
                     style: sectionTitleStyle,
                   ),
                   const SizedBox(height: 8),
@@ -1816,9 +1799,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                   if (_isBackdated) ...[
                     const SizedBox(height: 6),
                     Text(
-                      isAr
-                          ? 'تاريخ قديم: أدخل سعر التنفيذ الفعلي يوم الشراء'
-                          : 'Backdated: enter actual price paid on that date',
+                      context.l10n.backdatedEnterActualPricePaidOn,
                       style: TextStyle(fontSize: 12.5, color: mutedColor),
                     ),
                   ],
@@ -1841,12 +1822,12 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                     textBaseline: TextBaseline.alphabetic,
                     children: [
                       Text(
-                        isAr ? 'الرسوم' : 'Fees',
+                        context.l10n.fees,
                         style: sectionTitleStyle,
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        isAr ? '(اختياري)' : '(optional)',
+                        context.l10n.optional2,
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
@@ -1863,21 +1844,19 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    isAr
-                        ? 'عمولة المنصة أو السمسرة عند الشراء. اتركها 0 إذا لم توجد رسوم.'
-                        : 'Brokerage or platform commission. Leave at 0 if none.',
+                    context.l10n.brokerageOrPlatformCommissionLeaveAt,
                     style: TextStyle(fontSize: 13, color: mutedColor),
                   ),
                 ],
 
                 const SizedBox(height: 20),
                 Text(
-                  isAr ? 'متى' : 'When',
+                  context.l10n.lblWhen,
                   style: sectionTitleStyle,
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  isAr ? 'تاريخ الشراء' : 'When you bought them',
+                  context.l10n.whenYouBoughtThem,
                   style: TextStyle(fontSize: 13, color: mutedColor),
                 ),
                 const SizedBox(height: 8),
@@ -1916,7 +1895,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
 
                 const SizedBox(height: 20),
                 Text(
-                  isAr ? 'محفوظة في' : 'Held at',
+                  context.l10n.heldAt2,
                   style: sectionTitleStyle,
                 ),
                 const SizedBox(height: 8),
@@ -1968,9 +1947,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                           child: Text(
                             _selectedPortfolio != null
                                 ? _selectedPortfolio!.name
-                                : (isAr
-                                    ? 'اختر مكان الحفظ'
-                                    : 'Choose where you hold it'),
+                                : (context.l10n.chooseWhereYouHoldIt),
                             style: TextStyle(
                               fontSize: 15.5,
                               fontWeight: _selectedPortfolio != null
@@ -1995,7 +1972,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                 if (_selectedPortfolio != null) ...[
                   const SizedBox(height: 20),
                   Text(
-                    isAr ? 'مصدر الدفع' : 'Paid from',
+                    context.l10n.paidFrom2,
                     style: sectionTitleStyle,
                   ),
                   const SizedBox(height: 8),
@@ -2040,7 +2017,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                                         ? _selectedPortfolio!.name
                                         : _settlementMode == 'liquid_account'
                                             ? (_selectedFundingAcc?.name ?? '')
-                                            : (isAr ? 'بدون حساب' : 'None'),
+                                            : (context.l10n.noAccountLabel),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -2056,9 +2033,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                                         : _settlementMode == 'liquid_account' &&
                                                 _selectedFundingAcc != null
                                             ? '${NumberFormat('#,##0.##').format(_selectedFundingAcc!.balance)} ${_selectedFundingAcc!.currency}'
-                                            : (isAr
-                                                ? 'مملوك مسبقًا'
-                                                : 'Already owned'),
+                                            : (context.l10n.alreadyOwned),
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       color: mutedColor,
@@ -2080,16 +2055,10 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                   const SizedBox(height: 8),
                   Text(
                     _settlementMode == 'portfolio_cash'
-                        ? (isAr
-                            ? 'تكلفة الشراء هتتخصم من نقد المحفظة.'
-                            : 'The purchase cost will be deducted from portfolio cash.')
+                        ? (context.l10n.thePurchaseCostWillBeDeducted)
                         : _settlementMode == 'liquid_account'
-                            ? (isAr
-                                ? 'تكلفة الشراء هتتخصم من الحساب المختار.'
-                                : 'The purchase cost will be deducted from this account.')
-                            : (isAr
-                                ? 'مش هيتخصم مبلغ من أي حساب.'
-                                : 'No money will be deducted from an account.'),
+                            ? (context.l10n.thePurchaseCostWillBeDeducted2)
+                            : (context.l10n.noMoneyWillBeDeductedFrom2),
                     style: TextStyle(
                       fontSize: 12.5,
                       color: mutedColor,
@@ -2127,7 +2096,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                               color: isDark ? Colors.black : Colors.white,
                             )
                           : Text(
-                              isAr ? 'إضافة للمحفظة' : 'Add holding',
+                              context.l10n.addHolding,
                               style: TextStyle(
                                 fontSize: 16.5,
                                 fontWeight: FontWeight.w800,
@@ -2162,7 +2131,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                isAr ? 'أي محفظة؟' : 'Which portfolio?',
+                context.l10n.whichPortfolio,
                 style: TextStyle(
                   fontSize: 28,
                   fontWeight: FontWeight.w800,
@@ -2172,9 +2141,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
               ),
               const SizedBox(height: 4),
               Text(
-                isAr
-                    ? 'التطبيق أو الوسيط الذي تحتفظ فيه بالأصل.'
-                    : 'The app or broker where you hold it.',
+                context.l10n.theAppOrBrokerWhereYou,
                 style: TextStyle(fontSize: 14.5, color: mutedColor),
               ),
             ],
@@ -2283,7 +2250,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                       ),
                       const SizedBox(width: 12),
                       Text(
-                        isAr ? 'محفظة / وسيط جديد' : 'New portfolio / broker',
+                        context.l10n.newPortfolioBroker,
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
                           fontSize: 15.5,
@@ -2484,7 +2451,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isAr ? 'أين تحتفظ بها؟' : 'Where do you hold it?',
+                    context.l10n.whereDoYouHoldIt,
                     style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.w800,
@@ -2494,17 +2461,15 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    isAr
-                        ? 'الوسيط أو التطبيق. كل واحد يمثل محفظة مستقلة بكاش خاص.'
-                        : 'Your broker or app. Each one is its own portfolio, with its own cash.',
+                    context.l10n.yourBrokerOrAppEachOne,
                     style: TextStyle(fontSize: 14.5, color: mutedColor),
                   ),
                 ],
               ),
             ),
-            brokerGrid(isAr ? 'مصر' : 'EGYPT', egyptBrokers),
-            brokerGrid(isAr ? 'عالمي وأمريكا' : 'US & GLOBAL', globalBrokers),
-            brokerGrid(isAr ? 'كريبتو' : 'CRYPTO', cryptoBrokers),
+            brokerGrid(context.l10n.egypt, egyptBrokers),
+            brokerGrid(context.l10n.usGlobal, globalBrokers),
+            brokerGrid(context.l10n.crypto2, cryptoBrokers),
             AnimatedSize(
               duration: const Duration(milliseconds: 280),
               curve: Curves.easeOutCubic,
@@ -2519,7 +2484,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                         children: [
                           const SizedBox(height: 22),
                           Text(
-                            isAr ? 'الاسم' : 'Name',
+                            context.l10n.name,
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
@@ -2541,7 +2506,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                                     cursorColor: textColor,
                                     padding: EdgeInsets.zero,
                                     placeholder:
-                                        isAr ? 'اسم المحفظة' : 'Portfolio name',
+                                        context.l10n.portfolioName,
                                     placeholderStyle: TextStyle(
                                       fontFamily: appFont,
                                       fontSize: 14,
@@ -2565,9 +2530,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                                       color: textColor,
                                     ),
                                     decoration: InputDecoration(
-                                      hintText: isAr
-                                          ? 'اسم المحفظة'
-                                          : 'Portfolio name',
+                                      hintText: context.l10n.portfolioName,
                                       border: InputBorder.none,
                                       isDense: true,
                                       contentPadding: EdgeInsets.zero,
@@ -2576,7 +2539,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                           ),
                           const SizedBox(height: 18),
                           Text(
-                            isAr ? 'العملة الأساسية' : 'Counted in',
+                            context.l10n.countedIn,
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
@@ -2629,9 +2592,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            isAr
-                                ? 'يُعرض الكاش والإجمالي بهذه العملة. تُحوّل الأسهم بالعملات الأخرى تلقائيًا.'
-                                : 'Its cash and total are shown in this currency. Stocks in another currency are converted.',
+                            context.l10n.itsCashAndTotalAreShown,
                             style: TextStyle(fontSize: 12.5, color: mutedColor),
                           ),
                         ],
@@ -2685,9 +2646,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                                       child: Opacity(
                                         opacity: titleProgress,
                                         child: Text(
-                                          isAr
-                                              ? 'أين تحتفظ بها؟'
-                                              : 'Where do you hold it?',
+                                          context.l10n.whereDoYouHoldIt,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
@@ -2741,7 +2700,7 @@ class _AddStocksCryptoFlowSheetState extends State<AddStocksCryptoFlowSheet> {
                               color: floatingBtnFg,
                             )
                           : Text(
-                              isAr ? 'إنشاء المحفظة' : 'Create Portfolio',
+                              context.l10n.createPortfolio,
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,

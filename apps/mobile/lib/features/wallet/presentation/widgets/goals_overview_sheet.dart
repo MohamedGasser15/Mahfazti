@@ -14,6 +14,7 @@ import 'package:my_wallet/features/wallet/data/repositories/savings_goal_reposit
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/savings_goal_details_modal.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 
 class GoalsOverviewSheet {
   static Future<void> show(
@@ -290,7 +291,7 @@ class _GoalsOverviewContentState extends State<_GoalsOverviewContent> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      isAr ? 'الأهداف' : 'Goals',
+                      context.l10n.goalsTitle,
                       style: TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.w800,
@@ -362,7 +363,7 @@ class _GoalsOverviewContentState extends State<_GoalsOverviewContent> {
                   children: [
                     if (currencyEntries.isEmpty) ...[
                       Text(
-                        isAr ? 'إجمالي المدخر' : 'Total saved',
+                        context.l10n.totalSaved,
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -383,7 +384,15 @@ class _GoalsOverviewContentState extends State<_GoalsOverviewContent> {
                       for (int i = 0; i < currencyEntries.length; i++) ...[
                         if (i > 0) ...[
                           const SizedBox(height: 14),
-                          Divider(height: 1, color: borderColor),
+                          Divider(
+                            height: isIOS ? 0.5 : 1,
+                            thickness: isIOS ? 0.5 : null,
+                            color: isIOS
+                                ? (isDark
+                                      ? Colors.white.withValues(alpha: 0.08)
+                                      : Colors.black.withValues(alpha: 0.08))
+                                : borderColor,
+                          ),
                           const SizedBox(height: 14),
                         ],
                         Builder(
@@ -425,9 +434,7 @@ class _GoalsOverviewContentState extends State<_GoalsOverviewContent> {
                                         ? (isAr
                                               ? 'إجمالي المدخر ($curr)'
                                               : 'Total saved ($curr)')
-                                        : (isAr
-                                              ? 'إجمالي المدخر'
-                                              : 'Total saved'),
+                                        : (context.l10n.totalSaved),
                                     style: TextStyle(
                                       fontSize: 13,
                                       fontWeight: FontWeight.w600,
@@ -502,7 +509,7 @@ class _GoalsOverviewContentState extends State<_GoalsOverviewContent> {
               ),
               const SizedBox(height: 18),
               Text(
-                isAr ? 'أهدافك' : 'Your goals',
+                context.l10n.yourGoals,
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
@@ -548,9 +555,7 @@ class _GoalsOverviewContentState extends State<_GoalsOverviewContent> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        isAr
-                            ? 'لا توجد أهداف ادخار بعد. أنشئ هدفك الأول وتابع تقدمه بوضوح.'
-                            : 'No savings goals yet. Start your first goal and track it clearly.',
+                        context.l10n.noSavingsGoalsYetStartYour,
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 13, color: mutedColor),
                       ),
@@ -562,19 +567,19 @@ class _GoalsOverviewContentState extends State<_GoalsOverviewContent> {
                   final status = g.evaluateStatus();
                   final (statusLabel, statusColor) = switch (status) {
                     SavingsGoalStatus.completed => (
-                      isAr ? 'مكتمل' : 'Completed',
+                      context.l10n.completed,
                       const Color(0xFF10B981),
                     ),
                     SavingsGoalStatus.overdue => (
-                      isAr ? 'متأخر عن الموعد' : 'Overdue',
+                      context.l10n.overdue4,
                       const Color(0xFFEF4444),
                     ),
                     SavingsGoalStatus.behind => (
-                      isAr ? 'متأخر' : 'Behind',
+                      context.l10n.behind,
                       const Color(0xFFD97706),
                     ),
                     SavingsGoalStatus.onTrack => (
-                      isAr ? 'على المسار' : 'On track',
+                      context.l10n.onTrack,
                       const Color(0xFF2563EB),
                     ),
                   };
@@ -718,7 +723,7 @@ class _GoalsOverviewContentState extends State<_GoalsOverviewContent> {
                     ),
                     icon: const Icon(Icons.add_rounded, size: 18),
                     label: Text(
-                      isAr ? 'إنشاء هدف جديد' : 'Create Goal',
+                      context.l10n.createGoal,
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),

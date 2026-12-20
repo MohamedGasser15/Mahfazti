@@ -88,6 +88,7 @@ class SavingsGoalModel {
   final double totalProgressAmount;
   final int? legacySavingsAccountId;
   final DateTime? targetDate;
+  final DateTime? createdAt;
   final List<GoalLinkedCertificateItem> linkedCertificates;
   final List<GoalLinkedGoldItem> linkedGoldAccounts;
 
@@ -104,6 +105,7 @@ class SavingsGoalModel {
     this.totalProgressAmount = 0.0,
     this.legacySavingsAccountId,
     this.targetDate,
+    this.createdAt,
     this.linkedCertificates = const [],
     this.linkedGoldAccounts = const [],
   });
@@ -130,6 +132,11 @@ class SavingsGoalModel {
       legacySavingsAccountId: (json['legacySavingsAccountId'] as num?)?.toInt(),
       targetDate: json['targetDate'] != null
           ? DateTime.tryParse(json['targetDate'].toString())
+          : null,
+      createdAt: (json['createdAt'] ?? json['CreatedAt']) != null
+          ? DateTime.tryParse(
+              (json['createdAt'] ?? json['CreatedAt']).toString(),
+            )
           : null,
       linkedCertificates: rawCerts
           .whereType<Map<String, dynamic>>()
@@ -217,6 +224,7 @@ class SavingsGoalModel {
       linkedCertificates: linkedCertificates,
       linkedGoldBalance: linkedGoldBalance,
       linkedGoldAccounts: linkedGoldAccounts,
+      createdAt: createdAt,
     );
   }
 }
@@ -247,6 +255,27 @@ List<AccountItem> mergeAccountsAndSavingsGoals(
 
   for (final g in goals) {
     result.add(g.toGoalAccountItem());
+  }
+
+  final hasAnyCreatedAt = result.any((item) => item.createdAt != null);
+  if (hasAnyCreatedAt && result.length > 1) {
+    final indexed = result.asMap().entries.toList();
+    indexed.sort((a, b) {
+      if (a.value.isMain && !b.value.isMain) return -1;
+      if (!a.value.isMain && b.value.isMain) return 1;
+      final ca = a.value.createdAt;
+      final cb = b.value.createdAt;
+      if (ca != null && cb != null) {
+        final cmp = ca.compareTo(cb);
+        if (cmp != 0) return cmp;
+      } else if (ca != null) {
+        return -1;
+      } else if (cb != null) {
+        return 1;
+      }
+      return a.key.compareTo(b.key);
+    });
+    return indexed.map((e) => e.value).toList();
   }
   return result;
 }

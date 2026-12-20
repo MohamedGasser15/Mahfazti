@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
@@ -137,7 +138,7 @@ class _RecurringIncomeSheetBody extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               Text(
-                isAr ? 'الدخل المتكرر' : 'Recurring income',
+                context.l10n.recurringIncome,
                 style: TextStyle(
                   fontSize: 28,
                   fontWeight: FontWeight.w900,
@@ -180,7 +181,7 @@ class _RecurringIncomeSheetBody extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isAr ? 'المتوقع كل شهر' : 'Expected each month',
+                      context.l10n.expectedEachMonth,
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w500,
@@ -200,9 +201,7 @@ class _RecurringIncomeSheetBody extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      isAr
-                          ? 'مجموع مصادرك المتوقعة — وليس ما وصل بالفعل'
-                          : 'What your sources add up to — not what has arrived yet',
+                      context.l10n.whatYourSourcesAddUp,
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
@@ -216,7 +215,7 @@ class _RecurringIncomeSheetBody extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            isAr ? 'المصروف هذه الدورة' : 'Spent this cycle',
+                            context.l10n.spentThisCycle,
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w500,
@@ -241,8 +240,8 @@ class _RecurringIncomeSheetBody extends StatelessWidget {
                         Expanded(
                           child: Text(
                             isOverspent
-                                ? (isAr ? 'تجاوز الدخل بـ' : 'Overspent by')
-                                : (isAr ? 'المتبقي' : 'Left over'),
+                                ? (context.l10n.overspentBy2)
+                                : (context.l10n.leftOver2),
                             style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w700,
@@ -267,7 +266,7 @@ class _RecurringIncomeSheetBody extends StatelessWidget {
 
               const SizedBox(height: 22),
               Text(
-                isAr ? 'المصادر' : 'Sources',
+                context.l10n.sources,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
@@ -298,9 +297,7 @@ class _RecurringIncomeSheetBody extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        isAr
-                            ? 'لم يتم إعداد دخل متكرر بعد'
-                            : 'No income set up yet',
+                        context.l10n.noIncomeSetUpYet,
                         style: TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w800,
@@ -309,9 +306,7 @@ class _RecurringIncomeSheetBody extends StatelessWidget {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        isAr
-                            ? 'أضف راتبك وأي دخل آخر يصل بشكل منتظم.'
-                            : 'Add your salary and anything else that arrives regularly.',
+                        context.l10n.addYourSalaryAndAnything,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 13.5,
@@ -403,7 +398,7 @@ class _RecurringIncomeSheetBody extends StatelessWidget {
               // + Add recurring income
               _buildActionButton(
                 icon: Icons.add_rounded,
-                label: isAr ? 'إضافة دخل متكرر' : 'Add recurring income',
+                label: context.l10n.addRecurringIncome,
                 color: accentBlue,
                 cardBg: cardBg,
                 borderColor: borderColor,
@@ -418,7 +413,7 @@ class _RecurringIncomeSheetBody extends StatelessWidget {
               // Add bank certificate
               _buildActionButton(
                 icon: Icons.workspace_premium_outlined,
-                label: isAr ? 'إضافة شهادة بنكية' : 'Add bank certificate',
+                label: context.l10n.addBankCertificate,
                 color: accentBlue,
                 cardBg: cardBg,
                 borderColor: borderColor,

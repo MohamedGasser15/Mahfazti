@@ -3,13 +3,21 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:my_wallet/core/constants/currency_constants.dart';
+import 'package:my_wallet/core/themes/ios_system_colors.dart';
 import 'package:my_wallet/core/utils/money_formatter.dart';
+import 'package:my_wallet/core/widgets/app_adaptive_search_field.dart';
 import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/core/widgets/app_icon_picker_modal.dart';
+import 'package:my_wallet/features/wallet/data/models/category_group_model.dart';
+import 'package:my_wallet/features/wallet/data/models/category_model.dart';
+import 'package:my_wallet/features/wallet/data/repositories/category_group_service.dart';
+import 'package:my_wallet/features/wallet/data/repositories/category_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/currency_picker_screen.dart';
+import 'package:my_wallet/features/wallet/presentation/utils/category_icon_helper.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
 
@@ -1017,14 +1025,22 @@ class SubscriptionServicePickerSheet {
         enableInteractionGlow: false,
         enableSaturationGlow: false,
         fillThreshold: 1.0,
-        expandedColor: const Color(0xFFF7F8F8),
-        expandedDarkColor: const Color(0xFF16161A),
+        expandedColor: resolveIosSystemColor(
+          context,
+          CupertinoColors.systemGroupedBackground,
+        ),
+        expandedDarkColor: resolveIosSystemColor(
+          context,
+          CupertinoColors.systemGroupedBackground,
+        ),
         quality: GlassQuality.minimal,
         settings: LiquidGlassSettings(
           thickness: 0,
           blur: 0,
-          glassColor:
-              isDarkMode ? const Color(0xFF16161A) : const Color(0xFFF7F8F8),
+          glassColor: resolveIosSystemColor(
+            context,
+            CupertinoColors.systemGroupedBackground,
+          ),
           chromaticAberration: 0,
           lightIntensity: 0,
           ambientStrength: 0,
@@ -1110,6 +1126,12 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
   DateTime _nextRenewal = DateTime.now();
   String _categoryEn = 'Entertainment';
   String _categoryAr = 'ترفيه';
+  IconData? _selectedCategoryIcon;
+  List<Category> _realCategories = const [];
+  List<CategoryGroup> _categoryGroups = const [];
+  Map<int, String> _categoryGroupMap = const {};
+  bool _isLoadingCategories = false;
+  final ValueNotifier<int> _categoriesVersion = ValueNotifier<int>(0);
   String? _selectedAccountId;
   String _whoAdds = 'me';
 
@@ -1127,10 +1149,42 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
       );
       _selectedAccountId = main.id;
     }
+    final cached = CategoryRepository.cachedCategories;
+    if (cached != null && cached.isNotEmpty) {
+      _realCategories = cached;
+    }
+  }
+
+  Future<void> _loadCategories() async {
+    if (_isLoadingCategories) return;
+    _isLoadingCategories = true;
+    try {
+      final catsFuture = CategoryRepository().getAllCategories();
+      final groupsFuture = CategoryGroupService.getGroups().catchError(
+        (_) => <CategoryGroup>[],
+      );
+      final mapFuture = CategoryGroupService.getCategoryGroupMappings()
+          .catchError((_) => <int, String>{});
+
+      final cats = await catsFuture;
+      if (!mounted) return;
+      _realCategories = cats;
+      _categoriesVersion.value++;
+
+      final results = await Future.wait<dynamic>([groupsFuture, mapFuture]);
+      if (!mounted) return;
+      _categoryGroups = results[0] as List<CategoryGroup>;
+      _categoryGroupMap = results[1] as Map<int, String>;
+      _categoriesVersion.value++;
+    } catch (_) {
+    } finally {
+      _isLoadingCategories = false;
+    }
   }
 
   @override
   void dispose() {
+    _categoriesVersion.dispose();
     _searchController.dispose();
     _localScrollController.dispose();
     _nameController.dispose();
@@ -1271,6 +1325,450 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
     }
   }
 
+  Future<({String en, String ar, IconData icon})?>
+  _showGroupedCategoryPickerSheet({
+    required bool isDark,
+    required List<(String en, String ar, IconData icon)> fallbackCategories,
+  }) async {
+    if (_realCategories.isEmpty || _categoryGroups.isEmpty) {
+      _loadCategories();
+    }
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final isRtl = Directionality.of(context) == ui.TextDirection.rtl || isAr;
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final outerSafeBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final highContrast = MediaQuery.highContrastOf(context);
+    Color resolveSheetColor(
+      CupertinoDynamicColor color, {
+      required Color fallback,
+    }) {
+      if (!isIOS) return fallback;
+      return isDark
+          ? (highContrast
+                ? color.darkHighContrastElevatedColor
+                : color.darkElevatedColor)
+          : (highContrast ? color.highContrastElevatedColor : color.elevatedColor);
+    }
+
+    final sheetBg = resolveSheetColor(
+      CupertinoColors.systemGroupedBackground,
+      fallback: isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8),
+    );
+    final cardBg = resolveSheetColor(
+      CupertinoColors.secondarySystemGroupedBackground,
+      fallback: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+    );
+    final iconBg = resolveSheetColor(
+      CupertinoColors.tertiarySystemGroupedBackground,
+      fallback: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+    );
+    final borderColor = resolveSheetColor(
+      CupertinoColors.separator,
+      fallback: isDark
+          ? Colors.white.withValues(alpha: 0.10)
+          : const Color(0xFFE5E7EB),
+    );
+    final labelColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.label)
+        : (isDark ? Colors.white : const Color(0xFF09090B));
+    final mutedColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.secondaryLabel)
+        : (isDark ? Colors.grey[400]! : const Color(0xFF71717A));
+
+    final searchCtrl = TextEditingController();
+    final searchFocus = FocusNode();
+    String searchQuery = '';
+
+    Widget buildCategoryCard(
+      BuildContext sheetCtx,
+      List<({String en, String ar, IconData icon, int? id})> items,
+    ) {
+      if (items.isEmpty) return const SizedBox.shrink();
+      return Container(
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: BorderRadius.circular(20),
+          border: (!isIOS || highContrast)
+              ? Border.all(color: borderColor)
+              : null,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            for (int i = 0; i < items.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: isIOS ? 0.5 : 1,
+                  thickness: isIOS ? 0.5 : null,
+                  indent: isRtl ? 0 : 60,
+                  endIndent: isRtl ? 60 : 0,
+                  color: isIOS
+                      ? borderColor
+                      : borderColor.withValues(alpha: 0.7),
+                ),
+              Builder(
+                builder: (_) {
+                  final item = items[i];
+                  final label = isAr ? item.ar : item.en;
+                  final isSelected =
+                      item.en.toLowerCase() == _categoryEn.toLowerCase() ||
+                      item.ar == _categoryAr;
+                  return InkWell(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      Navigator.of(sheetCtx).pop((
+                        en: item.en,
+                        ar: item.ar,
+                        icon: item.icon,
+                      ));
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: iconBg,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              item.icon,
+                              size: 18,
+                              color: labelColor,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: isSelected
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: labelColor,
+                              ),
+                            ),
+                          ),
+                          if (isSelected)
+                            Icon(
+                              isIOS
+                                  ? CupertinoIcons.check_mark_circled_solid
+                                  : Icons.check_circle_rounded,
+                              size: 20,
+                              color: labelColor,
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    Widget buildSheetBody(
+      BuildContext sheetCtx,
+      ScrollControllerProvider? scrollProvider,
+    ) {
+      final bottomPad = isIOS ? outerSafeBottom : 0.0;
+      return ValueListenableBuilder<int>(
+        valueListenable: _categoriesVersion,
+        builder: (sheetCtx, _, _) => StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            final q = searchQuery.trim().toLowerCase();
+            final hasReal = _realCategories.isNotEmpty;
+            final groups = <({String title, List<({String en, String ar, IconData icon, int? id})> items})>[];
+            final ungrouped = <({String en, String ar, IconData icon, int? id})>[];
+
+            if (hasReal) {
+              final validGroupIds = _categoryGroups.map((g) => g.id).toSet();
+              for (final g in _categoryGroups) {
+                final groupMatches =
+                    q.isNotEmpty &&
+                    (g.localizedName(isAr).toLowerCase().contains(q) ||
+                        g.name.toLowerCase().contains(q));
+                final cats = _realCategories.where((c) {
+                  if (_categoryGroupMap[c.id] != g.id) return false;
+                  if (q.isEmpty || groupMatches) return true;
+                  return c.nameAr.toLowerCase().contains(q) ||
+                      c.nameEn.toLowerCase().contains(q);
+                }).map((c) {
+                  final meta = CategoryIconHelper.getMeta(
+                    c.id,
+                    isAr ? c.nameAr : c.nameEn,
+                  );
+                  return (
+                    en: c.nameEn,
+                    ar: c.nameAr,
+                    icon: meta.icon,
+                    id: c.id,
+                  );
+                }).toList();
+                if (cats.isNotEmpty) {
+                  groups.add((title: g.localizedName(isAr), items: cats));
+                }
+              }
+
+              for (final c in _realCategories) {
+                final gid = _categoryGroupMap[c.id];
+                final matches =
+                    q.isEmpty ||
+                    c.nameAr.toLowerCase().contains(q) ||
+                    c.nameEn.toLowerCase().contains(q);
+                if ((gid == null || !validGroupIds.contains(gid)) && matches) {
+                  final meta = CategoryIconHelper.getMeta(
+                    c.id,
+                    isAr ? c.nameAr : c.nameEn,
+                  );
+                  ungrouped.add((
+                    en: c.nameEn,
+                    ar: c.nameAr,
+                    icon: meta.icon,
+                    id: c.id,
+                  ));
+                }
+              }
+            } else {
+              for (final c in fallbackCategories) {
+                if (q.isEmpty ||
+                    c.$1.toLowerCase().contains(q) ||
+                    c.$2.toLowerCase().contains(q)) {
+                  ungrouped.add((en: c.$1, ar: c.$2, icon: c.$3, id: null));
+                }
+              }
+            }
+
+            final hasResults = groups.isNotEmpty || ungrouped.isNotEmpty;
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(20, isIOS ? 18 : 16, 20, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              context.l10n.category4,
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                color: labelColor,
+                              ),
+                            ),
+                          ),
+                          if (isIOS) const SizedBox(width: 48),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      AppAdaptiveSearchField(
+                        controller: searchCtrl,
+                        focusNode: searchFocus,
+                        placeholder: context.l10n.searchCategories,
+                        onChanged: (val) =>
+                            setSheetState(() => searchQuery = val),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    controller: scrollProvider?.controller,
+                    physics:
+                        scrollProvider?.physics ?? const BouncingScrollPhysics(),
+                    padding: EdgeInsets.fromLTRB(20, 4, 20, 28 + bottomPad),
+                    children: [
+                      if (!hasResults)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 40),
+                          child: Center(
+                            child: Text(
+                              context.l10n.noCategoriesFound,
+                              style: TextStyle(fontSize: 14, color: mutedColor),
+                            ),
+                          ),
+                        )
+                      else ...[
+                        for (final grp in groups) ...[
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(
+                              start: 6,
+                              bottom: 8,
+                              top: 6,
+                            ),
+                            child: Text(
+                              grp.title.toUpperCase(),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: isAr ? 0 : 0.6,
+                                color: mutedColor,
+                              ),
+                            ),
+                          ),
+                          buildCategoryCard(sheetCtx, grp.items),
+                          const SizedBox(height: 14),
+                        ],
+                        if (ungrouped.isNotEmpty) ...[
+                          if (groups.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                start: 6,
+                                bottom: 8,
+                                top: 6,
+                              ),
+                              child: Text(
+                                context.l10n.others.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: isAr ? 0 : 0.6,
+                                  color: mutedColor,
+                                ),
+                              ),
+                            ),
+                          buildCategoryCard(sheetCtx, ungrouped),
+                        ],
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    }
+
+    final parentDirection = Directionality.of(context);
+    try {
+      if (Platform.isIOS) {
+        return await GlassModalSheet.show<({String en, String ar, IconData icon})>(
+          context: context,
+          useRootNavigator: true,
+          platformViewBackdrop: false,
+          halfSize: 0.72,
+          fullSize: 0.90,
+          initialState: GlassSheetState.half,
+          topBorderRadius: 38,
+          fullTopBorderRadius: 38,
+          bottomMargin: 0,
+          bottomBorderRadius: 0,
+          fullBottomBorderRadius: 0,
+          showDragIndicator: true,
+          dragIndicatorColor: isDark
+              ? Colors.white.withValues(alpha: 0.35)
+              : const Color(0x33000000),
+          barrierColor:
+              isDark ? const Color(0x80000000) : const Color(0x33000000),
+          interactionScale: 1.0,
+          stretch: 0,
+          enableInteractionGlow: false,
+          enableSaturationGlow: false,
+          fillThreshold: 1.0,
+          expandedColor: sheetBg,
+          expandedDarkColor: sheetBg,
+          quality: GlassQuality.minimal,
+          settings: LiquidGlassSettings(
+            thickness: 0,
+            blur: 0,
+            glassColor: sheetBg,
+            chromaticAberration: 0,
+            lightIntensity: 0,
+            ambientStrength: 0,
+            fresnelStrength: 0,
+            refractiveIndex: 1,
+            saturation: 1,
+            glowIntensity: 0,
+            shadowElevation: 0,
+            whitenStrength: 0,
+            bodyMode: GlassBodyMode.clear,
+          ),
+          builder: (sheetCtx) => CupertinoUserInterfaceLevel(
+            data: CupertinoUserInterfaceLevelData.elevated,
+            child: Directionality(
+              textDirection: parentDirection,
+              child: Material(
+                type: MaterialType.transparency,
+                child: MediaQuery.removePadding(
+                  context: sheetCtx,
+                  removeBottom: true,
+                  child: Container(
+                    color: sheetBg,
+                    child: Stack(
+                      children: [
+                        buildSheetBody(
+                          sheetCtx,
+                          ScrollControllerProvider.of(sheetCtx),
+                        ),
+                        PositionedDirectional(
+                          top: 12,
+                          end: 16,
+                          child: GlassButton(
+                            width: 40,
+                            height: 40,
+                            shape: const LiquidOval(),
+                            useOwnLayer: true,
+                            quality: GlassQuality.premium,
+                            settings: isDark
+                                ? LiquidGlassSettings.ios27Dark
+                                : LiquidGlassSettings.ios27Light,
+                            onTap: () => Navigator.of(sheetCtx).pop(),
+                            icon: Icon(
+                              CupertinoIcons.xmark,
+                              size: 18,
+                              color: labelColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      return await showModalBottomSheet<({String en, String ar, IconData icon})>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: sheetBg,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        builder: (sheetCtx) => Directionality(
+          textDirection: parentDirection,
+          child: SizedBox(
+            height: MediaQuery.sizeOf(sheetCtx).height * 0.72,
+            child: buildSheetBody(sheetCtx, null),
+          ),
+        ),
+      );
+    } finally {
+      searchCtrl.dispose();
+      searchFocus.dispose();
+    }
+  }
+
   Future<T?> _showOptionPickerSheet<T>({
     required String title,
     required List<({T value, String label, String? subtitle, IconData icon})>
@@ -1281,26 +1779,62 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
     final isRtl =
         Directionality.of(context) == ui.TextDirection.rtl ||
         Localizations.localeOf(context).languageCode == 'ar';
-    final sheetBg = isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8);
-    final cardBg = isDark ? const Color(0xFF1C1C1E) : Colors.white;
-    final borderColor = isDark
-        ? Colors.white.withValues(alpha: 0.10)
-        : const Color(0xFFE5E7EB);
-    final mutedColor = isDark ? Colors.grey[400]! : const Color(0xFF71717A);
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final outerSafeBottom = MediaQuery.viewPaddingOf(context).bottom;
+    final highContrast = MediaQuery.highContrastOf(context);
+    final iosColorContext = context;
+    Color resolveSheetColor(
+      CupertinoDynamicColor color, {
+      required Color fallback,
+    }) {
+      if (!isIOS) return fallback;
+      final elevated = isDark
+          ? (highContrast
+                ? color.darkHighContrastElevatedColor
+                : color.darkElevatedColor)
+          : (highContrast ? color.highContrastElevatedColor : color.elevatedColor);
+      return elevated;
+    }
+
+    final sheetBg = resolveSheetColor(
+      CupertinoColors.systemGroupedBackground,
+      fallback: isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8),
+    );
+    final cardBg = resolveSheetColor(
+      CupertinoColors.secondarySystemGroupedBackground,
+      fallback: isDark ? const Color(0xFF1C1C1E) : Colors.white,
+    );
+    final iconBg = resolveSheetColor(
+      CupertinoColors.tertiarySystemGroupedBackground,
+      fallback: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.06),
+    );
+    final borderColor = resolveSheetColor(
+      CupertinoColors.separator,
+      fallback: isDark
+          ? Colors.white.withValues(alpha: 0.10)
+          : const Color(0xFFE5E7EB),
+    );
+    final labelColor = isIOS
+        ? resolveIosSystemColor(iosColorContext, CupertinoColors.label)
+        : (isDark ? Colors.white : const Color(0xFF09090B));
+    final mutedColor = isIOS
+        ? resolveIosSystemColor(iosColorContext, CupertinoColors.secondaryLabel)
+        : (isDark ? Colors.grey[400]! : const Color(0xFF71717A));
 
     Widget buildSheetBody(
       BuildContext sheetCtx,
       ScrollControllerProvider? scrollProvider,
     ) {
-      final isIOS = Platform.isIOS;
+      final bottomPad = isIOS ? outerSafeBottom : 0.0;
       return SingleChildScrollView(
         controller: scrollProvider?.controller,
         physics: scrollProvider?.physics ?? const BouncingScrollPhysics(),
         padding: EdgeInsets.fromLTRB(
           20,
-          isIOS ? 20 : 16,
+          isIOS ? 18 : 16,
           20,
-          28 + (isIOS ? MediaQuery.paddingOf(sheetCtx).bottom : 0),
+          28 + bottomPad,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1313,19 +1847,22 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w800,
-                      color: isDark ? Colors.white : Colors.black,
+                      letterSpacing: -0.3,
+                      color: labelColor,
                     ),
                   ),
                 ),
                 if (isIOS) const SizedBox(width: 48),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             Container(
               decoration: BoxDecoration(
                 color: cardBg,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: borderColor),
+                border: (!isIOS || highContrast)
+                    ? Border.all(color: borderColor)
+                    : null,
               ),
               clipBehavior: Clip.antiAlias,
               child: Column(
@@ -1333,10 +1870,13 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                   for (int i = 0; i < options.length; i++) ...[
                     if (i > 0)
                       Divider(
-                        height: 1,
-                        indent: isRtl ? 0 : 58,
-                        endIndent: isRtl ? 58 : 0,
-                        color: borderColor.withValues(alpha: 0.7),
+                        height: isIOS ? 0.5 : 1,
+                        thickness: isIOS ? 0.5 : null,
+                        indent: isRtl ? 0 : 60,
+                        endIndent: isRtl ? 60 : 0,
+                        color: isIOS
+                            ? borderColor
+                            : borderColor.withValues(alpha: 0.7),
                       ),
                     InkWell(
                       onTap: () {
@@ -1354,16 +1894,13 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                               width: 34,
                               height: 34,
                               decoration: BoxDecoration(
-                                color: (isDark ? Colors.white : Colors.black)
-                                    .withValues(alpha: 0.06),
+                                color: iconBg,
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Icon(
                                 options[i].icon,
                                 size: 18,
-                                color: isDark
-                                    ? Colors.white70
-                                    : const Color(0xFF18181B),
+                                color: labelColor,
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -1376,9 +1913,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                                     style: TextStyle(
                                       fontSize: 15,
                                       fontWeight: FontWeight.w600,
-                                      color: isDark
-                                          ? Colors.white
-                                          : const Color(0xFF09090B),
+                                      color: labelColor,
                                     ),
                                   ),
                                   if (options[i].subtitle != null) ...[
@@ -1396,11 +1931,11 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                             ),
                             if (options[i].value == selectedValue)
                               Icon(
-                                Icons.check_circle_rounded,
+                                isIOS
+                                    ? CupertinoIcons.check_mark_circled_solid
+                                    : Icons.check_circle_rounded,
                                 size: 20,
-                                color: isDark
-                                    ? Colors.white
-                                    : const Color(0xFF09090B),
+                                color: labelColor,
                               ),
                           ],
                         ),
@@ -1417,11 +1952,16 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
 
     final parentDirection = Directionality.of(context);
     if (Platform.isIOS) {
+      final hasSubtitle = options.any((o) => o.subtitle != null);
+      final estimatedHeight =
+          120.0 + options.length * (hasSubtitle ? 70.0 : 60.0) + outerSafeBottom;
+      final screenHeight = MediaQuery.sizeOf(context).height;
+      final targetHalfSize = (estimatedHeight / screenHeight).clamp(0.32, 0.72);
       return GlassModalSheet.show<T>(
         context: context,
         useRootNavigator: true,
         platformViewBackdrop: false,
-        halfSize: 0.56,
+        halfSize: targetHalfSize,
         fullSize: 0.85,
         initialState: GlassSheetState.half,
         topBorderRadius: 38,
@@ -1440,14 +1980,13 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
         enableInteractionGlow: false,
         enableSaturationGlow: false,
         fillThreshold: 1.0,
-        expandedColor: const Color(0xFFF7F8F8),
-        expandedDarkColor: const Color(0xFF16161A),
+        expandedColor: sheetBg,
+        expandedDarkColor: sheetBg,
         quality: GlassQuality.minimal,
         settings: LiquidGlassSettings(
           thickness: 0,
           blur: 0,
-          glassColor:
-              isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8),
+          glassColor: sheetBg,
           chromaticAberration: 0,
           lightIntensity: 0,
           ambientStrength: 0,
@@ -1459,42 +1998,45 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
           whitenStrength: 0,
           bodyMode: GlassBodyMode.clear,
         ),
-        builder: (sheetCtx) => Directionality(
-          textDirection: parentDirection,
-          child: Material(
-            type: MaterialType.transparency,
-            child: MediaQuery.removePadding(
-              context: sheetCtx,
-              removeBottom: true,
-              child: Container(
-                color: sheetBg,
-                child: Stack(
-                  children: [
-                    buildSheetBody(
-                      sheetCtx,
-                      ScrollControllerProvider.of(sheetCtx),
-                    ),
-                    PositionedDirectional(
-                      top: 12,
-                      end: 16,
-                      child: GlassButton(
-                        width: 40,
-                        height: 40,
-                        shape: const LiquidOval(),
-                        useOwnLayer: true,
-                        quality: GlassQuality.premium,
-                        settings: isDark
-                            ? LiquidGlassSettings.ios27Dark
-                            : LiquidGlassSettings.ios27Light,
-                        onTap: () => Navigator.of(sheetCtx).pop(),
-                        icon: Icon(
-                          CupertinoIcons.xmark,
-                          size: 18,
-                          color: isDark ? Colors.white : const Color(0xFF09090B),
+        builder: (sheetCtx) => CupertinoUserInterfaceLevel(
+          data: CupertinoUserInterfaceLevelData.elevated,
+          child: Directionality(
+            textDirection: parentDirection,
+            child: Material(
+              type: MaterialType.transparency,
+              child: MediaQuery.removePadding(
+                context: sheetCtx,
+                removeBottom: true,
+                child: Container(
+                  color: sheetBg,
+                  child: Stack(
+                    children: [
+                      buildSheetBody(
+                        sheetCtx,
+                        ScrollControllerProvider.of(sheetCtx),
+                      ),
+                      PositionedDirectional(
+                        top: 12,
+                        end: 16,
+                        child: GlassButton(
+                          width: 40,
+                          height: 40,
+                          shape: const LiquidOval(),
+                          useOwnLayer: true,
+                          quality: GlassQuality.premium,
+                          settings: isDark
+                              ? LiquidGlassSettings.ios27Dark
+                              : LiquidGlassSettings.ios27Light,
+                          onTap: () => Navigator.of(sheetCtx).pop(),
+                          icon: Icon(
+                            CupertinoIcons.xmark,
+                            size: 18,
+                            color: labelColor,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1567,14 +2109,29 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
     final isDark = widget.isDarkMode;
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final isRtl = Directionality.of(context) == ui.TextDirection.rtl || isAr;
-    final isIOS = Platform.isIOS;
     final scrollProvider = ScrollControllerProvider.of(context);
-    final sheetBg = isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8);
-    final cardBg = isDark ? const Color(0xFF1C1C1E) : Colors.white;
-    final borderColor = isDark
-        ? Colors.white.withValues(alpha: 0.10)
-        : const Color(0xFFE5E7EB);
-    final mutedColor = isDark ? Colors.grey[400]! : const Color(0xFF71717A);
+    final isIOS =
+        Platform.isIOS || Theme.of(context).platform == TargetPlatform.iOS;
+    final sheetBg = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.systemGroupedBackground,
+          )
+        : (isDark ? const Color(0xFF16161A) : const Color(0xFFF7F8F8));
+    final cardBg = isIOS
+        ? resolveIosSystemColor(
+            context,
+            CupertinoColors.secondarySystemGroupedBackground,
+          )
+        : (isDark ? const Color(0xFF1C1C1E) : Colors.white);
+    final borderColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.separator)
+        : (isDark
+              ? Colors.white.withValues(alpha: 0.10)
+              : const Color(0xFFE5E7EB));
+    final mutedColor = isIOS
+        ? resolveIosSystemColor(context, CupertinoColors.secondaryLabel)
+        : (isDark ? Colors.grey[400]! : const Color(0xFF71717A));
 
     final trimmed = _query.trim().toLowerCase();
     final isSearching = trimmed.isNotEmpty;
@@ -1609,7 +2166,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                     ),
                   ),
                 Text(
-                  isAr ? 'إضافة اشتراك' : 'Add a subscription',
+                  context.l10n.addASubscription,
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
@@ -1637,7 +2194,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                 color: isDark ? Colors.white : Colors.black,
               ),
               decoration: InputDecoration(
-                hintText: isAr ? 'ابحث عن خدمة...' : 'Search services...',
+                hintText: context.l10n.searchServices,
                 hintStyle: TextStyle(color: mutedColor, fontSize: 14.5),
                 prefixIcon: Icon(
                   Icons.search_rounded,
@@ -1701,7 +2258,9 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                     decoration: BoxDecoration(
                       color: cardBg,
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: borderColor),
+                      border: (!isIOS || MediaQuery.highContrastOf(context))
+                          ? Border.all(color: borderColor)
+                          : null,
                     ),
                     child: Row(
                       children: [
@@ -1725,7 +2284,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                isAr ? 'اشتراك مخصص' : 'Custom Subscription',
+                                context.l10n.customSubscription,
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
@@ -1734,9 +2293,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                isAr
-                                    ? 'أضف أي خدمة يدويًا'
-                                    : 'Add any service manually',
+                                context.l10n.addAnyServiceManually,
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   color: mutedColor,
@@ -1763,9 +2320,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                     padding: const EdgeInsets.symmetric(vertical: 32),
                     child: Center(
                       child: Text(
-                        isAr
-                            ? 'لا توجد خدمات مطابقة'
-                            : 'No matching services found',
+                        context.l10n.noMatchingServicesFound,
                         style: TextStyle(fontSize: 13.5, color: mutedColor),
                       ),
                     ),
@@ -1774,7 +2329,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                   _buildGrid(filtered, isDark),
               ] else if (!_browseAll) ...[
                 Text(
-                  isAr ? 'الأكثر شيوعًا' : 'POPULAR',
+                  context.l10n.popular3,
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,
@@ -1804,13 +2359,15 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                     decoration: BoxDecoration(
                       color: cardBg,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: borderColor),
+                      border: (!isIOS || MediaQuery.highContrastOf(context))
+                          ? Border.all(color: borderColor)
+                          : null,
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          isAr ? 'تصفح كل الخدمات' : 'Browse all services',
+                          context.l10n.browseAllServices,
                           style: TextStyle(
                             fontSize: 14.5,
                             fontWeight: FontWeight.w700,
@@ -2208,7 +2765,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          isAr ? 'اشتراك متكرر' : 'Recurring subscription',
+                          context.l10n.recurringSubscription,
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w500,
@@ -2219,7 +2776,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                         Text(
                           trimmedName.isNotEmpty
                               ? trimmedName
-                              : (isAr ? 'اشتراك مخصص' : 'Custom Subscription'),
+                              : (context.l10n.customSubscription),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 19,
@@ -2232,7 +2789,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          isAr ? 'اشتراك متكرر' : 'Recurring subscription',
+                          context.l10n.recurringSubscription,
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w500,
@@ -2262,7 +2819,11 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                                 decoration: BoxDecoration(
                                   color: subtleFill,
                                   borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: borderColor),
+                                  border:
+                                      (!isIOS ||
+                                          MediaQuery.highContrastOf(context))
+                                      ? Border.all(color: borderColor)
+                                      : null,
                                 ),
                                 child: Icon(
                                   _customIcon,
@@ -2281,9 +2842,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
-                                  isAr
-                                      ? 'اضغط لتغيير الأيقونة'
-                                      : 'Tap to change icon',
+                                  context.l10n.tapToChangeIcon,
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
@@ -2302,7 +2861,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                 const SizedBox(height: 18),
 
                 if (_isCustomService) ...[
-                  sectionCaption(isAr ? 'اسم الخدمة' : 'SERVICE NAME'),
+                  sectionCaption(context.l10n.serviceName),
                   Container(
                     padding: isIOS
                         ? const EdgeInsets.symmetric(
@@ -2323,9 +2882,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                             onChanged: (_) => setState(() {}),
                             padding: EdgeInsets.zero,
                             decoration: const BoxDecoration(),
-                            placeholder: isAr
-                                ? 'مثال: الجيم، الإنترنت، نتفليكس'
-                                : 'e.g., Gym, Internet, Netflix',
+                            placeholder: context.l10n.eGGymInternetNetflix,
                             placeholderStyle: TextStyle(
                               color: mutedColor,
                               fontSize: 14.5,
@@ -2347,9 +2904,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                               color: isDark ? Colors.white : Colors.black,
                             ),
                             decoration: InputDecoration(
-                              hintText: isAr
-                                  ? 'مثال: الجيم، الإنترنت، نتفليكس'
-                                  : 'e.g., Gym, Internet, Netflix',
+                              hintText: context.l10n.eGGymInternetNetflix,
                               hintStyle: TextStyle(
                                 color: mutedColor,
                                 fontSize: 14.5,
@@ -2371,13 +2926,15 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                   decoration: BoxDecoration(
                     color: cardBg,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: borderColor),
+                    border: (!isIOS || MediaQuery.highContrastOf(context))
+                        ? Border.all(color: borderColor)
+                        : null,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        isAr ? 'المبلغ' : 'AMOUNT',
+                        context.l10n.amount,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -2527,7 +3084,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                 const SizedBox(height: 18),
 
                 // Billing Cycle Segmented Control
-                sectionCaption(isAr ? 'دورية الدفع' : 'BILLING CYCLE'),
+                sectionCaption(context.l10n.billingCycle),
                 buildSegmented(
                   items: [
                     for (final c in cycles) (c.$1, isAr ? c.$3 : c.$2),
@@ -2543,7 +3100,9 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                   decoration: BoxDecoration(
                     color: cardBg,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: borderColor),
+                    border: (!isIOS || MediaQuery.highContrastOf(context))
+                        ? Border.all(color: borderColor)
+                        : null,
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: Column(
@@ -2551,7 +3110,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                       Builder(
                         builder: (rowCtx) => groupedRow(
                           icon: Icons.calendar_today_rounded,
-                          label: isAr ? 'التجديد القادم' : 'Next renewal',
+                          label: context.l10n.nextRenewal,
                           trailing: Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -2576,19 +3135,24 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                         ),
                       ),
                       Divider(
-                        height: 1,
+                        height: isIOS ? 0.5 : 1,
+                        thickness: isIOS ? 0.5 : null,
                         indent: isRtl ? 0 : 58,
                         endIndent: isRtl ? 58 : 0,
-                        color: borderColor.withValues(alpha: 0.7),
+                        color: isIOS
+                            ? borderColor
+                            : borderColor.withValues(alpha: 0.7),
                       ),
                       groupedRow(
-                        icon: categories
-                            .firstWhere(
-                              (c) => c.$1 == _categoryEn,
-                              orElse: () => categories.first,
-                            )
-                            .$3,
-                        label: isAr ? 'التصنيف' : 'Category',
+                        icon:
+                            _selectedCategoryIcon ??
+                            categories
+                                .firstWhere(
+                                  (c) => c.$1 == _categoryEn,
+                                  orElse: () => categories.first,
+                                )
+                                .$3,
+                        label: context.l10n.category3,
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -2609,47 +3173,40 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                           ],
                         ),
                         onTap: () async {
-                          final picked =
-                              await _showOptionPickerSheet<(String, String)>(
-                                title: isAr ? 'اختر التصنيف' : 'Category',
-                                isDark: isDark,
-                                selectedValue: (_categoryEn, _categoryAr),
-                                options: [
-                                  for (final cat in categories)
-                                    (
-                                      value: (cat.$1, cat.$2),
-                                      label: isAr ? cat.$2 : cat.$1,
-                                      subtitle: null,
-                                      icon: cat.$3,
-                                    ),
-                                ],
-                              );
+                          final picked = await _showGroupedCategoryPickerSheet(
+                            isDark: isDark,
+                            fallbackCategories: categories,
+                          );
                           if (picked != null && mounted) {
                             setState(() {
-                              _categoryEn = picked.$1;
-                              _categoryAr = picked.$2;
+                              _categoryEn = picked.en;
+                              _categoryAr = picked.ar;
+                              _selectedCategoryIcon = picked.icon;
                             });
                           }
                         },
                       ),
                       if (spendableAccounts.isNotEmpty) ...[
                         Divider(
-                          height: 1,
+                          height: isIOS ? 0.5 : 1,
+                          thickness: isIOS ? 0.5 : null,
                           indent: isRtl ? 0 : 58,
                           endIndent: isRtl ? 58 : 0,
-                          color: borderColor.withValues(alpha: 0.7),
+                          color: isIOS
+                              ? borderColor
+                              : borderColor.withValues(alpha: 0.7),
                         ),
                         groupedRow(
                           icon:
                               selectedAccount?.icon ??
                               Icons.account_balance_wallet_rounded,
-                          label: isAr ? 'حساب الدفع' : 'Payment account',
+                          label: context.l10n.paymentAccount,
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
                                 selectedAccount?.name ??
-                                    (isAr ? 'الحساب الرئيسي' : 'Main Account'),
+                                    (context.l10n.mainAccount),
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
@@ -2669,7 +3226,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                           ),
                           onTap: () async {
                             final picked = await _showOptionPickerSheet<String>(
-                              title: isAr ? 'حساب الدفع' : 'Payment account',
+                              title: context.l10n.paymentAccount,
                               isDark: isDark,
                               selectedValue: selectedAccount?.id ?? '',
                               options: [
@@ -2696,11 +3253,11 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                 const SizedBox(height: 18),
 
                 // Recording Mode Segmented Control
-                sectionCaption(isAr ? 'طريقة التسجيل' : 'RECORDING MODE'),
+                sectionCaption(context.l10n.recordingMode),
                 buildSegmented(
                   items: [
-                    ('me', isAr ? 'يدوي (أنا)' : 'Manual (Me)'),
-                    ('auto', isAr ? 'إضافة تلقائية' : 'Auto-add'),
+                    ('me', context.l10n.manualMe),
+                    ('auto', context.l10n.autoAdd),
                   ],
                   selectedId: _whoAdds,
                   onSelected: (val) => setState(() => _whoAdds = val),
@@ -2709,12 +3266,8 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                   padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
                   child: Text(
                     _whoAdds == 'me'
-                        ? (isAr
-                              ? 'تؤكد كل تجديد يدويًا؛ لا يُخصم شيء تلقائيًا.'
-                              : 'You confirm each renewal manually; nothing is deducted automatically.')
-                        : (isAr
-                              ? 'يُضاف تلقائيًا كمصروف في كل موعد تجديد.'
-                              : 'Automatically recorded on each renewal date.'),
+                        ? (context.l10n.youConfirmEachRenewalManually)
+                        : (context.l10n.automaticallyRecordedOnEachRenewal),
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.35,
@@ -2741,9 +3294,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                       color: isDark ? Colors.white : Colors.black,
                     ),
                     decoration: InputDecoration(
-                      hintText: isAr
-                          ? 'ملاحظات (اختياري)...'
-                          : 'Notes (optional)...',
+                      hintText: context.l10n.notesOptional2,
                       hintStyle: TextStyle(color: mutedColor, fontSize: 14),
                       border: InputBorder.none,
                       contentPadding: const EdgeInsets.all(14),
@@ -2815,7 +3366,7 @@ class _ServicePickerContentState extends State<_ServicePickerContent> {
                       ),
                     ),
                     child: Text(
-                      isAr ? 'إضافة الاشتراك' : 'Add subscription',
+                      context.l10n.addSubscription,
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,

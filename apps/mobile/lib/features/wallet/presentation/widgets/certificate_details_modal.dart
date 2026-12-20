@@ -22,6 +22,7 @@ import 'package:my_wallet/features/wallet/presentation/screens/add_account_scree
 import 'package:my_wallet/features/wallet/presentation/screens/home_tab.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/credit_card_details_modal.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
+import 'package:my_wallet/core/extensions/context_extensions.dart';
 
 class CertificateDetailsModal {
   static Future<void> show(
@@ -263,15 +264,15 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
   String _frequencyLabel(String freq, bool isAr) {
     switch (freq) {
       case 'weekly':
-        return isAr ? 'أسبوعي' : 'Weekly';
+        return context.l10n.weekly;
       case 'quarterly':
-        return isAr ? 'ربع سنوي' : 'Quarterly';
+        return context.l10n.quarterly;
       case 'semi_annual':
-        return isAr ? 'نصف سنوي' : 'Semi-annual';
+        return context.l10n.semiAnnual;
       case 'annual':
-        return isAr ? 'سنوي' : 'Annual';
+        return context.l10n.annual;
       default:
-        return isAr ? 'شهري' : 'Monthly';
+        return context.l10n.monthly3;
     }
   }
 
@@ -662,9 +663,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
     if (wallets.isEmpty) {
       MessageService.showError(
         context: context,
-        message: isAr
-            ? 'أضف حساباً نقدياً أو بنكياً أولاً لاستلام العائد.'
-            : 'Add a cash, bank, or e-wallet account first.',
+        message: context.l10n.addACashBankOrE2,
       );
       return;
     }
@@ -723,25 +722,23 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
               : const Color(0xFF8E8E93);
           final dividerColor = isDark
               ? Colors.white.withValues(alpha: 0.08)
-              : const Color(0xFFF1F3F5);
+              : Colors.black.withValues(alpha: 0.08);
           final isCross =
               selectedDeposit.currency.toUpperCase() !=
               d.currency.toUpperCase();
 
           return _buildSheetShell(
             sheetCtx: dlgCtx,
-            title: isAr ? 'تسجيل عائد الشهادة' : 'Record income',
+            title: context.l10n.recordIncome4,
             submitting: submitting,
             primaryKey: const ValueKey('cert_record_submit_btn'),
-            primaryLabel: isAr ? 'تسجيل العائد' : 'Record income',
+            primaryLabel: context.l10n.recordIncome5,
             onPrimary: () async {
               final amount = MoneyFormatter.parse(amtCtrl.text);
               if (amount == null || amount <= 0) {
                 MessageService.showError(
                   context: dlgCtx,
-                  message: isAr
-                      ? 'أدخل مبلغاً صحيحاً.'
-                      : 'Enter a valid amount.',
+                  message: context.l10n.enterAValidAmount,
                 );
                 return;
               }
@@ -778,7 +775,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(20),
-                    border: isIOS ? Border.all(color: borderColor) : null,
+                    border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: borderColor) : null,
                   ),
                   child: Column(
                     children: [
@@ -833,7 +830,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                   decoration: BoxDecoration(
                     color: cardColor,
                     borderRadius: BorderRadius.circular(20),
-                    border: isIOS ? Border.all(color: borderColor) : null,
+                    border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: borderColor) : null,
                   ),
                   child: Column(
                     children: [
@@ -844,7 +841,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                             : Icons.account_balance_wallet_outlined,
                         iconBg: const Color(0xFF16A34A).withValues(alpha: 0.12),
                         iconColor: const Color(0xFF16A34A),
-                        label: isAr ? 'حساب الاستلام' : 'Deposit account',
+                        label: context.l10n.depositAccount2,
                         value:
                             '${selectedDeposit.name} (${selectedDeposit.currency})',
                         onTap: () async {
@@ -856,9 +853,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                                   selectedDeposit.id,
                                 ),
                                 isAr: isAr,
-                                title: isAr
-                                    ? 'حساب الاستلام'
-                                    : 'Deposit account',
+                                title: context.l10n.depositAccount2,
                               );
                           if (result != null &&
                               result.picked &&
@@ -871,7 +866,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                         },
                       ),
                       if (isCross) ...[
-                        Divider(height: 1, color: dividerColor),
+                        Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                         Padding(
                           padding: const EdgeInsets.all(14),
                           child: _buildLabeledInput(
@@ -887,15 +882,13 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                           ),
                         ),
                       ],
-                      Divider(height: 1, color: dividerColor),
+                      Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                       Padding(
                         padding: const EdgeInsets.all(14),
                         child: _buildLabeledInput(
                           context: ctx,
-                          label: isAr ? 'ملاحظة (اختياري)' : 'Note (optional)',
-                          hintText: isAr
-                              ? 'مثال: عائد شهر ديسمبر'
-                              : 'e.g. December payout',
+                          label: context.l10n.noteOptional3,
+                          hintText: context.l10n.eGDecemberPayout,
                           controller: noteCtrl,
                         ),
                       ),
@@ -942,17 +935,17 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
               : Colors.black.withValues(alpha: 0.05);
           final dividerColor = isDark
               ? Colors.white.withValues(alpha: 0.08)
-              : const Color(0xFFF1F3F5);
+              : Colors.black.withValues(alpha: 0.08);
           final isCross =
               selectedDeposit.currency.toUpperCase() !=
               d.currency.toUpperCase();
 
           return _buildSheetShell(
             sheetCtx: dlgCtx,
-            title: isAr ? 'تعديل العائد' : 'Edit income',
+            title: context.l10n.editIncome,
             submitting: submitting,
             primaryKey: const ValueKey('cert_edit_payout_save_btn'),
-            primaryLabel: isAr ? 'حفظ' : 'Save',
+            primaryLabel: context.l10n.save,
             onPrimary: () async {
               final amt = MoneyFormatter.parse(amtCtrl.text);
               if (amt == null || amt <= 0) return;
@@ -988,7 +981,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
               decoration: BoxDecoration(
                 color: cardColor,
                 borderRadius: BorderRadius.circular(20),
-                border: isIOS ? Border.all(color: borderColor) : null,
+                border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: borderColor) : null,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1000,7 +993,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                         : Icons.account_balance_wallet_outlined,
                     iconBg: const Color(0xFF16A34A).withValues(alpha: 0.12),
                     iconColor: const Color(0xFF16A34A),
-                    label: isAr ? 'حساب الاستلام' : 'Deposit account',
+                    label: context.l10n.depositAccount2,
                     value:
                         '${selectedDeposit.name} (${selectedDeposit.currency})',
                     onTap: () async {
@@ -1010,7 +1003,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                             wallets: wallets,
                             selectedAccountId: int.tryParse(selectedDeposit.id),
                             isAr: isAr,
-                            title: isAr ? 'حساب الاستلام' : 'Deposit account',
+                            title: context.l10n.depositAccount2,
                           );
                       if (result != null &&
                           result.picked &&
@@ -1019,7 +1012,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                       }
                     },
                   ),
-                  Divider(height: 1, color: dividerColor),
+                  Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                   Padding(
                     padding: const EdgeInsets.all(14),
                     child: Column(
@@ -1043,7 +1036,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                           const SizedBox(height: 12),
                           _buildLabeledInput(
                             context: ctx,
-                            label: isAr ? 'سعر الصرف' : 'Exchange rate',
+                            label: context.l10n.exchangeRate,
                             controller: rateCtrl,
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
@@ -1053,7 +1046,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                         const SizedBox(height: 12),
                         _buildLabeledInput(
                           context: ctx,
-                          label: isAr ? 'ملاحظة' : 'Note',
+                          label: context.l10n.note,
                           controller: noteCtrl,
                         ),
                       ],
@@ -1112,7 +1105,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
               : const Color(0xFF8E8E93);
           final dividerColor = isDark
               ? Colors.white.withValues(alpha: 0.08)
-              : const Color(0xFFF1F3F5);
+              : Colors.black.withValues(alpha: 0.08);
           final freqIdx = freqValues.indexOf(frequency).clamp(0, 4);
           final selectedDeposit = wallets
               .where((w) => int.tryParse(w.id) == depositId)
@@ -1120,10 +1113,10 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
 
           return _buildSheetShell(
             sheetCtx: dlgCtx,
-            title: isAr ? 'إعدادات العائد الدوري' : 'Yield & schedule',
+            title: context.l10n.yieldSchedule,
             submitting: saving,
             primaryKey: const ValueKey('cert_settings_save_btn'),
-            primaryLabel: isAr ? 'حفظ' : 'Save',
+            primaryLabel: context.l10n.save,
             onPrimary: () async {
               final newRate = double.tryParse(
                 rateCtrl.text.trim().replaceAll(',', ''),
@@ -1161,7 +1154,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
               decoration: BoxDecoration(
                 color: cardColor,
                 borderRadius: BorderRadius.circular(20),
-                border: isIOS ? Border.all(color: borderColor) : null,
+                border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: borderColor) : null,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1175,9 +1168,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                         _buildLabeledInput(
                           context: ctx,
                           fieldKey: const ValueKey('cert_settings_rate_field'),
-                          label: isAr
-                              ? 'النسبة السنوية (%)'
-                              : 'Annual yield rate (%)',
+                          label: context.l10n.annualYieldRate,
                           controller: rateCtrl,
                           autofocus: true,
                           keyboardType: const TextInputType.numberWithOptions(
@@ -1187,7 +1178,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                         ),
                         const SizedBox(height: 14),
                         Text(
-                          isAr ? 'دورية الصرف' : 'Payout frequency',
+                          context.l10n.payoutFrequency,
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
@@ -1259,7 +1250,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                     ),
                   ),
                   if (wallets.isNotEmpty) ...[
-                    Divider(height: 1, color: dividerColor),
+                    Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                     _buildSelectorRow(
                       context: ctx,
                       icon: isIOS
@@ -1267,10 +1258,10 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                           : Icons.account_balance_wallet_outlined,
                       iconBg: const Color(0xFF16A34A).withValues(alpha: 0.12),
                       iconColor: const Color(0xFF16A34A),
-                      label: isAr ? 'حساب الاستلام' : 'Deposit account',
+                      label: context.l10n.depositAccount2,
                       value: selectedDeposit.isNotEmpty
                           ? '${selectedDeposit.first.name} (${selectedDeposit.first.currency})'
-                          : (isAr ? 'اختر الحساب' : 'Select account'),
+                          : (context.l10n.selectAccount2),
                       onTap: () async {
                         final result =
                             await CreditCardDetailsModal.showAccountPickerSheet(
@@ -1278,7 +1269,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                               wallets: wallets,
                               selectedAccountId: depositId,
                               isAr: isAr,
-                              title: isAr ? 'حساب الاستلام' : 'Deposit account',
+                              title: context.l10n.depositAccount2,
                             );
                         if (result != null &&
                             result.picked &&
@@ -1290,7 +1281,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                       },
                     ),
                   ],
-                  Divider(height: 1, color: dividerColor),
+                  Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -1300,7 +1291,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                       children: [
                         Expanded(
                           child: Text(
-                            isAr ? 'إضافة العائد تلقائياً' : 'Auto-add income',
+                            context.l10n.autoAddIncome,
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
@@ -1318,7 +1309,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                       ],
                     ),
                   ),
-                  Divider(height: 1, color: dividerColor),
+                  Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
@@ -1328,7 +1319,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                       children: [
                         Expanded(
                           child: Text(
-                            isAr ? 'تحديد تاريخ انتهاء' : 'Set an end date',
+                            context.l10n.setAnEndDate,
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
@@ -1347,7 +1338,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                     ),
                   ),
                   if (hasEndDate) ...[
-                    Divider(height: 1, color: dividerColor),
+                    Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                     Builder(
                       builder: (anchorCtx) => _buildSelectorRow(
                         context: anchorCtx,
@@ -1356,9 +1347,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                             : Icons.flag_outlined,
                         iconBg: const Color(0xFFD97706).withValues(alpha: 0.12),
                         iconColor: const Color(0xFFD97706),
-                        label: isAr
-                            ? 'تاريخ انتهاء الشهادة'
-                            : 'Maturity / end date',
+                        label: context.l10n.maturityEndDate,
                         value: DateFormat('yyyy-MM-dd').format(maturityDate),
                         onTap: () async {
                           final minDate = d.startedDate ?? DateTime(2015);
@@ -1406,19 +1395,17 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
     if (Platform.isIOS) {
       await NeoAlertDialog.show(
         context: context,
-        title: isAr ? 'إيقاف العائد الدوري؟' : 'Delete Subscription?',
-        message: isAr
-            ? 'سيتم إيقاف جدولة العائد الدوري فقط، مع بقاء الشهادة وأصل مبلغها وسجل الدفعات السابقة كما هي.'
-            : 'This stops the recurring yield schedule only. Your certificate, principal balance, and past payment history remain untouched.',
+        title: context.l10n.deleteSubscription2,
+        message: context.l10n.thisStopsTheRecurringYieldSchedule,
         isDark: isDark,
         actions: [
           NeoDialogAction(
-            title: isAr ? 'إيقاف الجدول' : 'Delete Subscription',
+            title: context.l10n.deleteSubscription3,
             role: NeoDialogActionRole.destructive,
             onPressed: () => confirmed = true,
           ),
           NeoDialogAction(
-            title: isAr ? 'إلغاء' : 'Cancel',
+            title: context.l10n.cancel,
             role: NeoDialogActionRole.cancel,
             onPressed: () {},
           ),
@@ -1428,16 +1415,14 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
       final res = await showDialog<bool>(
         context: context,
         builder: (dlgCtx) => AlertDialog(
-          title: Text(isAr ? 'إيقاف العائد الدوري؟' : 'Delete Subscription?'),
+          title: Text(context.l10n.deleteSubscription2),
           content: Text(
-            isAr
-                ? 'سيتم إيقاف جدولة العائد الدوري فقط، مع بقاء الشهادة وأصل مبلغها وسجل الدفعات السابقة كما هي.'
-                : 'This stops the recurring yield schedule only. Your certificate, principal balance, and past payment history remain untouched.',
+            context.l10n.thisStopsTheRecurringYieldSchedule,
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dlgCtx, false),
-              child: Text(isAr ? 'إلغاء' : 'Cancel'),
+              child: Text(context.l10n.cancel),
             ),
             FilledButton(
               key: const ValueKey('cert_confirm_delete_sub_btn'),
@@ -1445,7 +1430,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                 backgroundColor: const Color(0xFFEF4444),
               ),
               onPressed: () => Navigator.pop(dlgCtx, true),
-              child: Text(isAr ? 'إيقاف الجدول' : 'Delete Subscription'),
+              child: Text(context.l10n.deleteSubscription3),
             ),
           ],
         ),
@@ -1472,7 +1457,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
         : Colors.black.withValues(alpha: 0.05);
     final dividerColor = isDark
         ? Colors.white.withValues(alpha: 0.08)
-        : const Color(0xFFF1F3F5);
+        : Colors.black.withValues(alpha: 0.08);
     final mutedColor = isDark ? Colors.grey[400]! : const Color(0xFF8E8E93);
     final fieldFill = isDark
         ? const Color(0xFF2C2C2E)
@@ -1593,9 +1578,9 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                     () {
                       final ts = _lastUpdatedAt?.toLocal();
                       final label = ts != null
-                          ? DateFormat('d MMM, h:mm a', isAr ? 'ar' : 'en')
+                          ? DateFormat('d MMM, h:mm a', context.l10n.en)
                               .format(ts)
-                          : (isAr ? 'غير معروف' : 'Unknown');
+                          : (context.l10n.unknownLabel);
                       return isAr
                           ? 'وضع عدم الاتصال · آخر تحديث: $label'
                           : 'Offline · Last updated: $label';
@@ -1618,7 +1603,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
             decoration: BoxDecoration(
               color: cardColor,
               shape: BoxShape.circle,
-              border: isIOS ? Border.all(color: cardBorderColor) : null,
+              border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
             ),
             alignment: Alignment.center,
             child: Icon(
@@ -1674,7 +1659,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
               alignment: WrapAlignment.center,
               children: [
                 Text(
-                  '${isAr ? 'النسبة' : 'Rate'}: ${d.annualYieldRate.toStringAsFixed(2)}%',
+                  '${context.l10n.rate}: ${d.annualYieldRate.toStringAsFixed(2)}%',
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
@@ -1684,7 +1669,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                   ),
                 ),
                 Text(
-                  '· ${isAr ? 'متوقع' : 'Expected'}: +${MoneyFormatter.format(d.expectedPayoutPerPeriod)} ${d.currency}',
+                  '· ${context.l10n.expected}: +${MoneyFormatter.format(d.expectedPayoutPerPeriod)} ${d.currency}',
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
@@ -1705,7 +1690,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
           decoration: BoxDecoration(
             color: cardColor,
             borderRadius: BorderRadius.circular(18),
-            border: isIOS ? Border.all(color: cardBorderColor) : null,
+            border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
           ),
           child: Row(
             children: [
@@ -1713,7 +1698,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                 child: Column(
                   children: [
                     Text(
-                      isAr ? 'الموعد القادم' : 'Next payout',
+                      context.l10n.nextPayout,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
@@ -1723,12 +1708,12 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                     const SizedBox(height: 3),
                     Text(
                       d.isDueToday
-                          ? (isAr ? 'مستحق اليوم' : 'Due today')
+                          ? (context.l10n.dueToday3)
                           : d.isMatured
-                          ? (isAr ? 'منتهية' : 'Matured')
+                          ? (context.l10n.matured)
                           : (d.subscriptionActive && d.nextExpectedDate != null
                                 ? shortDateFmt.format(d.nextExpectedDate!)
-                                : (isAr ? 'متوقف' : 'Stopped')),
+                                : (context.l10n.stopped)),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1751,7 +1736,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                 child: Column(
                   children: [
                     Text(
-                      isAr ? 'المقيد فعلياً' : 'Recorded',
+                      context.l10n.recorded,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
@@ -1780,7 +1765,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                 child: Column(
                   children: [
                     Text(
-                      isAr ? 'إضافة تلقائية' : 'Auto-add',
+                      context.l10n.autoAdd,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
@@ -1790,8 +1775,8 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                     const SizedBox(height: 3),
                     Text(
                       d.subscriptionActive && d.autoAddIncome
-                          ? (isAr ? 'مفعلة' : 'Auto-add ON')
-                          : (isAr ? 'يدوي' : 'OFF'),
+                          ? (context.l10n.autoAddOn)
+                          : (context.l10n.off),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1812,9 +1797,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
         ),
         const SizedBox(height: 8),
         Text(
-          isAr
-              ? 'العائد المتوقع استرشادي فقط — لا يدخل التدفق المالي إلا عند تسجيل دفعة فعلية.'
-              : 'Expected yield is informational — Money Flow updates only when a payout is recorded.',
+          context.l10n.expectedYieldIsInformationalMoneyFlow,
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 11.5, color: mutedColor),
         ),
@@ -1838,7 +1821,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                     },
                     child: Center(
                       child: Text(
-                        isAr ? 'تسجيل عائد' : 'Record income',
+                        context.l10n.recordIncome6,
                         style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w700,
@@ -1873,7 +1856,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                       ),
                       alignment: Alignment.center,
                       child: Text(
-                        isAr ? 'الإعدادات' : 'Settings',
+                        context.l10n.settings,
                         style: TextStyle(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w700,
@@ -1904,7 +1887,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isAr ? 'انتهت مدة الشهادة' : 'Certificate matured',
+                  context.l10n.certificateMatured,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w800,
@@ -1932,23 +1915,21 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                         await _load();
                         _notifyParent();
                       },
-                      child: Text(isAr ? 'اتركها كما هي' : 'Leave it'),
+                      child: Text(context.l10n.leaveIt),
                     ),
                     if (d.principalAmount > 0)
                       OutlinedButton(
                         key: const ValueKey('cert_matured_goal_btn'),
                         onPressed: () => _showMoveToGoalSheet(d, isAr),
                         child: Text(
-                          isAr
-                              ? 'تحويل الأصل لهدف'
-                              : 'Transfer principal to goal',
+                          context.l10n.transferPrincipalToGoal,
                         ),
                       ),
                     OutlinedButton(
                       key: const ValueKey('cert_matured_new_btn'),
                       onPressed: () => _startNewCertificateFromMatured(d),
                       child: Text(
-                        isAr ? 'شهادة جديدة' : 'Start a new certificate',
+                        context.l10n.startANewCertificate,
                       ),
                     ),
                   ],
@@ -1977,9 +1958,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                 Expanded(
                   child: Text(
                     d.principalAmount <= 0
-                        ? (isAr
-                              ? 'شهادة منتهية — تم تحويل الأصل بالكامل.'
-                              : 'Matured — principal fully transferred.')
+                        ? (context.l10n.maturedPrincipalFullyTransferred)
                         : (isAr
                               ? 'شهادة منتهية — تم تأكيد الاستحقاق (الأصل المتبقي ${MoneyFormatter.format(d.principalAmount)} ${d.currency}).'
                               : 'Matured — completed (remaining principal ${MoneyFormatter.format(d.principalAmount)} ${d.currency}).'),
@@ -2003,7 +1982,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
             children: [
               Expanded(
                 child: Text(
-                  isAr ? 'أهداف ادخار مرتبطة' : 'Linked savings goals',
+                  context.l10n.linkedSavingsGoals,
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -2015,7 +1994,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                 key: const ValueKey('cert_link_goal_btn'),
                 onPressed: () => _showLinkGoalSheet(d, isAr),
                 icon: const Icon(Icons.link_rounded, size: 16),
-                label: Text(isAr ? 'ربط بهدف' : 'Link to goal'),
+                label: Text(context.l10n.linkToGoal),
               ),
             ],
           ),
@@ -2026,13 +2005,11 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
           decoration: BoxDecoration(
             color: cardColor,
             borderRadius: BorderRadius.circular(20),
-            border: isIOS ? Border.all(color: cardBorderColor) : null,
+            border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
           ),
           child: d.linkedGoals.isEmpty
               ? Text(
-                  isAr
-                      ? 'لا توجد أهداف مرتبطة بهذه الشهادة. الربط يحسب قيمة الشهادة ضمن تقدم الهدف دون نقل المال أو احتسابها مرتين.'
-                      : 'No goals linked yet. Linking counts this certificate toward a goal without moving money or double-counting.',
+                  context.l10n.noGoalsLinkedYetLinkingCounts,
                   style: TextStyle(fontSize: 12.5, color: mutedColor),
                 )
               : Column(
@@ -2070,7 +2047,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                                 key: ValueKey(
                                   'cert_unlink_goal_btn_${g.goalAccountId}',
                                 ),
-                                tooltip: isAr ? 'فك الربط' : 'Unlink',
+                                tooltip: context.l10n.unlink,
                                 icon: Icon(
                                   Icons.link_off_rounded,
                                   size: 18,
@@ -2143,7 +2120,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
             bottom: 8,
           ),
           child: Text(
-            isAr ? 'الجدولة والتفاصيل' : 'Schedule & Details',
+            context.l10n.scheduleDetails,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
@@ -2155,7 +2132,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
           decoration: BoxDecoration(
             color: cardColor,
             borderRadius: BorderRadius.circular(20),
-            border: isIOS ? Border.all(color: cardBorderColor) : null,
+            border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
@@ -2164,34 +2141,32 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                 icon: isIOS
                     ? CupertinoIcons.building_2_fill
                     : Icons.account_balance_wallet_outlined,
-                title: isAr ? 'حساب الاستلام' : 'Deposit account',
+                title: context.l10n.depositAccount2,
                 value: d.depositAccountValid
                     ? '${d.depositAccountName} (${d.depositAccountCurrency})'
-                    : (isAr
-                          ? 'غير صالح — اختر حساباً آخر'
-                          : 'Invalid — choose another'),
+                    : (context.l10n.invalidChooseAnother),
                 valueColor: d.depositAccountValid
                     ? null
                     : const Color(0xFFF59E0B),
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               infoRow(
                 icon: isIOS ? CupertinoIcons.calendar : Icons.event_outlined,
-                title: isAr ? 'تاريخ البداية' : 'Started',
+                title: context.l10n.started,
                 value: d.startedDate != null
                     ? dateFmt.format(d.startedDate!)
                     : '—',
               ),
-              Divider(height: 1, color: dividerColor),
+              Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
               infoRow(
                 icon: isIOS ? CupertinoIcons.flag_fill : Icons.flag_outlined,
-                title: isAr ? 'تاريخ الانتهاء' : 'Maturity date',
+                title: context.l10n.maturityDate,
                 value: d.maturityDate != null
                     ? dateFmt.format(d.maturityDate!)
-                    : (isAr ? 'بدون تاريخ انتهاء' : 'No end date'),
+                    : (context.l10n.noEndDate),
               ),
               if (d.subscriptionActive) ...[
-                Divider(height: 1, color: dividerColor),
+                Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                 infoRow(
                   key: const ValueKey('cert_delete_sub_btn'),
                   icon: isIOS
@@ -2199,7 +2174,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                       : Icons.pause_circle_outline,
                   iconBg: const Color(0xFFEF4444).withValues(alpha: 0.10),
                   iconColor: const Color(0xFFEF4444),
-                  title: isAr ? 'إيقاف العائد الدوري' : 'Delete Subscription',
+                  title: context.l10n.deleteSubscription4,
                   value: '',
                   valueColor: const Color(0xFFEF4444),
                   onTap: () => _confirmDeleteSubscription(isAr),
@@ -2218,7 +2193,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
             bottom: 8,
           ),
           child: Text(
-            '${isAr ? 'سجل الدفعات' : 'Payment history'}${d.paymentHistory.isNotEmpty ? ' (${d.paymentHistory.length})' : ''}',
+            '${context.l10n.paymentHistory}${d.paymentHistory.isNotEmpty ? ' (${d.paymentHistory.length})' : ''}',
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
@@ -2232,10 +2207,10 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(20),
-              border: isIOS ? Border.all(color: cardBorderColor) : null,
+              border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
             ),
             child: Text(
-              isAr ? 'لا توجد دفعات مستلمة بعد.' : 'No received payouts yet.',
+              context.l10n.noReceivedPayoutsYet,
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13.5, color: mutedColor),
             ),
@@ -2245,13 +2220,13 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
             decoration: BoxDecoration(
               color: cardColor,
               borderRadius: BorderRadius.circular(20),
-              border: isIOS ? Border.all(color: cardBorderColor) : null,
+              border: (isIOS && MediaQuery.highContrastOf(context)) ? Border.all(color: cardBorderColor) : null,
             ),
             clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
                 for (var i = 0; i < d.paymentHistory.length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: dividerColor),
+                  if (i > 0) Divider(height: isIOS ? 0.5 : 1, thickness: isIOS ? 0.5 : null, color: dividerColor),
                   Builder(
                     builder: (_) {
                       final p = d.paymentHistory[i];
@@ -2300,7 +2275,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${p.depositAccountName} · ${p.source == 'auto' ? (isAr ? 'تلقائي' : 'Auto') : (isAr ? 'يدوي' : 'Manual')}',
+                                    '${p.depositAccountName} · ${p.source == 'auto' ? (context.l10n.auto) : (context.l10n.manual2)}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -2510,7 +2485,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
               ),
               const SizedBox(height: 16),
               Text(
-                isAr ? 'ربط الشهادة بهدف ادخار' : 'Link certificate to a goal',
+                context.l10n.linkCertificateToAGoal,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
@@ -2569,7 +2544,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                         },
                         icon: const Icon(Icons.savings_outlined, size: 18),
                         label: Text(
-                          isAr ? 'إنشاء هدف ادخار جديد' : 'Create savings goal',
+                          context.l10n.createSavingsGoal,
                         ),
                       ),
                     ],
@@ -2580,7 +2555,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                   key: const ValueKey('cert_link_goal_dropdown'),
                   initialValue: selectedGoal?.id,
                   decoration: InputDecoration(
-                    labelText: isAr ? 'هدف الادخار' : 'Savings goal',
+                    labelText: context.l10n.savingsGoal,
                     filled: true,
                     fillColor: cardBg,
                     border: OutlineInputBorder(
@@ -2657,7 +2632,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                             height: 20,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : Text(isAr ? 'تأكيد الربط' : 'Confirm link'),
+                        : Text(context.l10n.confirmLink),
                   ),
                 ),
               ],
@@ -2740,9 +2715,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
               ),
               const SizedBox(height: 16),
               Text(
-                isAr
-                    ? 'تحويل أصل الشهادة إلى هدف'
-                    : 'Transfer principal to goal',
+                context.l10n.transferPrincipalToGoal2,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
@@ -2802,7 +2775,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                         },
                         icon: const Icon(Icons.savings_outlined, size: 18),
                         label: Text(
-                          isAr ? 'إنشاء هدف ادخار جديد' : 'Create savings goal',
+                          context.l10n.createSavingsGoal,
                         ),
                       ),
                     ],
@@ -2813,9 +2786,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                   key: const ValueKey('cert_move_goal_dropdown'),
                   initialValue: selectedToId,
                   decoration: InputDecoration(
-                    labelText: isAr
-                        ? 'الحساب / الهدف المستلم'
-                        : 'Destination goal / account',
+                    labelText: context.l10n.destinationGoalAccount,
                     filled: true,
                     fillColor: cardBg,
                     border: OutlineInputBorder(
@@ -2827,7 +2798,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                     final id =
                         acc.legacySavingsAccountId ?? int.tryParse(acc.id) ?? 0;
                     final badge = acc.type.toLowerCase() == 'savings'
-                        ? (isAr ? ' (هدف ادخار)' : ' (Goal)')
+                        ? (context.l10n.goal)
                         : '';
                     return DropdownMenuItem<int>(
                       value: id,
@@ -2881,9 +2852,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                             );
                             if (selectedToId == null || selectedToId! <= 0) {
                               setSheetState(() {
-                                localError = isAr
-                                    ? 'اختر الحساب المستلم'
-                                    : 'Select a destination account';
+                                localError = context.l10n.selectADestinationAccount;
                               });
                               return;
                             }
@@ -2891,9 +2860,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                                 parsed <= 0 ||
                                 parsed > d.principalAmount) {
                               setSheetState(() {
-                                localError = isAr
-                                    ? 'أدخل مبلغًا صحيحًا لا يتجاوز أصل الشهادة'
-                                    : 'Enter a valid amount up to the certificate principal';
+                                localError = context.l10n.enterAValidAmountUpTo;
                               });
                               return;
                             }
@@ -2966,7 +2933,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                             height: 20,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : Text(isAr ? 'تأكيد النقل' : 'Confirm transfer'),
+                        : Text(context.l10n.confirmTransfer2),
                   ),
                 ),
               ],
@@ -3009,7 +2976,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                             const SizedBox(height: 12),
                             FilledButton(
                               onPressed: _load,
-                              child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                              child: Text(context.l10n.retry),
                             ),
                           ],
                         ),
@@ -3080,7 +3047,7 @@ class _CertificateDetailsSheetState extends State<_CertificateDetailsSheet> {
                             const SizedBox(height: 12),
                             FilledButton(
                               onPressed: _load,
-                              child: Text(isAr ? 'إعادة المحاولة' : 'Retry'),
+                              child: Text(context.l10n.retry),
                             ),
                           ],
                         ),
