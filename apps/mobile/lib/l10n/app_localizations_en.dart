@@ -1387,6 +1387,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get byMonth => 'By Month...';
 
   @override
+  String get previousMonth => 'Previous month';
+
+  @override
+  String get nextMonth => 'Next month';
+
+  @override
   String get selectDateRange => 'Select date range';
 
   @override
@@ -3498,6 +3504,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get notSureSeeBankSmsExamples => 'Not sure? See bank SMS examples';
 
   @override
+  String get cibSmsExample =>
+      'Purchase of EGP 350.00 with your card ending **8920 at Spinneys. Available balance...';
+
+  @override
+  String get nbeSmsExample =>
+      'EGP 120.00 debited from purchase card ****4311 on 23/10/2026...';
+
+  @override
+  String get banqueMisrSmsExample =>
+      'EGP 500.00 debit completed with card ending **7721...';
+
+  @override
   String get nbe => 'NBE';
 
   @override
@@ -4624,4 +4642,2565 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get pleaseEnterPaidPurchaseAmount =>
       'Please enter the actual amount paid from the selected wallet.';
+
+  @override
+  String get spendableLabel => 'Spendable';
+
+  @override
+  String get investedLabel => 'Invested';
+
+  @override
+  String get viewAllAccounts => 'View all accounts';
+
+  @override
+  String get addAccountLower => 'Add account';
+
+  @override
+  String get sourceInsufficientForAdjustment =>
+      'The source account does not have enough balance.';
+
+  @override
+  String get sourceOutsideAccounts => 'Source: outside your accounts';
+
+  @override
+  String get outsideYourAccounts => 'Outside your accounts';
+
+  @override
+  String get unknownLabel => 'Unknown';
+
+  @override
+  String offlineLastUpdated(String time) {
+    return 'Offline · Last updated: $time';
+  }
+
+  @override
+  String get partialDataLabel => 'Partial data';
+
+  @override
+  String partialDataWithCurrencies(String currencies) {
+    return 'Partial data ($currencies)';
+  }
+
+  @override
+  String get otherAccounts => 'Other accounts';
+
+  @override
+  String get allTimeLabel => 'All time';
+
+  @override
+  String get allAccountsLabel => 'All Accounts';
+
+  @override
+  String get selectedAccountLabel => 'Selected Account';
+
+  @override
+  String get categoryFilterLabel => 'Category filter';
+
+  @override
+  String get balanceAdjustmentTitle => 'Balance Adjustment';
+
+  @override
+  String get balanceAdjustmentCategory => 'Balance adjustment';
+
+  @override
+  String get initialBalanceTitle => 'Initial Balance';
+
+  @override
+  String get offlineCannotModifyTransactions =>
+      'Cannot edit or delete transactions while offline.';
+
+  @override
+  String get deleteAdjustmentWithSourceConfirm =>
+      'Deleting this entry removes the amount from the new account and returns it to the source account. Continue?';
+
+  @override
+  String get deleteAdjustmentConfirm =>
+      'Deleting this entry reverses its effect on the account balance. Continue?';
+
+  @override
+  String get feeLabel => 'Fee';
+
+  @override
+  String get howItsDoing => 'How it\'s doing';
+
+  @override
+  String get couldNotLoadAssetPerformance => 'Could not load asset performance';
+
+  @override
+  String get noValuationYet => 'No valuation yet';
+
+  @override
+  String get currentValueLabel => 'Current value';
+
+  @override
+  String get assetReturnLabel => 'Asset return';
+
+  @override
+  String get netAssetReturnLabel => 'Net asset return';
+
+  @override
+  String fromInvestedBasis(String amount) {
+    return 'From $amount invested';
+  }
+
+  @override
+  String get marketChangeLabel => 'Market change';
+
+  @override
+  String vsInvestedCapitalPct(String pct) {
+    return 'vs invested capital ($pct)';
+  }
+
+  @override
+  String get netOperatingLabel => 'Net operating';
+
+  @override
+  String lastValuationPrefix(String date) {
+    return 'Last valuation: $date';
+  }
+
+  @override
+  String get estimatedAnnualYield => 'Estimated annual yield';
+
+  @override
+  String get estimatedYieldNotSet => 'Estimated yield not set';
+
+  @override
+  String get inOutHiddenMask => 'In ••• · Out •••';
+
+  @override
+  String get noUpdatedAssetValueYet =>
+      'No updated value recorded for this asset yet';
+
+  @override
+  String get periodUpper => 'PERIOD';
+
+  @override
+  String get availableCreditUpper => 'AVAILABLE CREDIT';
+
+  @override
+  String get youOweUpper => 'YOU OWE';
+
+  @override
+  String get youOwePrefix => 'You owe: ';
+
+  @override
+  String get capitalLabel => 'Capital';
+
+  @override
+  String get cardDetailsAndBills => 'Card details & bills';
+
+  @override
+  String get availableCreditLabel => 'Available credit';
+
+  @override
+  String get maturedActionNeeded => 'Matured — Action needed';
+
+  @override
+  String get incompleteValuationLabel => '-- · Incomplete';
+
+  @override
+  String get categoryChangesTitle => 'Category changes';
+
+  @override
+  String get paydayTitle => 'Payday';
+
+  @override
+  String get touchAndHoldToRemoveWidget =>
+      'Touch and hold a widget on your wallet to remove it.';
+
+  @override
+  String get dragAccountsToReorder =>
+      'Drag accounts up or down to customize their order on Home.';
+
+  @override
+  String get noActiveAccounts => 'No active accounts';
+
+  @override
+  String get notYetLabel => 'Not yet';
+
+  @override
+  String get wasUpper => 'WAS';
+
+  @override
+  String get nowUpper => 'NOW';
+
+  @override
+  String get needsLastPeriodToCompare => 'Needs last period to compare with';
+
+  @override
+  String get moreThanLastMonth => 'more than last month';
+
+  @override
+  String get lessThanLastMonth => 'less than last month';
+
+  @override
+  String get paydayToday => 'Payday today';
+
+  @override
+  String get paydayTomorrow => 'Payday tomorrow';
+
+  @override
+  String get addIncomeShort => 'Add income';
+
+  @override
+  String get addSalaryPrompt =>
+      'Add your salary and anything else that arri...';
+
+  @override
+  String get goalsTitle => 'Goals';
+
+  @override
+  String get startOneLabel => 'Start one';
+
+  @override
+  String get creditLimitLabel => 'Credit Limit';
+
+  @override
+  String get fundingSourceLabel => 'Funding source';
+
+  @override
+  String get trackAnInstallment => 'Track an installment';
+
+  @override
+  String get updateAvailableCreditLabel => 'Update available credit';
+
+  @override
+  String get paymentDueLabel => 'Payment due';
+
+  @override
+  String get billDayLabel => 'Bill day';
+
+  @override
+  String get minimumPaymentPct => 'Minimum payment (%)';
+
+  @override
+  String get noAccountLabel => 'None';
+
+  @override
+  String get topUpLabel => 'Top up';
+
+  @override
+  String get withdrawCapitalShort => 'Withdraw';
+
+  @override
+  String get adjustmentFixedNotice =>
+      'Adjustment amounts are fixed. Delete and readjust to change the amount.';
+
+  @override
+  String get recoverableCapital => 'Recoverable capital';
+
+  @override
+  String get paidFromLabel => 'Paid from';
+
+  @override
+  String get dayLabel => 'Day';
+
+  @override
+  String get creditLimitUpper => 'CREDIT LIMIT';
+
+  @override
+  String get owedLabel => 'Owed';
+
+  @override
+  String get paymentDueUpper => 'PAYMENT DUE';
+
+  @override
+  String get billDayUpper => 'BILL DAY';
+
+  @override
+  String get paidFromUpper => 'PAID FROM';
+
+  @override
+  String get availableCreditRightNowUpper => 'AVAILABLE CREDIT RIGHT NOW';
+
+  @override
+  String get youOweLabel => 'You owe';
+
+  @override
+  String get cannotDeleteAccountOffline =>
+      'Cannot delete account while offline.';
+
+  @override
+  String get cannotEditAccountOffline => 'Cannot edit account while offline.';
+
+  @override
+  String get cannotUpdateCreditOffline =>
+      'Cannot update available credit while offline.';
+
+  @override
+  String get availableCreditExceedsLimit =>
+      'Available credit cannot exceed your credit limit';
+
+  @override
+  String get enterValidCreditLimit =>
+      'Enter a valid credit limit greater than 0';
+
+  @override
+  String get enterValidDayRange => 'Enter a valid day between 1 and 31';
+
+  @override
+  String get enterValidPercentageRange =>
+      'Enter a valid percentage between 0 and 100';
+
+  @override
+  String get chooseSourceAndDestAccount =>
+      'Choose a source and destination account.';
+
+  @override
+  String get convertToCreditCardTitle => 'Convert to Credit Card';
+
+  @override
+  String get currentlySelectedLabel => 'Currently selected';
+
+  @override
+  String get noMatchingAccounts => 'No matching accounts';
+
+  @override
+  String get noSavedCategoriesOffline =>
+      'No saved categories available offline';
+
+  @override
+  String get searchByNameOrCurrency => 'Search by name or currency...';
+
+  @override
+  String get usualPaymentAccountHint =>
+      'The account you usually pay this card from';
+
+  @override
+  String get transactionsRemainUnchanged => 'Transactions remain unchanged';
+
+  @override
+  String get uncategorizedUpper => 'UNCATEGORIZED';
+
+  @override
+  String get enterACertificatePrincipalGreater =>
+      'Enter a certificate principal greater than zero.';
+
+  @override
+  String get enterAValidAnnualYield =>
+      'Enter a valid annual yield rate between 0 and 100%.';
+
+  @override
+  String get selectALiquidFinancialAccount =>
+      'Select a liquid financial account to receive payouts.';
+
+  @override
+  String get selectTheSourceAccountTo =>
+      'Select the source account to fund this certificate.';
+
+  @override
+  String get exchangeRateIsUnavailableEnter =>
+      'Exchange rate is unavailable. Enter a valid exchange rate.';
+
+  @override
+  String get sourceMaturedCertificateDoesNot =>
+      'Source matured certificate does not have enough principal balance.';
+
+  @override
+  String get creditLimitCannotBeNegative => 'Credit limit cannot be negative.';
+
+  @override
+  String get availableCreditCannotBeNegative =>
+      'Available credit cannot be negative.';
+
+  @override
+  String get pleaseEnterTheCreditLimit =>
+      'Please enter the credit limit first.';
+
+  @override
+  String get availableCreditCannotExceedThe =>
+      'Available credit cannot exceed the credit limit.';
+
+  @override
+  String get chooseASourceAccountIn =>
+      'Choose a source account in the same currency.';
+
+  @override
+  String get theSourceAccountDoesNot =>
+      'The source account does not have enough balance.';
+
+  @override
+  String get enterAValidTargetSavings =>
+      'Enter a valid target savings goal greater than zero.';
+
+  @override
+  String get enterAValidAnnualYield2 =>
+      'Enter a valid annual yield rate between 0 and 100';
+
+  @override
+  String get thisRateIsAnEstimated =>
+      'This rate is an estimated yield for display only—it does not create income or increase your balance automatically.';
+
+  @override
+  String get noteTheEstimatedFigureRecalculates =>
+      'Note: The estimated figure recalculates over time and is shown separately—it never changes your recorded account value or net worth automatically. Actual updates happen via \"Record value\" or a capital movement.';
+
+  @override
+  String get moneyMarketFundEstYield =>
+      'Money Market Fund · Est. yield not set';
+
+  @override
+  String get startingBalanceSourceOptional =>
+      'Starting balance source (optional)';
+
+  @override
+  String get balanceFromOutsideYourAccounts =>
+      'Balance from outside your accounts';
+
+  @override
+  String get targetDateOptional => 'Target date (optional)';
+
+  @override
+  String get principalAmount => 'Principal amount';
+
+  @override
+  String get annualYieldRate => 'Annual yield rate (%)';
+
+  @override
+  String get startDate => 'Start date';
+
+  @override
+  String get firstPayoutDate => 'First payout date';
+
+  @override
+  String get setAnEndDate => 'Set an end date';
+
+  @override
+  String get maturityEndDate => 'Maturity / end date';
+
+  @override
+  String get payoutFrequency => 'Payout frequency';
+
+  @override
+  String get autoAddIncomeOnSchedule => 'Auto-add income on schedule';
+
+  @override
+  String get addsYieldToTheDeposit =>
+      'Adds yield to the deposit account on each due date.';
+
+  @override
+  String get depositAccountForPayouts => 'Deposit account for payouts';
+
+  @override
+  String get required => 'Required';
+
+  @override
+  String get depositAccount => 'Deposit account';
+
+  @override
+  String get addALiquidAccountFirst => 'Add a liquid account first';
+
+  @override
+  String get choosePayoutAccount => 'Choose payout account';
+
+  @override
+  String get wherePeriodicPayoutsWillBe =>
+      'Where periodic payouts will be deposited';
+
+  @override
+  String get whereDidThePrincipalCome => 'Where did the principal come from?';
+
+  @override
+  String get alreadyInBank => 'Already in bank';
+
+  @override
+  String get fromMyAccount => 'From my account';
+
+  @override
+  String get noWalletWillBeDeducted =>
+      'No wallet will be deducted — make sure it is not counted elsewhere.';
+
+  @override
+  String get sourceAccount => 'Source account';
+
+  @override
+  String get selectSourceAccount => 'Select source account';
+
+  @override
+  String get couldNotFetchRateAutomatically =>
+      'Could not fetch rate automatically — enter manually';
+
+  @override
+  String get certificatePreview => 'Certificate preview';
+
+  @override
+  String get principal => 'Principal';
+
+  @override
+  String get expectedPayout => 'Expected payout';
+
+  @override
+  String get firstExpectedPayout => 'First expected payout';
+
+  @override
+  String get maturityDate => 'Maturity date';
+
+  @override
+  String get depositAccount2 => 'Deposit account';
+
+  @override
+  String get capitalTransfer => 'Capital transfer';
+
+  @override
+  String get netWorthImpact0 => 'Net worth impact: 0';
+
+  @override
+  String get netWorthImpact => 'Net worth impact';
+
+  @override
+  String get whichAccountDoYouUsually =>
+      'Which account do you usually pay this card from?';
+
+  @override
+  String get defaultPaymentAccount => 'Default payment account';
+
+  @override
+  String get skipForNow2 => 'Skip for now';
+
+  @override
+  String get noCashBankOrE =>
+      'No cash, bank, or e-wallet accounts available yet — you can skip for now.';
+
+  @override
+  String get selectingAnAccountOnlyPre =>
+      'Selecting an account only pre-fills Pay card and deducts nothing now.';
+
+  @override
+  String get startingBalanceSource => 'Starting balance source';
+
+  @override
+  String get chooseAnExistingAccountIf =>
+      'Choose an existing account if the opening balance comes from it.';
+
+  @override
+  String get noDeductionFromAnotherAccount =>
+      'No deduction from another account';
+
+  @override
+  String get applyToWhichMonths => 'Apply to which months?';
+
+  @override
+  String get chooseWhetherThisLimitApplies =>
+      'Choose whether this limit applies only this month or to future months too.';
+
+  @override
+  String get thisMonthOnly => 'This month only';
+
+  @override
+  String get fromNowOn => 'From now on';
+
+  @override
+  String get chooseWhetherThisChangeIs =>
+      'Choose whether this change is temporary or ongoing';
+
+  @override
+  String get appliesThisLimitToThis =>
+      'Applies this limit to this month and every month ahead';
+
+  @override
+  String get exceedsGroupBudget => 'Exceeds group budget';
+
+  @override
+  String get budgetRemoved2 => 'Budget removed';
+
+  @override
+  String get categoryRemovedFromGroup => 'Category removed from group';
+
+  @override
+  String get categoryMovedToGroup => 'Category moved to group';
+
+  @override
+  String get moveToGroup => 'Move to group';
+
+  @override
+  String get removeLimit => 'Remove limit';
+
+  @override
+  String get setBudget3 => 'Set budget';
+
+  @override
+  String get removeBudget => 'Remove budget';
+
+  @override
+  String get changeGroup => 'Change group';
+
+  @override
+  String get removeFromGroup => 'Remove from group';
+
+  @override
+  String get acrossAllYourAccounts => 'Across all your accounts';
+
+  @override
+  String get noCap => 'No cap';
+
+  @override
+  String get setAMonthlyLimitTo => 'Set a monthly limit to track what\'s left';
+
+  @override
+  String get someForeignCurrencyTransactionsAre =>
+      'Some foreign-currency transactions are excluded because an exchange rate is unavailable. The spending total may be incomplete.';
+
+  @override
+  String get otherSpending => 'Other spending';
+
+  @override
+  String get uncategorizedHiddenCategoriesTransferFees =>
+      'Uncategorized, hidden categories & transfer fees';
+
+  @override
+  String get allCategoriesHaveABudget =>
+      'All categories have a budget set for this period';
+
+  @override
+  String get addCategory3 => 'Add category';
+
+  @override
+  String get custom => 'Custom';
+
+  @override
+  String get howMuchDoYouWant =>
+      'How much do you want to allow this group this period?';
+
+  @override
+  String get groupBudget => 'Group Budget';
+
+  @override
+  String get independentGroupLimit => 'Independent group limit';
+
+  @override
+  String get independentCapForTheGroup =>
+      'Independent cap for the group; never double-counts child category limits.';
+
+  @override
+  String get saveGroupBudget => 'Save group budget';
+
+  @override
+  String get removeGroupLimit => 'Remove group limit';
+
+  @override
+  String get mmm => 'MMM';
+
+  @override
+  String get couldNotRefreshBudget => 'Could not refresh budget';
+
+  @override
+  String get noMatchingCategories => 'No matching categories';
+
+  @override
+  String get allCategoriesAreOrganizedIn =>
+      'All categories are organized in groups';
+
+  @override
+  String get defaultOrder => 'Default order';
+
+  @override
+  String get mostUsed2 => 'Most used';
+
+  @override
+  String get leastUsed => 'Least used';
+
+  @override
+  String get aZ => 'A → Z';
+
+  @override
+  String get newCategory2 => 'New Category';
+
+  @override
+  String get knowWhatLeavesEveryMonth => 'Know what leaves every month';
+
+  @override
+  String get addASubscription => 'Add a subscription';
+
+  @override
+  String get perYear2 => 'Per year';
+
+  @override
+  String get perMonth2 => 'Per month';
+
+  @override
+  String get mo2 => 'Mo';
+
+  @override
+  String get yr => 'Yr';
+
+  @override
+  String get yourSubscriptions => 'Your subscriptions';
+
+  @override
+  String get weekly => 'Weekly';
+
+  @override
+  String get quarterly => 'Quarterly';
+
+  @override
+  String get searchServices => 'Search services...';
+
+  @override
+  String get customSubscription => 'Custom Subscription';
+
+  @override
+  String get addAnyServiceManually => 'Add any service manually';
+
+  @override
+  String get noMatchingServicesFound => 'No matching services found';
+
+  @override
+  String get popular3 => 'POPULAR';
+
+  @override
+  String get browseAllServices => 'Browse all services';
+
+  @override
+  String get recurringSubscription => 'Recurring subscription';
+
+  @override
+  String get serviceName => 'SERVICE NAME';
+
+  @override
+  String get eGGymInternetNetflix => 'e.g., Gym, Internet, Netflix';
+
+  @override
+  String get billingCycle => 'BILLING CYCLE';
+
+  @override
+  String get nextRenewal => 'Next renewal';
+
+  @override
+  String get category3 => 'Category';
+
+  @override
+  String get category4 => 'Category';
+
+  @override
+  String get paymentAccount => 'Payment account';
+
+  @override
+  String get recordingMode => 'RECORDING MODE';
+
+  @override
+  String get manualMe => 'Manual (Me)';
+
+  @override
+  String get autoAdd => 'Auto-add';
+
+  @override
+  String get youConfirmEachRenewalManually =>
+      'You confirm each renewal manually; nothing is deducted automatically.';
+
+  @override
+  String get automaticallyRecordedOnEachRenewal =>
+      'Automatically recorded on each renewal date.';
+
+  @override
+  String get notesOptional2 => 'Notes (optional)...';
+
+  @override
+  String get addSubscription => 'Add subscription';
+
+  @override
+  String get noPayoutRecordedYet => 'No payout recorded yet';
+
+  @override
+  String get paused => 'Paused';
+
+  @override
+  String get activeAutoAdd => 'Active · Auto-add';
+
+  @override
+  String get activeManual => 'Active · Manual';
+
+  @override
+  String get nextPayout => 'Next payout';
+
+  @override
+  String get paused2 => 'Paused';
+
+  @override
+  String get lastPayout => 'Last payout';
+
+  @override
+  String get on => 'ON';
+
+  @override
+  String get off => 'OFF';
+
+  @override
+  String get expectedIncomeIsInformationalMoney =>
+      'Expected income is informational — Money Flow updates only when a payout is recorded.';
+
+  @override
+  String get recordIncome3 => 'Record income';
+
+  @override
+  String get frequency => 'Frequency';
+
+  @override
+  String get nextExpected => 'Next expected';
+
+  @override
+  String get notes => 'Notes';
+
+  @override
+  String get recentPayouts => 'Recent payouts';
+
+  @override
+  String get pauseSource => 'Pause source';
+
+  @override
+  String get resumeSource => 'Resume source';
+
+  @override
+  String get deleteSource => 'Delete source';
+
+  @override
+  String get paymentDate => 'Payment date';
+
+  @override
+  String get enterAmount0 => 'Enter amount > 0';
+
+  @override
+  String get enterAValidExchangeRate => 'Enter a valid exchange rate';
+
+  @override
+  String get record => 'Record';
+
+  @override
+  String get deleteIncomeSource => 'Delete income source';
+
+  @override
+  String get alsoDeletePastRecordedTransactions =>
+      'Also delete past recorded transactions';
+
+  @override
+  String get weekly2 => 'Weekly';
+
+  @override
+  String get monthly2 => 'Monthly';
+
+  @override
+  String get yearly2 => 'Yearly';
+
+  @override
+  String get recurringIncome => 'Recurring income';
+
+  @override
+  String get expectedEachMonth => 'Expected each month';
+
+  @override
+  String get activeSourcesTotalExpectationsDo =>
+      'Active sources total — expectations do not change balances until recorded';
+
+  @override
+  String get receivedThisCycle => 'Received this cycle';
+
+  @override
+  String get spentThisCycle => 'Spent this cycle';
+
+  @override
+  String get overspentBy => 'Overspent by';
+
+  @override
+  String get leftOver2 => 'Left over';
+
+  @override
+  String get sources => 'Sources';
+
+  @override
+  String get noIncomeSetUpYet => 'No income set up yet';
+
+  @override
+  String get addYourSalaryAndAnything =>
+      'Add your salary and anything else that arrives regularly.';
+
+  @override
+  String get addRecurringIncome => 'Add recurring income';
+
+  @override
+  String get addBankCertificate => 'Add bank certificate';
+
+  @override
+  String get searchCategories3 => 'Search categories...';
+
+  @override
+  String get noMatchingCategoriesFound2 => 'No matching categories found';
+
+  @override
+  String get noCategoriesAvailable3 => 'No categories available';
+
+  @override
+  String get enterIncomeSourceName => 'Enter income source name';
+
+  @override
+  String get enterAValidAmountGreater =>
+      'Enter a valid amount greater than zero';
+
+  @override
+  String get selectADepositAccount => 'Select a deposit account';
+
+  @override
+  String get enterAValidCustomInterval => 'Enter a valid custom interval';
+
+  @override
+  String get monthly3 => 'Monthly';
+
+  @override
+  String get lbl3m => '3M';
+
+  @override
+  String get yearly3 => 'Yearly';
+
+  @override
+  String get custom2 => 'Custom';
+
+  @override
+  String get days => 'Days';
+
+  @override
+  String get weeks => 'Weeks';
+
+  @override
+  String get months => 'Months';
+
+  @override
+  String get years => 'Years';
+
+  @override
+  String get editIncomeSource => 'Edit income source';
+
+  @override
+  String get incomeSource => 'Income source';
+
+  @override
+  String get eGSalary => 'e.g. Salary';
+
+  @override
+  String get aClearNameForThis =>
+      'A clear name for this income source, e.g. Monthly Salary or Freelance';
+
+  @override
+  String get expectedAmount => 'Expected amount';
+
+  @override
+  String get referenceEstimateOnlyItWill =>
+      'Reference estimate only; it will not affect your balance until recorded or auto-added';
+
+  @override
+  String get howOften => 'How often';
+
+  @override
+  String get every => 'Every';
+
+  @override
+  String get unit => 'Unit';
+
+  @override
+  String get nextExpected2 => 'Next expected';
+
+  @override
+  String get fetchingLiveExchangeRate => 'Fetching live exchange rate...';
+
+  @override
+  String get couldNotFetchExchangeRate =>
+      'Could not fetch exchange rate; enter it manually or tap refresh.';
+
+  @override
+  String get whoAddsIt => 'Who adds it';
+
+  @override
+  String get me => 'Me';
+
+  @override
+  String get yourBalanceStaysUnchangedUntil =>
+      'Your balance stays unchanged until you tap Record payment and confirm the amount & date.';
+
+  @override
+  String get noteAutoAddAutomaticallyCreates =>
+      'Note: Auto-add automatically creates a real income transaction and credits your deposit account on the scheduled date without manual confirmation. You can pause it anytime without deleting past transactions.';
+
+  @override
+  String get optionalExtraDetailsToHelp =>
+      'Optional extra details to help you track this income source';
+
+  @override
+  String get saveSource => 'Save source';
+
+  @override
+  String get whatYourSourcesAddUp =>
+      'What your sources add up to — not what has arrived yet';
+
+  @override
+  String get overspentBy2 => 'Overspent by';
+
+  @override
+  String get enterAValidStatementBillAmount =>
+      'Enter a valid statement bill amount.';
+
+  @override
+  String get dueDateCannotBeEarlierThan =>
+      'Due date cannot be earlier than closing date.';
+
+  @override
+  String get enterATitleForTheExisting =>
+      'Enter a title for the existing installment.';
+
+  @override
+  String get installmentMonthsMustBeAtLeast =>
+      'Installment months must be at least 1.';
+
+  @override
+  String get creditCardOpening => 'Credit card opening';
+
+  @override
+  String get splitYourExistingCardBalance => 'Split your existing card balance';
+
+  @override
+  String get saveContinue => 'Save & continue';
+
+  @override
+  String get saveSplit => 'Save Split';
+
+  @override
+  String get lastStatementBillOptional => 'Last statement bill (optional)';
+
+  @override
+  String get wasThisBillAlreadyPaid => 'Was this bill already paid?';
+
+  @override
+  String get yesPaid => 'Yes, paid';
+
+  @override
+  String get noUnpaid => 'No, unpaid';
+
+  @override
+  String get closedOn => 'Closed on';
+
+  @override
+  String get dueOn => 'Due on';
+
+  @override
+  String get doYouHaveExistingInstallments =>
+      'Do you have existing installments?';
+
+  @override
+  String get installmentTitle => 'Installment title';
+
+  @override
+  String get eGMacbookAirPhone => 'e.g. MacBook Air, Phone...';
+
+  @override
+  String get amount2 => 'Amount';
+
+  @override
+  String get months2 => 'Months';
+
+  @override
+  String get addInstallment => 'Add installment';
+
+  @override
+  String get selectAccount2 => 'Select account';
+
+  @override
+  String get cannotUpdateCreditCardWhileOffline =>
+      'Cannot update credit card while offline.';
+
+  @override
+  String get enterAValidCreditLimit => 'Enter a valid credit limit';
+
+  @override
+  String get enterADayBetween1And => 'Enter a day between 1 and 31';
+
+  @override
+  String get invalidPercent => 'Invalid percent';
+
+  @override
+  String get useAPercentAbove0And =>
+      'Use a percent above 0 and up to 100, like 5.';
+
+  @override
+  String get ok => 'OK';
+
+  @override
+  String get cash4 => 'Cash';
+
+  @override
+  String get cannotDeleteTheDefaultAccount =>
+      'Cannot delete the default account';
+
+  @override
+  String get deleteAccount2 => 'Delete Account';
+
+  @override
+  String get paidInFull => 'Paid in full';
+
+  @override
+  String get partiallyPaid => 'Partially paid';
+
+  @override
+  String get overdue => 'Overdue';
+
+  @override
+  String get unpaid => 'Unpaid';
+
+  @override
+  String get addBillAmount => 'Add bill amount';
+
+  @override
+  String get recordYourCycleStatementBillAnd =>
+      'Record your cycle statement bill and due date.';
+
+  @override
+  String get enterAValidStatementAmount => 'Enter a valid statement amount.';
+
+  @override
+  String get closingDate => 'Closing date';
+
+  @override
+  String get dueDate => 'Due date';
+
+  @override
+  String get eGDecemberCycleStatement => 'e.g. December cycle statement';
+
+  @override
+  String get whichAccountDoYouUsuallyPay =>
+      'Which account do you usually pay from?';
+
+  @override
+  String get noBalanceOwedToPay => 'No balance owed to pay.';
+
+  @override
+  String get addACashBankOrE => 'Add a cash, bank, or e-wallet account first.';
+
+  @override
+  String get payCard => 'Pay card';
+
+  @override
+  String get confirmPayment => 'Confirm Payment';
+
+  @override
+  String get enterAPaymentAmountGreaterThan =>
+      'Enter a payment amount greater than zero.';
+
+  @override
+  String get selectedWalletMustBeSyncedFirst =>
+      'Selected wallet must be synced first.';
+
+  @override
+  String get yourSavedDefaultPaymentAccountWas =>
+      'Your saved default payment account was deleted or is no longer valid. Please choose another account.';
+
+  @override
+  String get payingToward => 'Paying toward';
+
+  @override
+  String get statementBillGeneralBalance => 'Statement bill / General balance';
+
+  @override
+  String get generalBalance => 'General balance';
+
+  @override
+  String get close2 => 'Close';
+
+  @override
+  String get editInstallment => 'Edit installment';
+
+  @override
+  String get splitAPurchaseIntoMonthlyPayments =>
+      'Split a purchase into monthly payments and track due dates.';
+
+  @override
+  String get enterValidInstallmentDetails => 'Enter valid installment details.';
+
+  @override
+  String get alreadyInBalance => 'Already in balance';
+
+  @override
+  String get newPurchase => 'New purchase';
+
+  @override
+  String get noNewExpenseAddedSplitsPart =>
+      'No new expense added — splits part of your current card balance.';
+
+  @override
+  String get addsThePurchaseToYourCard =>
+      'Adds the purchase to your card debt and records a new expense.';
+
+  @override
+  String get title3 => 'Title';
+
+  @override
+  String get eGIphone16ProLaptop => 'e.g. iPhone 16 Pro, Laptop...';
+
+  @override
+  String get totalAmount2 => 'Total amount';
+
+  @override
+  String get months3 => 'Months';
+
+  @override
+  String get interest => 'Interest';
+
+  @override
+  String get totalInterestOverPlan => 'Total interest over plan';
+
+  @override
+  String get firstInstallmentDate => 'First installment date';
+
+  @override
+  String get syncYourRealCardLimitAnd =>
+      'Sync your real card limit and record any difference.';
+
+  @override
+  String get updateRecord => 'Update & Record';
+
+  @override
+  String get availableCreditMustBeBetween0 =>
+      'Available credit must be between 0 and credit limit.';
+
+  @override
+  String get reasonOptional => 'Reason (optional)';
+
+  @override
+  String get eGBankFeeCashbackAdjustment =>
+      'e.g. Bank fee, cashback, adjustment';
+
+  @override
+  String get overdue2 => 'Overdue';
+
+  @override
+  String get en => 'en';
+
+  @override
+  String get limit => 'Limit';
+
+  @override
+  String get available2 => 'Available';
+
+  @override
+  String get used => 'Used';
+
+  @override
+  String get statement => 'Statement';
+
+  @override
+  String get dueIn => 'Due in';
+
+  @override
+  String get confirmLegacyCardBalance => 'Confirm legacy card balance';
+
+  @override
+  String get confirmYourCurrentAvailableCreditBefore =>
+      'Confirm your current available credit before relying on statement details.';
+
+  @override
+  String get updateAvailableCredit => 'Update available credit';
+
+  @override
+  String get confirmCurrent => 'Confirm current';
+
+  @override
+  String get statementCycle => 'Statement & Cycle';
+
+  @override
+  String get statementBill => 'Statement bill';
+
+  @override
+  String get noBillAdded => 'No bill added';
+
+  @override
+  String get nextPaymentDue => 'Next payment due';
+
+  @override
+  String get none2 => 'None';
+
+  @override
+  String get purchasesCurrentCycle => 'Purchases (current cycle)';
+
+  @override
+  String get futureInstallments => 'Future installments';
+
+  @override
+  String get dueNow => 'Due now';
+
+  @override
+  String get savedAccountDeletedOrInvalidChoose =>
+      'Saved account deleted or invalid — choose another';
+
+  @override
+  String get notSet2 => 'Not set';
+
+  @override
+  String get change => 'Change';
+
+  @override
+  String get choose => 'Choose';
+
+  @override
+  String get installmentPlans => 'Installment plans';
+
+  @override
+  String get noInstallmentPlans => 'No installment plans.';
+
+  @override
+  String get deleteInstallment => 'Delete Installment';
+
+  @override
+  String get manage2 => 'Manage';
+
+  @override
+  String get setCurrentStatementBillAmount =>
+      'Set current statement bill amount';
+
+  @override
+  String get adjustAvailableCreditManually =>
+      'Adjust available credit manually';
+
+  @override
+  String get splitExistingBalance => 'Split existing balance';
+
+  @override
+  String get splitBalanceBetweenBillInstallments =>
+      'Split balance between bill & installments';
+
+  @override
+  String get creditCard => 'Credit Card';
+
+  @override
+  String get cardNumbers2 => 'Card numbers';
+
+  @override
+  String get smsPhrases2 => 'SMS phrases';
+
+  @override
+  String get countedInTotals2 => 'Counted in totals';
+
+  @override
+  String get incompleteValuation => '-- · Incomplete valuation';
+
+  @override
+  String get portfolioPerformanceAppearsAfterTwoReal =>
+      'Portfolio performance appears after two real valuations are available.';
+
+  @override
+  String get topUp6 => 'Top up';
+
+  @override
+  String get archivedPortfolioReadOnlyIncludedIn =>
+      'Archived portfolio (read-only — included in Net Worth)';
+
+  @override
+  String get closedPortfolioReadOnlyHistoryLocked =>
+      'Closed portfolio (read-only — history locked)';
+
+  @override
+  String get restore => 'Restore';
+
+  @override
+  String get cash5 => 'Cash';
+
+  @override
+  String get putIn => 'Put in';
+
+  @override
+  String get tookOut => 'Took out';
+
+  @override
+  String get realizedPL => 'Realized P&L';
+
+  @override
+  String get worthNow => 'Worth now';
+
+  @override
+  String get simpleReturn => 'Simple return';
+
+  @override
+  String get noActiveHoldingsYetTapBuy =>
+      'No active holdings yet. Tap \"Buy\" to start.';
+
+  @override
+  String get manage3 => 'Manage';
+
+  @override
+  String get buy2 => 'Buy';
+
+  @override
+  String get addAStockOrCoinTo => 'Add a stock or coin to this portfolio';
+
+  @override
+  String get moveMoneyInFromAnotherAccount =>
+      'Move money in from another account';
+
+  @override
+  String get withdraw5 => 'Withdraw';
+
+  @override
+  String get moveMoneyBackToAnotherAccount =>
+      'Move money back to another account';
+
+  @override
+  String get noCashAvailableInPortfolioTo =>
+      'No cash available in portfolio to withdraw.';
+
+  @override
+  String get archiveOrClose => 'Archive or close';
+
+  @override
+  String get hideOrPermanentlyClosePortfolio =>
+      'Hide or permanently close portfolio';
+
+  @override
+  String get details2 => 'Details';
+
+  @override
+  String get portfolioName => 'Portfolio name';
+
+  @override
+  String get brokerPlatform => 'Broker / Platform';
+
+  @override
+  String get currency3 => 'Currency';
+
+  @override
+  String get status => 'Status';
+
+  @override
+  String get live => 'Live';
+
+  @override
+  String get delayed => 'Delayed';
+
+  @override
+  String get lastClose => 'Last close';
+
+  @override
+  String get cached2 => 'Cached';
+
+  @override
+  String get manual2 => 'Manual';
+
+  @override
+  String get timeUnavailable => ' · Time unavailable';
+
+  @override
+  String get incompleteValuation2 => 'incomplete valuation';
+
+  @override
+  String get missingHistoricalFx => 'missing historical FX';
+
+  @override
+  String get unknownCostHistoricalFx => 'unknown cost & historical FX';
+
+  @override
+  String get unknownCostBasis => 'unknown cost basis';
+
+  @override
+  String get quantityUnknown => 'Quantity unknown';
+
+  @override
+  String get shares => 'shares';
+
+  @override
+  String get setQuantityBeforeSelling => 'Set quantity before selling';
+
+  @override
+  String get confirmQuantity => 'Confirm quantity';
+
+  @override
+  String get priceUnavailable2 => '-- · Price unavailable';
+
+  @override
+  String get returnUnavailableBuyCostNotRecorded =>
+      'Return unavailable (buy cost not recorded)';
+
+  @override
+  String get buyMore => 'Buy more';
+
+  @override
+  String get holding => 'Holding';
+
+  @override
+  String get unknown => 'Unknown';
+
+  @override
+  String get averageCost => 'Average cost';
+
+  @override
+  String get notRecorded => 'Not recorded';
+
+  @override
+  String get price => 'Price';
+
+  @override
+  String get selfReportedChange => 'Self-reported change';
+
+  @override
+  String get quantityIsUnknownConfirmHeldQuantity =>
+      'Quantity is unknown. Confirm held quantity before selling.';
+
+  @override
+  String get legacyQuantity1NeedsConfirmationBefore =>
+      'Legacy quantity (1) needs confirmation before selling.';
+
+  @override
+  String get confirm2 => 'Confirm';
+
+  @override
+  String get manage4 => 'Manage';
+
+  @override
+  String get addMoreUnitsToThisHolding => 'Add more units to this holding';
+
+  @override
+  String get sellSomeOrAllUnitsOf => 'Sell some or all units of this holding';
+
+  @override
+  String get updatePrice => 'Update price';
+
+  @override
+  String get setCurrentUnitPriceManually => 'Set current unit price manually';
+
+  @override
+  String get priceHistory => 'Price history';
+
+  @override
+  String get viewRecordedPriceValuations => 'View recorded price valuations';
+
+  @override
+  String get noHistoryYet => 'No history yet.';
+
+  @override
+  String get recordedPrices => 'Recorded prices';
+
+  @override
+  String get unitPriceHistory => 'Unit price history';
+
+  @override
+  String get couldNotLoadPriceHistory => 'Could not load price history';
+
+  @override
+  String get noHistoricalPricesForThisPeriod =>
+      'No historical prices for this period';
+
+  @override
+  String get onePriceAvailableASecondPrice =>
+      'One price available; a second price is needed to show a trend';
+
+  @override
+  String get tradesValuationsAndLatestPriceThe =>
+      'Trades, valuations and latest price; the dashed line is not daily market history';
+
+  @override
+  String get historicalMarketPrices => 'Historical market prices';
+
+  @override
+  String get createACashBankOrE =>
+      'Create a Cash, Bank, or E-Wallet account first.';
+
+  @override
+  String get cashToppedUpSuccessfully => 'Cash topped up successfully';
+
+  @override
+  String get cashWithdrawnSuccessfully => 'Cash withdrawn successfully';
+
+  @override
+  String get selectAccount3 => 'Select Account';
+
+  @override
+  String get accountToReceiveSaleProceeds => 'Account to receive sale proceeds';
+
+  @override
+  String get sellPosition => 'Sell Position';
+
+  @override
+  String get selectPosition => 'Select Position';
+
+  @override
+  String get availableToSell => 'Available to sell';
+
+  @override
+  String get units => 'units';
+
+  @override
+  String get sellQuantity => 'Sell Quantity';
+
+  @override
+  String get sellUnitPrice => 'Sell Unit Price';
+
+  @override
+  String get fees => 'Fees';
+
+  @override
+  String get optional2 => '(optional)';
+
+  @override
+  String get depositProceedsTo2 => 'Deposit Proceeds To';
+
+  @override
+  String get portfolioCash => 'Portfolio Cash';
+
+  @override
+  String get liquidAccount => 'Liquid Account';
+
+  @override
+  String get saleDate => 'Sale Date';
+
+  @override
+  String get updatePrice2 => 'Update Price';
+
+  @override
+  String get currentRecordedPrice => 'Current Recorded Price';
+
+  @override
+  String get market => 'Market';
+
+  @override
+  String get newUnitPrice => 'New Unit Price';
+
+  @override
+  String get newPositionValue => 'New Position Value';
+
+  @override
+  String get savePrice => 'Save Price';
+
+  @override
+  String get priceHistory2 => 'Price History';
+
+  @override
+  String get noVerifiedMarketHistoryOrRecorded =>
+      'No verified market history or recorded valuations yet.';
+
+  @override
+  String get latestRecordedPrice => 'Latest Recorded Price';
+
+  @override
+  String get current => 'Current';
+
+  @override
+  String get quantity => 'Quantity';
+
+  @override
+  String get unitPrice => 'Unit Price';
+
+  @override
+  String get saveChanges2 => 'Save changes';
+
+  @override
+  String get deleteTransaction2 => 'Delete Transaction';
+
+  @override
+  String get thisWillReverseTheCashAnd =>
+      'This will reverse the cash and position impact on both sides.';
+
+  @override
+  String get confirmHeldQuantity => 'Confirm held quantity';
+
+  @override
+  String get archivePortfolio => 'Archive portfolio';
+
+  @override
+  String get closePortfolio => 'Close portfolio';
+
+  @override
+  String get writeOffPortfolio => 'Write off portfolio';
+
+  @override
+  String get confirmWriteOff => 'Confirm Write-Off';
+
+  @override
+  String get thisWritesOffThePortfolioFrom =>
+      'This writes off the portfolio from Net Worth and locks history without altering bank balances. Continue?';
+
+  @override
+  String get writeOff => 'Write Off';
+
+  @override
+  String get gapsIndicateMissingHistoricalPriceFx =>
+      'Gaps indicate missing historical price/FX';
+
+  @override
+  String get paidFrom2 => 'Paid from';
+
+  @override
+  String get chooseWhereThePurchaseWasPaid =>
+      'Choose where the purchase was paid from';
+
+  @override
+  String get noMoneyWillBeDeductedFrom =>
+      'No money will be deducted from an account';
+
+  @override
+  String get selectABrokerAndEnterA =>
+      'Select a broker and enter a portfolio name.';
+
+  @override
+  String get enterAValidValue => 'Enter a valid value.';
+
+  @override
+  String get enterAValidQuantity => 'Enter a valid quantity.';
+
+  @override
+  String get enterActualBuyPrice => 'Enter actual buy price.';
+
+  @override
+  String get selectUpOrDown => 'Select Up or Down.';
+
+  @override
+  String get heldAt => 'Held at';
+
+  @override
+  String get whatIsIt => 'What is it?';
+
+  @override
+  String get aStockAnEtfOrA => 'A stock, an ETF or a coin.';
+
+  @override
+  String get searchByNameOrSymbol => 'Search by name or symbol';
+
+  @override
+  String get searchByNameOrSymbol2 => 'Search by name or symbol';
+
+  @override
+  String get results => 'RESULTS';
+
+  @override
+  String get popular4 => 'POPULAR';
+
+  @override
+  String get lastClose2 => 'last close';
+
+  @override
+  String get whatItSWorth => 'What it\'s worth';
+
+  @override
+  String get amountBuyPrice => 'Amount & buy price';
+
+  @override
+  String get sharesBuyPrice => 'Shares & buy price';
+
+  @override
+  String get whatIsItWorthNow2 => 'What is it worth now?';
+
+  @override
+  String get theValueYourAppShowsFor =>
+      'The value your app shows for it today.';
+
+  @override
+  String get upOrDownOptional => 'Up or down? (optional)';
+
+  @override
+  String get up2 => '▲ Up';
+
+  @override
+  String get down2 => '▼ Down';
+
+  @override
+  String get theNumberUnderItInYour =>
+      'The number under it in your app. Leave it empty if you just bought it.';
+
+  @override
+  String get howMany => 'How many?';
+
+  @override
+  String get averageBuyPricePerShare => 'Average buy price per share';
+
+  @override
+  String get backdatedEnterActualPricePaidOn =>
+      'Backdated: enter actual price paid on that date';
+
+  @override
+  String get brokerageOrPlatformCommissionLeaveAt =>
+      'Brokerage or platform commission. Leave at 0 if none.';
+
+  @override
+  String get lblWhen => 'When';
+
+  @override
+  String get whenYouBoughtThem => 'When you bought them';
+
+  @override
+  String get heldAt2 => 'Held at';
+
+  @override
+  String get chooseWhereYouHoldIt => 'Choose where you hold it';
+
+  @override
+  String get alreadyOwned => 'Already owned';
+
+  @override
+  String get thePurchaseCostWillBeDeducted =>
+      'The purchase cost will be deducted from portfolio cash.';
+
+  @override
+  String get thePurchaseCostWillBeDeducted2 =>
+      'The purchase cost will be deducted from this account.';
+
+  @override
+  String get noMoneyWillBeDeductedFrom2 =>
+      'No money will be deducted from an account.';
+
+  @override
+  String get addHolding => 'Add holding';
+
+  @override
+  String get whichPortfolio => 'Which portfolio?';
+
+  @override
+  String get theAppOrBrokerWhereYou => 'The app or broker where you hold it.';
+
+  @override
+  String get newPortfolioBroker => 'New portfolio / broker';
+
+  @override
+  String get whereDoYouHoldIt => 'Where do you hold it?';
+
+  @override
+  String get yourBrokerOrAppEachOne =>
+      'Your broker or app. Each one is its own portfolio, with its own cash.';
+
+  @override
+  String get egypt => 'EGYPT';
+
+  @override
+  String get usGlobal => 'US & GLOBAL';
+
+  @override
+  String get crypto2 => 'CRYPTO';
+
+  @override
+  String get countedIn => 'Counted in';
+
+  @override
+  String get itsCashAndTotalAreShown =>
+      'Its cash and total are shown in this currency. Stocks in another currency are converted.';
+
+  @override
+  String get createPortfolio => 'Create Portfolio';
+
+  @override
+  String get semiAnnual => 'Semi-annual';
+
+  @override
+  String get annual => 'Annual';
+
+  @override
+  String get addACashBankOrE2 => 'Add a cash, bank, or e-wallet account first.';
+
+  @override
+  String get recordIncome4 => 'Record income';
+
+  @override
+  String get recordIncome5 => 'Record income';
+
+  @override
+  String get enterAValidAmount => 'Enter a valid amount.';
+
+  @override
+  String get eGDecemberPayout => 'e.g. December payout';
+
+  @override
+  String get editIncome => 'Edit income';
+
+  @override
+  String get exchangeRate => 'Exchange rate';
+
+  @override
+  String get note => 'Note';
+
+  @override
+  String get yieldSchedule => 'Yield & schedule';
+
+  @override
+  String get autoAddIncome => 'Auto-add income';
+
+  @override
+  String get deleteSubscription2 => 'Delete Subscription?';
+
+  @override
+  String get thisStopsTheRecurringYieldSchedule =>
+      'This stops the recurring yield schedule only. Your certificate, principal balance, and past payment history remain untouched.';
+
+  @override
+  String get deleteSubscription3 => 'Delete Subscription';
+
+  @override
+  String get rate => 'Rate';
+
+  @override
+  String get expected => 'Expected';
+
+  @override
+  String get dueToday3 => 'Due today';
+
+  @override
+  String get matured => 'Matured';
+
+  @override
+  String get stopped => 'Stopped';
+
+  @override
+  String get recorded => 'Recorded';
+
+  @override
+  String get autoAddOn => 'Auto-add ON';
+
+  @override
+  String get expectedYieldIsInformationalMoneyFlow =>
+      'Expected yield is informational — Money Flow updates only when a payout is recorded.';
+
+  @override
+  String get recordIncome6 => 'Record income';
+
+  @override
+  String get certificateMatured => 'Certificate matured';
+
+  @override
+  String get leaveIt => 'Leave it';
+
+  @override
+  String get transferPrincipalToGoal => 'Transfer principal to goal';
+
+  @override
+  String get startANewCertificate => 'Start a new certificate';
+
+  @override
+  String get maturedPrincipalFullyTransferred =>
+      'Matured — principal fully transferred.';
+
+  @override
+  String get linkedSavingsGoals => 'Linked savings goals';
+
+  @override
+  String get linkToGoal => 'Link to goal';
+
+  @override
+  String get noGoalsLinkedYetLinkingCounts =>
+      'No goals linked yet. Linking counts this certificate toward a goal without moving money or double-counting.';
+
+  @override
+  String get unlink => 'Unlink';
+
+  @override
+  String get scheduleDetails => 'Schedule & Details';
+
+  @override
+  String get invalidChooseAnother => 'Invalid — choose another';
+
+  @override
+  String get started => 'Started';
+
+  @override
+  String get noEndDate => 'No end date';
+
+  @override
+  String get deleteSubscription4 => 'Delete Subscription';
+
+  @override
+  String get paymentHistory => 'Payment history';
+
+  @override
+  String get noReceivedPayoutsYet => 'No received payouts yet.';
+
+  @override
+  String get auto => 'Auto';
+
+  @override
+  String get linkCertificateToAGoal => 'Link certificate to a goal';
+
+  @override
+  String get createSavingsGoal => 'Create savings goal';
+
+  @override
+  String get savingsGoal => 'Savings goal';
+
+  @override
+  String get confirmLink => 'Confirm link';
+
+  @override
+  String get transferPrincipalToGoal2 => 'Transfer principal to goal';
+
+  @override
+  String get destinationGoalAccount => 'Destination goal / account';
+
+  @override
+  String get goal => ' (Goal)';
+
+  @override
+  String get selectADestinationAccount => 'Select a destination account';
+
+  @override
+  String get enterAValidAmountUpTo =>
+      'Enter a valid amount up to the certificate principal';
+
+  @override
+  String get confirmTransfer2 => 'Confirm transfer';
+
+  @override
+  String get oneMoreThing => 'One more thing';
+
+  @override
+  String get addMoneyNow => 'Add money now';
+
+  @override
+  String get aOneTimeAmountYouVe =>
+      'A one-time amount you\'ve already set aside.';
+
+  @override
+  String get backItWithGoldOrA => 'Back it with gold or a certificate';
+
+  @override
+  String get nothingMovesTheGoalJustCounts =>
+      'Nothing moves — the goal just counts what you already have.';
+
+  @override
+  String get iLlDoThisLater => 'I\'ll do this later';
+
+  @override
+  String get addMoneyToGoal => 'Add money to goal';
+
+  @override
+  String get deductsFromTheSelectedAccountAnd =>
+      'Deducts from the selected account and adds to your goal without changing Net Worth.';
+
+  @override
+  String get setsAsideCashAlreadyHeldOutside =>
+      'Sets aside cash already held outside tracked accounts.';
+
+  @override
+  String get addToGoal => 'Add to goal';
+
+  @override
+  String get enterAValidAmountGreaterThan =>
+      'Enter a valid amount greater than zero.';
+
+  @override
+  String get enterAValidExchangeRate2 => 'Enter a valid exchange rate.';
+
+  @override
+  String get deductFromAnExistingAccount => 'Deduct from an existing account';
+
+  @override
+  String get withdrawFromGoal => 'Withdraw from goal';
+
+  @override
+  String get withdrawToAccount => 'Withdraw to account';
+
+  @override
+  String get amountExceedsDirectCashAvailableIn =>
+      'Amount exceeds direct cash available in this goal.';
+
+  @override
+  String get noLiquidAccountAvailableToReceive =>
+      'No liquid account available to receive funds.';
+
+  @override
+  String get optionalNote => 'Optional note';
+
+  @override
+  String get spendFromGoal => 'Spend from goal';
+
+  @override
+  String get recordSpend => 'Record spend';
+
+  @override
+  String get expenseCategory => 'Expense category';
+
+  @override
+  String get optionalNote2 => 'Optional note';
+
+  @override
+  String get backGoalWithGoldOrA => 'Back goal with gold or a certificate';
+
+  @override
+  String get nothingMovesTheGoalJustCounts2 =>
+      'Nothing moves — the goal just counts what you already have without changing balances or Net Worth.';
+
+  @override
+  String get countIt => 'Count it';
+
+  @override
+  String get certificateOrGoldAsset => 'Certificate or gold asset';
+
+  @override
+  String get gold => 'Gold';
+
+  @override
+  String get certificate => 'Certificate';
+
+  @override
+  String get legacySavingsAccountsAreDeletedFrom =>
+      'Legacy savings accounts are deleted from account settings.';
+
+  @override
+  String get thisGoalWillBeDeletedAnd =>
+      'This goal will be deleted and any linked certificates or gold will be unlinked without affecting their balances.';
+
+  @override
+  String get deleteGoal => 'Delete goal';
+
+  @override
+  String get noLiquidAccountAvailableToReturn =>
+      'No liquid account available to return funds to.';
+
+  @override
+  String get returnFundsTo => 'Return funds to';
+
+  @override
+  String get editSavingsGoal => 'Edit savings goal';
+
+  @override
+  String get enterAGoalName => 'Enter a goal name';
+
+  @override
+  String get enterAValidTargetAmount => 'Enter a valid target amount';
+
+  @override
+  String get goalName => 'Goal name';
+
+  @override
+  String get backGoalWithACertificate => 'Back goal with a certificate';
+
+  @override
+  String get nothingMovesTheGoalCountsThe =>
+      'Nothing moves — the goal counts the linked certificate without changing balances or Net Worth.';
+
+  @override
+  String get bankCertificate => 'Bank certificate';
+
+  @override
+  String get overdue3 => 'Overdue';
+
+  @override
+  String get behindSchedule => 'Behind schedule';
+
+  @override
+  String get notStarted => 'Not started';
+
+  @override
+  String get backedByAssets => 'Backed by assets';
+
+  @override
+  String get completed => 'Completed';
+
+  @override
+  String get onTrack => 'On track';
+
+  @override
+  String get youCanChangeTheDateOr =>
+      'You can change the date or add more money.';
+
+  @override
+  String get addMoneyOrLinkAnAsset =>
+      'Add money or link an asset to start this goal.';
+
+  @override
+  String get linkedAssetsCountTowardProgressWithout =>
+      'Linked assets count toward progress without moving money.';
+
+  @override
+  String get editGoal => 'Edit goal';
+
+  @override
+  String get savingsGoal2 => 'Savings goal · ';
+
+  @override
+  String get lblOf => 'of ';
+
+  @override
+  String get setATargetAmount => 'Set a target amount';
+
+  @override
+  String get toSeeYourProgress => 'To see your progress';
+
+  @override
+  String get progress => 'Progress';
+
+  @override
+  String get targetDate => 'Target date';
+
+  @override
+  String get directCash => 'Direct cash';
+
+  @override
+  String get withdrawable => 'Withdrawable';
+
+  @override
+  String get linkedAssets => 'Linked assets';
+
+  @override
+  String get backingOnly => 'Backing only';
+
+  @override
+  String get legacyAccount => 'Legacy account: ';
+
+  @override
+  String get newGoalCash => ' · New goal cash: ';
+
+  @override
+  String get loadingGoalDetails => 'Loading goal details…';
+
+  @override
+  String get couldNotLoadGoalRetry => 'Could not load goal · Retry';
+
+  @override
+  String get saveAbout => 'Save about ';
+
+  @override
+  String get perMonth3 => ' per month';
+
+  @override
+  String get addMoney => 'Add money';
+
+  @override
+  String get linkAsset => 'Link asset';
+
+  @override
+  String get withdraw6 => 'Withdraw';
+
+  @override
+  String get spend => 'Spend';
+
+  @override
+  String get supportingAssets => 'Supporting assets';
+
+  @override
+  String get linkCertificate => 'Link certificate';
+
+  @override
+  String get noAssetsLinkedToThisGoal => 'No assets linked to this goal yet.';
+
+  @override
+  String get recentActivity2 => 'Recent activity';
+
+  @override
+  String get noTransactionsRecordedOnThisGoal =>
+      'No transactions recorded on this goal yet.';
+
+  @override
+  String get topUp7 => 'Top up';
+
+  @override
+  String get withdraw7 => 'Withdraw';
+
+  @override
+  String get externalExistingBalance => 'External existing balance';
+
+  @override
+  String get incomingToSavingsAccount => 'Incoming to savings account';
+
+  @override
+  String get outgoingFromSavingsAccount => 'Outgoing from savings account';
+
+  @override
+  String get legacy => 'Legacy';
+
+  @override
+  String get goal2 => 'Goal';
+
+  @override
+  String get readOnly => ' · Read-only';
+
+  @override
+  String get reverse => 'Reverse';
+
+  @override
+  String get totalSaved => 'Total saved';
+
+  @override
+  String get yourGoals => 'Your goals';
+
+  @override
+  String get noSavingsGoalsYetStartYour =>
+      'No savings goals yet. Start your first goal and track it clearly.';
+
+  @override
+  String get overdue4 => 'Overdue';
+
+  @override
+  String get behind => 'Behind';
+
+  @override
+  String get createGoal => 'Create Goal';
+
+  @override
+  String get capitalAddedSuccessfully2 => 'Capital added successfully';
+
+  @override
+  String get cannotUpdateAssetWhileOffline =>
+      'Cannot update asset while offline.';
+
+  @override
+  String get recordAnotherValueToSeeThe =>
+      'Record another value to see the chart';
+
+  @override
+  String get recent2 => 'Recent';
+
+  @override
+  String get valueChange => 'Value change';
+
+  @override
+  String get moveMoneyFromAWalletInto =>
+      'Move money from a wallet into the fund';
+
+  @override
+  String get moveMoneyFromTheFundBack =>
+      'Move money from the fund back to a wallet';
+
+  @override
+  String get recordItsCurrentValueToTrack =>
+      'Record its current value to track gains or losses';
+
+  @override
+  String get addTransaction2 => 'Add Transaction';
+
+  @override
+  String get recordOperatingIncomeOrExpenseIn =>
+      'Record operating income or expense in a wallet; market value stays the same';
+
+  @override
+  String get moveCapitalFromAFinancialAccount =>
+      'Move capital from a financial account into this asset without assuming market change';
+
+  @override
+  String get withdrawRecoverableCapitalFromThisAsset =>
+      'Withdraw recoverable capital from this asset back into a financial account';
+
+  @override
+  String get recordTheCurrentMarketValueManually =>
+      'Record the current market value manually without moving money';
+
+  @override
+  String get yearlyValueEstimate => 'Yearly value estimate';
+
+  @override
+  String get movesOnlyWhenYouRecordIt => 'Moves only when you record it';
+
+  @override
+  String get anEstimateTheRecordedValueStays =>
+      'An estimate; the recorded value stays unchanged';
+
+  @override
+  String get recordTheValueYourselfAndChoose =>
+      'Record the value yourself and choose a reminder';
+
+  @override
+  String get recordMoneyEarnedByThisAsset =>
+      'Record money earned by this asset in a wallet';
+
+  @override
+  String get payRunningCostsFromAWallet =>
+      'Pay running costs from a wallet; asset value stays the same';
+
+  @override
+  String get setWhatItIsWorthToday =>
+      'Set what it is worth today to record a gain or loss';
+
+  @override
+  String get recordTheSaleAndKeepIts =>
+      'Record the sale and keep its history archived';
+
+  @override
+  String get removeTheAssetAndChooseWhat =>
+      'Remove the asset and choose what happens to its value';
+
+  @override
+  String get indicativeEstimate => 'Indicative estimate';
+
+  @override
+  String get recordManually => 'Record manually';
+
+  @override
+  String get yearlyEstimate => 'Yearly estimate';
+
+  @override
+  String get n3Months => '3 months';
+
+  @override
+  String get n6Months => '6 months';
+
+  @override
+  String get never2 => 'Never';
+
+  @override
+  String get up3 => 'Up';
+
+  @override
+  String get down3 => 'Down';
+
+  @override
+  String get howValueUpdates => 'How value updates';
+
+  @override
+  String get yearlyChange => 'Yearly change';
+
+  @override
+  String get year => '% / year';
+
+  @override
+  String get estimatedToday => 'Estimated today';
+
+  @override
+  String get basedOnLastRecorded => 'Based on last recorded';
+
+  @override
+  String get movesOnlyWhenYouRecordIt2 => 'Moves only when you record it';
+
+  @override
+  String get currentRecordedValue => 'Current recorded value';
+
+  @override
+  String get valueUpdateReminder => 'Value update reminder';
+
+  @override
+  String get yourRecordedValueCountsTowardNet =>
+      'Your recorded value counts toward net worth, while the yearly estimate is for preview only and does not change it.';
+
+  @override
+  String get enterARateAbove0And => 'Enter a rate above 0% and at most 100%';
+
+  @override
+  String get purchaseAddedSuccessfully => 'Purchase added successfully';
+
+  @override
+  String get operationRecordedSuccessfully => 'Operation recorded successfully';
+
+  @override
+  String get allAccounts5 => 'All accounts';
+
+  @override
+  String get failedToLoadMoneyFlow => 'Failed to load money flow';
+
+  @override
+  String get lblIn => 'In';
+
+  @override
+  String get out => 'Out';
+
+  @override
+  String get byCycle => 'BY CYCLE';
+
+  @override
+  String get yourCycleHistoryBuildsUpFrom =>
+      'Your cycle history builds up from next cycle.';
+
+  @override
+  String get dailySpending => 'Daily spending';
+
+  @override
+  String get failedToLoadDailySpending => 'Failed to load daily spending';
+
+  @override
+  String get noEarlierCycleToCompareAgainst =>
+      'No earlier cycle to compare against yet';
+
+  @override
+  String get aboveYourUsualDay => 'Above your usual day';
+
+  @override
+  String get usualDay => 'Usual day';
+
+  @override
+  String get notEnoughPastDataForA =>
+      'Not enough past data for a usual-spending line';
+
+  @override
+  String get day1 => 'Day 1';
+
+  @override
+  String get soFar => 'So far';
+
+  @override
+  String get usualByNow => 'Usual by now';
+
+  @override
+  String get onTrackFor => 'On track for';
+
+  @override
+  String get whatIsPace => 'What is Pace?';
+
+  @override
+  String get yourRunningTotalThisCycleAgainst =>
+      'Your running total this cycle, against what you had normally spent by the same day over your last 2 cycles.\n\nCycles vary between 28 and 31 days, so they\'re lined up by day number rather than by date. Above the dashed line means you\'re spending faster than usual, with time left to change it.';
+
+  @override
+  String get incomeBreakdown2 => 'Income breakdown';
+
+  @override
+  String get failedToLoadIncomeBreakdown => 'Failed to load income breakdown';
+
+  @override
+  String get whereItGoes2 => 'Where it goes';
+
+  @override
+  String get savings => 'Savings';
+
+  @override
+  String get whereItComesFrom => 'Where it comes from';
+
+  @override
+  String get noIncomeRecordedThisMonth => 'No income recorded this month';
+
+  @override
+  String get tapARowToSeeIts => 'Tap a row to see its transactions.';
+
+  @override
+  String get whatChanged => 'What changed';
+
+  @override
+  String get failedToLoadChanges => 'Failed to load changes';
+
+  @override
+  String get nothingToCompareYetOnceYou =>
+      'Nothing to compare yet. Once you have a full cycle behind you, this shows what moved.';
+
+  @override
+  String get whatIsThis => 'What is this?';
+
+  @override
+  String get eachCategoryThisCycleAgainstThe =>
+      'Each category this cycle against the same category last cycle. Bars to the right rose, bars to the left fell.\n\nSorted by how much each moved in money, not by percentage. A category that doubled from a small base moves less than a big one that rose a little.';
+
+  @override
+  String get cached3 => 'Cached';
+
+  @override
+  String get partial => 'Partial';
+
+  @override
+  String get loadingWealth => 'Loading wealth...';
+
+  @override
+  String get couldNotLoadWealthData => 'Could not load wealth data';
+
+  @override
+  String get noSpendableAccountsYet => 'No spendable accounts yet';
+
+  @override
+  String get expectedCertificateYieldNotYetReceived =>
+      'Expected certificate yield (not yet received)';
+
+  @override
+  String get addedToMoneyFlowIncomeOnly =>
+      'Added to Money Flow Income only when actually received';
+
+  @override
+  String get loadingWealthHistory => 'Loading wealth history...';
+
+  @override
+  String get failedToLoadWealthHistory => 'Failed to load wealth history';
+
+  @override
+  String get currentValueOnlyNoHistoricalTrend =>
+      'Current value only — no historical trend yet';
+
+  @override
+  String get noHistoricalTrendDataYet => 'No historical trend data yet';
+
+  @override
+  String get transferBetweenAccounts => 'Transfer between accounts';
+
+  @override
+  String deleteGoalNamed(String name) {
+    return 'Delete \"$name\"';
+  }
 }

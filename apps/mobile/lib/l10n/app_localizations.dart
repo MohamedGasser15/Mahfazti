@@ -2672,6 +2672,18 @@ abstract class AppLocalizations {
   /// **'By Month...'**
   String get byMonth;
 
+  /// No description provided for @previousMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous month'**
+  String get previousMonth;
+
+  /// No description provided for @nextMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'Next month'**
+  String get nextMonth;
+
   /// No description provided for @selectDateRange.
   ///
   /// In en, this message translates to:
@@ -6498,6 +6510,24 @@ abstract class AppLocalizations {
   /// **'Not sure? See bank SMS examples'**
   String get notSureSeeBankSmsExamples;
 
+  /// No description provided for @cibSmsExample.
+  ///
+  /// In en, this message translates to:
+  /// **'Purchase of EGP 350.00 with your card ending **8920 at Spinneys. Available balance...'**
+  String get cibSmsExample;
+
+  /// No description provided for @nbeSmsExample.
+  ///
+  /// In en, this message translates to:
+  /// **'EGP 120.00 debited from purchase card ****4311 on 23/10/2026...'**
+  String get nbeSmsExample;
+
+  /// No description provided for @banqueMisrSmsExample.
+  ///
+  /// In en, this message translates to:
+  /// **'EGP 500.00 debit completed with card ending **7721...'**
+  String get banqueMisrSmsExample;
+
   /// No description provided for @nbe.
   ///
   /// In en, this message translates to:
@@ -8527,6 +8557,4764 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Please enter the actual amount paid from the selected wallet.'**
   String get pleaseEnterPaidPurchaseAmount;
+
+  /// No description provided for @spendableLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Spendable'**
+  String get spendableLabel;
+
+  /// No description provided for @investedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Invested'**
+  String get investedLabel;
+
+  /// No description provided for @viewAllAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'View all accounts'**
+  String get viewAllAccounts;
+
+  /// No description provided for @addAccountLower.
+  ///
+  /// In en, this message translates to:
+  /// **'Add account'**
+  String get addAccountLower;
+
+  /// No description provided for @sourceInsufficientForAdjustment.
+  ///
+  /// In en, this message translates to:
+  /// **'The source account does not have enough balance.'**
+  String get sourceInsufficientForAdjustment;
+
+  /// No description provided for @sourceOutsideAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Source: outside your accounts'**
+  String get sourceOutsideAccounts;
+
+  /// No description provided for @outsideYourAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Outside your accounts'**
+  String get outsideYourAccounts;
+
+  /// No description provided for @unknownLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown'**
+  String get unknownLabel;
+
+  /// No description provided for @offlineLastUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline · Last updated: {time}'**
+  String offlineLastUpdated(String time);
+
+  /// No description provided for @partialDataLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Partial data'**
+  String get partialDataLabel;
+
+  /// No description provided for @partialDataWithCurrencies.
+  ///
+  /// In en, this message translates to:
+  /// **'Partial data ({currencies})'**
+  String partialDataWithCurrencies(String currencies);
+
+  /// No description provided for @otherAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Other accounts'**
+  String get otherAccounts;
+
+  /// No description provided for @allTimeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'All time'**
+  String get allTimeLabel;
+
+  /// No description provided for @allAccountsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'All Accounts'**
+  String get allAccountsLabel;
+
+  /// No description provided for @selectedAccountLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected Account'**
+  String get selectedAccountLabel;
+
+  /// No description provided for @categoryFilterLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Category filter'**
+  String get categoryFilterLabel;
+
+  /// No description provided for @balanceAdjustmentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Balance Adjustment'**
+  String get balanceAdjustmentTitle;
+
+  /// No description provided for @balanceAdjustmentCategory.
+  ///
+  /// In en, this message translates to:
+  /// **'Balance adjustment'**
+  String get balanceAdjustmentCategory;
+
+  /// No description provided for @initialBalanceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Initial Balance'**
+  String get initialBalanceTitle;
+
+  /// No description provided for @offlineCannotModifyTransactions.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot edit or delete transactions while offline.'**
+  String get offlineCannotModifyTransactions;
+
+  /// No description provided for @deleteAdjustmentWithSourceConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleting this entry removes the amount from the new account and returns it to the source account. Continue?'**
+  String get deleteAdjustmentWithSourceConfirm;
+
+  /// No description provided for @deleteAdjustmentConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleting this entry reverses its effect on the account balance. Continue?'**
+  String get deleteAdjustmentConfirm;
+
+  /// No description provided for @feeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Fee'**
+  String get feeLabel;
+
+  /// No description provided for @howItsDoing.
+  ///
+  /// In en, this message translates to:
+  /// **'How it\'s doing'**
+  String get howItsDoing;
+
+  /// No description provided for @couldNotLoadAssetPerformance.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load asset performance'**
+  String get couldNotLoadAssetPerformance;
+
+  /// No description provided for @noValuationYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No valuation yet'**
+  String get noValuationYet;
+
+  /// No description provided for @currentValueLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Current value'**
+  String get currentValueLabel;
+
+  /// No description provided for @assetReturnLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Asset return'**
+  String get assetReturnLabel;
+
+  /// No description provided for @netAssetReturnLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Net asset return'**
+  String get netAssetReturnLabel;
+
+  /// No description provided for @fromInvestedBasis.
+  ///
+  /// In en, this message translates to:
+  /// **'From {amount} invested'**
+  String fromInvestedBasis(String amount);
+
+  /// No description provided for @marketChangeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Market change'**
+  String get marketChangeLabel;
+
+  /// No description provided for @vsInvestedCapitalPct.
+  ///
+  /// In en, this message translates to:
+  /// **'vs invested capital ({pct})'**
+  String vsInvestedCapitalPct(String pct);
+
+  /// No description provided for @netOperatingLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Net operating'**
+  String get netOperatingLabel;
+
+  /// No description provided for @lastValuationPrefix.
+  ///
+  /// In en, this message translates to:
+  /// **'Last valuation: {date}'**
+  String lastValuationPrefix(String date);
+
+  /// No description provided for @estimatedAnnualYield.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated annual yield'**
+  String get estimatedAnnualYield;
+
+  /// No description provided for @estimatedYieldNotSet.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated yield not set'**
+  String get estimatedYieldNotSet;
+
+  /// No description provided for @inOutHiddenMask.
+  ///
+  /// In en, this message translates to:
+  /// **'In ••• · Out •••'**
+  String get inOutHiddenMask;
+
+  /// No description provided for @noUpdatedAssetValueYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No updated value recorded for this asset yet'**
+  String get noUpdatedAssetValueYet;
+
+  /// No description provided for @periodUpper.
+  ///
+  /// In en, this message translates to:
+  /// **'PERIOD'**
+  String get periodUpper;
+
+  /// No description provided for @availableCreditUpper.
+  ///
+  /// In en, this message translates to:
+  /// **'AVAILABLE CREDIT'**
+  String get availableCreditUpper;
+
+  /// No description provided for @youOweUpper.
+  ///
+  /// In en, this message translates to:
+  /// **'YOU OWE'**
+  String get youOweUpper;
+
+  /// No description provided for @youOwePrefix.
+  ///
+  /// In en, this message translates to:
+  /// **'You owe: '**
+  String get youOwePrefix;
+
+  /// No description provided for @capitalLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Capital'**
+  String get capitalLabel;
+
+  /// No description provided for @cardDetailsAndBills.
+  ///
+  /// In en, this message translates to:
+  /// **'Card details & bills'**
+  String get cardDetailsAndBills;
+
+  /// No description provided for @availableCreditLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Available credit'**
+  String get availableCreditLabel;
+
+  /// No description provided for @maturedActionNeeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Matured — Action needed'**
+  String get maturedActionNeeded;
+
+  /// No description provided for @incompleteValuationLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'-- · Incomplete'**
+  String get incompleteValuationLabel;
+
+  /// No description provided for @categoryChangesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Category changes'**
+  String get categoryChangesTitle;
+
+  /// No description provided for @paydayTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Payday'**
+  String get paydayTitle;
+
+  /// No description provided for @touchAndHoldToRemoveWidget.
+  ///
+  /// In en, this message translates to:
+  /// **'Touch and hold a widget on your wallet to remove it.'**
+  String get touchAndHoldToRemoveWidget;
+
+  /// No description provided for @dragAccountsToReorder.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag accounts up or down to customize their order on Home.'**
+  String get dragAccountsToReorder;
+
+  /// No description provided for @noActiveAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'No active accounts'**
+  String get noActiveAccounts;
+
+  /// No description provided for @notYetLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Not yet'**
+  String get notYetLabel;
+
+  /// No description provided for @wasUpper.
+  ///
+  /// In en, this message translates to:
+  /// **'WAS'**
+  String get wasUpper;
+
+  /// No description provided for @nowUpper.
+  ///
+  /// In en, this message translates to:
+  /// **'NOW'**
+  String get nowUpper;
+
+  /// No description provided for @needsLastPeriodToCompare.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs last period to compare with'**
+  String get needsLastPeriodToCompare;
+
+  /// No description provided for @moreThanLastMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'more than last month'**
+  String get moreThanLastMonth;
+
+  /// No description provided for @lessThanLastMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'less than last month'**
+  String get lessThanLastMonth;
+
+  /// No description provided for @paydayToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Payday today'**
+  String get paydayToday;
+
+  /// No description provided for @paydayTomorrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Payday tomorrow'**
+  String get paydayTomorrow;
+
+  /// No description provided for @addIncomeShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Add income'**
+  String get addIncomeShort;
+
+  /// No description provided for @addSalaryPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your salary and anything else that arri...'**
+  String get addSalaryPrompt;
+
+  /// No description provided for @goalsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Goals'**
+  String get goalsTitle;
+
+  /// No description provided for @startOneLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Start one'**
+  String get startOneLabel;
+
+  /// No description provided for @creditLimitLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Credit Limit'**
+  String get creditLimitLabel;
+
+  /// No description provided for @fundingSourceLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Funding source'**
+  String get fundingSourceLabel;
+
+  /// No description provided for @trackAnInstallment.
+  ///
+  /// In en, this message translates to:
+  /// **'Track an installment'**
+  String get trackAnInstallment;
+
+  /// No description provided for @updateAvailableCreditLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Update available credit'**
+  String get updateAvailableCreditLabel;
+
+  /// No description provided for @paymentDueLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment due'**
+  String get paymentDueLabel;
+
+  /// No description provided for @billDayLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Bill day'**
+  String get billDayLabel;
+
+  /// No description provided for @minimumPaymentPct.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimum payment (%)'**
+  String get minimumPaymentPct;
+
+  /// No description provided for @noAccountLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get noAccountLabel;
+
+  /// No description provided for @topUpLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Top up'**
+  String get topUpLabel;
+
+  /// No description provided for @withdrawCapitalShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw'**
+  String get withdrawCapitalShort;
+
+  /// No description provided for @adjustmentFixedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjustment amounts are fixed. Delete and readjust to change the amount.'**
+  String get adjustmentFixedNotice;
+
+  /// No description provided for @recoverableCapital.
+  ///
+  /// In en, this message translates to:
+  /// **'Recoverable capital'**
+  String get recoverableCapital;
+
+  /// No description provided for @paidFromLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid from'**
+  String get paidFromLabel;
+
+  /// No description provided for @dayLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Day'**
+  String get dayLabel;
+
+  /// No description provided for @creditLimitUpper.
+  ///
+  /// In en, this message translates to:
+  /// **'CREDIT LIMIT'**
+  String get creditLimitUpper;
+
+  /// No description provided for @owedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Owed'**
+  String get owedLabel;
+
+  /// No description provided for @paymentDueUpper.
+  ///
+  /// In en, this message translates to:
+  /// **'PAYMENT DUE'**
+  String get paymentDueUpper;
+
+  /// No description provided for @billDayUpper.
+  ///
+  /// In en, this message translates to:
+  /// **'BILL DAY'**
+  String get billDayUpper;
+
+  /// No description provided for @paidFromUpper.
+  ///
+  /// In en, this message translates to:
+  /// **'PAID FROM'**
+  String get paidFromUpper;
+
+  /// No description provided for @availableCreditRightNowUpper.
+  ///
+  /// In en, this message translates to:
+  /// **'AVAILABLE CREDIT RIGHT NOW'**
+  String get availableCreditRightNowUpper;
+
+  /// No description provided for @youOweLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'You owe'**
+  String get youOweLabel;
+
+  /// No description provided for @cannotDeleteAccountOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot delete account while offline.'**
+  String get cannotDeleteAccountOffline;
+
+  /// No description provided for @cannotEditAccountOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot edit account while offline.'**
+  String get cannotEditAccountOffline;
+
+  /// No description provided for @cannotUpdateCreditOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot update available credit while offline.'**
+  String get cannotUpdateCreditOffline;
+
+  /// No description provided for @availableCreditExceedsLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Available credit cannot exceed your credit limit'**
+  String get availableCreditExceedsLimit;
+
+  /// No description provided for @enterValidCreditLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid credit limit greater than 0'**
+  String get enterValidCreditLimit;
+
+  /// No description provided for @enterValidDayRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid day between 1 and 31'**
+  String get enterValidDayRange;
+
+  /// No description provided for @enterValidPercentageRange.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid percentage between 0 and 100'**
+  String get enterValidPercentageRange;
+
+  /// No description provided for @chooseSourceAndDestAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a source and destination account.'**
+  String get chooseSourceAndDestAccount;
+
+  /// No description provided for @convertToCreditCardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Convert to Credit Card'**
+  String get convertToCreditCardTitle;
+
+  /// No description provided for @currentlySelectedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Currently selected'**
+  String get currentlySelectedLabel;
+
+  /// No description provided for @noMatchingAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching accounts'**
+  String get noMatchingAccounts;
+
+  /// No description provided for @noSavedCategoriesOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'No saved categories available offline'**
+  String get noSavedCategoriesOffline;
+
+  /// No description provided for @searchByNameOrCurrency.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by name or currency...'**
+  String get searchByNameOrCurrency;
+
+  /// No description provided for @usualPaymentAccountHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The account you usually pay this card from'**
+  String get usualPaymentAccountHint;
+
+  /// No description provided for @transactionsRemainUnchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Transactions remain unchanged'**
+  String get transactionsRemainUnchanged;
+
+  /// No description provided for @uncategorizedUpper.
+  ///
+  /// In en, this message translates to:
+  /// **'UNCATEGORIZED'**
+  String get uncategorizedUpper;
+
+  /// No description provided for @enterACertificatePrincipalGreater.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a certificate principal greater than zero.'**
+  String get enterACertificatePrincipalGreater;
+
+  /// No description provided for @enterAValidAnnualYield.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid annual yield rate between 0 and 100%.'**
+  String get enterAValidAnnualYield;
+
+  /// No description provided for @selectALiquidFinancialAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a liquid financial account to receive payouts.'**
+  String get selectALiquidFinancialAccount;
+
+  /// No description provided for @selectTheSourceAccountTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Select the source account to fund this certificate.'**
+  String get selectTheSourceAccountTo;
+
+  /// No description provided for @exchangeRateIsUnavailableEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Exchange rate is unavailable. Enter a valid exchange rate.'**
+  String get exchangeRateIsUnavailableEnter;
+
+  /// No description provided for @sourceMaturedCertificateDoesNot.
+  ///
+  /// In en, this message translates to:
+  /// **'Source matured certificate does not have enough principal balance.'**
+  String get sourceMaturedCertificateDoesNot;
+
+  /// No description provided for @creditLimitCannotBeNegative.
+  ///
+  /// In en, this message translates to:
+  /// **'Credit limit cannot be negative.'**
+  String get creditLimitCannotBeNegative;
+
+  /// No description provided for @availableCreditCannotBeNegative.
+  ///
+  /// In en, this message translates to:
+  /// **'Available credit cannot be negative.'**
+  String get availableCreditCannotBeNegative;
+
+  /// No description provided for @pleaseEnterTheCreditLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter the credit limit first.'**
+  String get pleaseEnterTheCreditLimit;
+
+  /// No description provided for @availableCreditCannotExceedThe.
+  ///
+  /// In en, this message translates to:
+  /// **'Available credit cannot exceed the credit limit.'**
+  String get availableCreditCannotExceedThe;
+
+  /// No description provided for @chooseASourceAccountIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a source account in the same currency.'**
+  String get chooseASourceAccountIn;
+
+  /// No description provided for @theSourceAccountDoesNot.
+  ///
+  /// In en, this message translates to:
+  /// **'The source account does not have enough balance.'**
+  String get theSourceAccountDoesNot;
+
+  /// No description provided for @enterAValidTargetSavings.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid target savings goal greater than zero.'**
+  String get enterAValidTargetSavings;
+
+  /// No description provided for @enterAValidAnnualYield2.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid annual yield rate between 0 and 100'**
+  String get enterAValidAnnualYield2;
+
+  /// No description provided for @thisRateIsAnEstimated.
+  ///
+  /// In en, this message translates to:
+  /// **'This rate is an estimated yield for display only—it does not create income or increase your balance automatically.'**
+  String get thisRateIsAnEstimated;
+
+  /// No description provided for @noteTheEstimatedFigureRecalculates.
+  ///
+  /// In en, this message translates to:
+  /// **'Note: The estimated figure recalculates over time and is shown separately—it never changes your recorded account value or net worth automatically. Actual updates happen via \"Record value\" or a capital movement.'**
+  String get noteTheEstimatedFigureRecalculates;
+
+  /// No description provided for @moneyMarketFundEstYield.
+  ///
+  /// In en, this message translates to:
+  /// **'Money Market Fund · Est. yield not set'**
+  String get moneyMarketFundEstYield;
+
+  /// No description provided for @startingBalanceSourceOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting balance source (optional)'**
+  String get startingBalanceSourceOptional;
+
+  /// No description provided for @balanceFromOutsideYourAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Balance from outside your accounts'**
+  String get balanceFromOutsideYourAccounts;
+
+  /// No description provided for @targetDateOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Target date (optional)'**
+  String get targetDateOptional;
+
+  /// No description provided for @principalAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Principal amount'**
+  String get principalAmount;
+
+  /// No description provided for @annualYieldRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Annual yield rate (%)'**
+  String get annualYieldRate;
+
+  /// No description provided for @startDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Start date'**
+  String get startDate;
+
+  /// No description provided for @firstPayoutDate.
+  ///
+  /// In en, this message translates to:
+  /// **'First payout date'**
+  String get firstPayoutDate;
+
+  /// No description provided for @setAnEndDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Set an end date'**
+  String get setAnEndDate;
+
+  /// No description provided for @maturityEndDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Maturity / end date'**
+  String get maturityEndDate;
+
+  /// No description provided for @payoutFrequency.
+  ///
+  /// In en, this message translates to:
+  /// **'Payout frequency'**
+  String get payoutFrequency;
+
+  /// No description provided for @autoAddIncomeOnSchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-add income on schedule'**
+  String get autoAddIncomeOnSchedule;
+
+  /// No description provided for @addsYieldToTheDeposit.
+  ///
+  /// In en, this message translates to:
+  /// **'Adds yield to the deposit account on each due date.'**
+  String get addsYieldToTheDeposit;
+
+  /// No description provided for @depositAccountForPayouts.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposit account for payouts'**
+  String get depositAccountForPayouts;
+
+  /// No description provided for @required.
+  ///
+  /// In en, this message translates to:
+  /// **'Required'**
+  String get required;
+
+  /// No description provided for @depositAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposit account'**
+  String get depositAccount;
+
+  /// No description provided for @addALiquidAccountFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a liquid account first'**
+  String get addALiquidAccountFirst;
+
+  /// No description provided for @choosePayoutAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose payout account'**
+  String get choosePayoutAccount;
+
+  /// No description provided for @wherePeriodicPayoutsWillBe.
+  ///
+  /// In en, this message translates to:
+  /// **'Where periodic payouts will be deposited'**
+  String get wherePeriodicPayoutsWillBe;
+
+  /// No description provided for @whereDidThePrincipalCome.
+  ///
+  /// In en, this message translates to:
+  /// **'Where did the principal come from?'**
+  String get whereDidThePrincipalCome;
+
+  /// No description provided for @alreadyInBank.
+  ///
+  /// In en, this message translates to:
+  /// **'Already in bank'**
+  String get alreadyInBank;
+
+  /// No description provided for @fromMyAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'From my account'**
+  String get fromMyAccount;
+
+  /// No description provided for @noWalletWillBeDeducted.
+  ///
+  /// In en, this message translates to:
+  /// **'No wallet will be deducted — make sure it is not counted elsewhere.'**
+  String get noWalletWillBeDeducted;
+
+  /// No description provided for @sourceAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Source account'**
+  String get sourceAccount;
+
+  /// No description provided for @selectSourceAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Select source account'**
+  String get selectSourceAccount;
+
+  /// No description provided for @couldNotFetchRateAutomatically.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not fetch rate automatically — enter manually'**
+  String get couldNotFetchRateAutomatically;
+
+  /// No description provided for @certificatePreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Certificate preview'**
+  String get certificatePreview;
+
+  /// No description provided for @principal.
+  ///
+  /// In en, this message translates to:
+  /// **'Principal'**
+  String get principal;
+
+  /// No description provided for @expectedPayout.
+  ///
+  /// In en, this message translates to:
+  /// **'Expected payout'**
+  String get expectedPayout;
+
+  /// No description provided for @firstExpectedPayout.
+  ///
+  /// In en, this message translates to:
+  /// **'First expected payout'**
+  String get firstExpectedPayout;
+
+  /// No description provided for @maturityDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Maturity date'**
+  String get maturityDate;
+
+  /// No description provided for @depositAccount2.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposit account'**
+  String get depositAccount2;
+
+  /// No description provided for @capitalTransfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Capital transfer'**
+  String get capitalTransfer;
+
+  /// No description provided for @netWorthImpact0.
+  ///
+  /// In en, this message translates to:
+  /// **'Net worth impact: 0'**
+  String get netWorthImpact0;
+
+  /// No description provided for @netWorthImpact.
+  ///
+  /// In en, this message translates to:
+  /// **'Net worth impact'**
+  String get netWorthImpact;
+
+  /// No description provided for @whichAccountDoYouUsually.
+  ///
+  /// In en, this message translates to:
+  /// **'Which account do you usually pay this card from?'**
+  String get whichAccountDoYouUsually;
+
+  /// No description provided for @defaultPaymentAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Default payment account'**
+  String get defaultPaymentAccount;
+
+  /// No description provided for @skipForNow2.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip for now'**
+  String get skipForNow2;
+
+  /// No description provided for @noCashBankOrE.
+  ///
+  /// In en, this message translates to:
+  /// **'No cash, bank, or e-wallet accounts available yet — you can skip for now.'**
+  String get noCashBankOrE;
+
+  /// No description provided for @selectingAnAccountOnlyPre.
+  ///
+  /// In en, this message translates to:
+  /// **'Selecting an account only pre-fills Pay card and deducts nothing now.'**
+  String get selectingAnAccountOnlyPre;
+
+  /// No description provided for @startingBalanceSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting balance source'**
+  String get startingBalanceSource;
+
+  /// No description provided for @chooseAnExistingAccountIf.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an existing account if the opening balance comes from it.'**
+  String get chooseAnExistingAccountIf;
+
+  /// No description provided for @noDeductionFromAnotherAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'No deduction from another account'**
+  String get noDeductionFromAnotherAccount;
+
+  /// No description provided for @applyToWhichMonths.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply to which months?'**
+  String get applyToWhichMonths;
+
+  /// No description provided for @chooseWhetherThisLimitApplies.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose whether this limit applies only this month or to future months too.'**
+  String get chooseWhetherThisLimitApplies;
+
+  /// No description provided for @thisMonthOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'This month only'**
+  String get thisMonthOnly;
+
+  /// No description provided for @fromNowOn.
+  ///
+  /// In en, this message translates to:
+  /// **'From now on'**
+  String get fromNowOn;
+
+  /// No description provided for @chooseWhetherThisChangeIs.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose whether this change is temporary or ongoing'**
+  String get chooseWhetherThisChangeIs;
+
+  /// No description provided for @appliesThisLimitToThis.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies this limit to this month and every month ahead'**
+  String get appliesThisLimitToThis;
+
+  /// No description provided for @exceedsGroupBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'Exceeds group budget'**
+  String get exceedsGroupBudget;
+
+  /// No description provided for @budgetRemoved2.
+  ///
+  /// In en, this message translates to:
+  /// **'Budget removed'**
+  String get budgetRemoved2;
+
+  /// No description provided for @categoryRemovedFromGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Category removed from group'**
+  String get categoryRemovedFromGroup;
+
+  /// No description provided for @categoryMovedToGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Category moved to group'**
+  String get categoryMovedToGroup;
+
+  /// No description provided for @moveToGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to group'**
+  String get moveToGroup;
+
+  /// No description provided for @removeLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove limit'**
+  String get removeLimit;
+
+  /// No description provided for @setBudget3.
+  ///
+  /// In en, this message translates to:
+  /// **'Set budget'**
+  String get setBudget3;
+
+  /// No description provided for @removeBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove budget'**
+  String get removeBudget;
+
+  /// No description provided for @changeGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Change group'**
+  String get changeGroup;
+
+  /// No description provided for @removeFromGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from group'**
+  String get removeFromGroup;
+
+  /// No description provided for @acrossAllYourAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Across all your accounts'**
+  String get acrossAllYourAccounts;
+
+  /// No description provided for @noCap.
+  ///
+  /// In en, this message translates to:
+  /// **'No cap'**
+  String get noCap;
+
+  /// No description provided for @setAMonthlyLimitTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a monthly limit to track what\'s left'**
+  String get setAMonthlyLimitTo;
+
+  /// No description provided for @someForeignCurrencyTransactionsAre.
+  ///
+  /// In en, this message translates to:
+  /// **'Some foreign-currency transactions are excluded because an exchange rate is unavailable. The spending total may be incomplete.'**
+  String get someForeignCurrencyTransactionsAre;
+
+  /// No description provided for @otherSpending.
+  ///
+  /// In en, this message translates to:
+  /// **'Other spending'**
+  String get otherSpending;
+
+  /// No description provided for @uncategorizedHiddenCategoriesTransferFees.
+  ///
+  /// In en, this message translates to:
+  /// **'Uncategorized, hidden categories & transfer fees'**
+  String get uncategorizedHiddenCategoriesTransferFees;
+
+  /// No description provided for @allCategoriesHaveABudget.
+  ///
+  /// In en, this message translates to:
+  /// **'All categories have a budget set for this period'**
+  String get allCategoriesHaveABudget;
+
+  /// No description provided for @addCategory3.
+  ///
+  /// In en, this message translates to:
+  /// **'Add category'**
+  String get addCategory3;
+
+  /// No description provided for @custom.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get custom;
+
+  /// No description provided for @howMuchDoYouWant.
+  ///
+  /// In en, this message translates to:
+  /// **'How much do you want to allow this group this period?'**
+  String get howMuchDoYouWant;
+
+  /// No description provided for @groupBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'Group Budget'**
+  String get groupBudget;
+
+  /// No description provided for @independentGroupLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Independent group limit'**
+  String get independentGroupLimit;
+
+  /// No description provided for @independentCapForTheGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Independent cap for the group; never double-counts child category limits.'**
+  String get independentCapForTheGroup;
+
+  /// No description provided for @saveGroupBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'Save group budget'**
+  String get saveGroupBudget;
+
+  /// No description provided for @removeGroupLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove group limit'**
+  String get removeGroupLimit;
+
+  /// No description provided for @mmm.
+  ///
+  /// In en, this message translates to:
+  /// **'MMM'**
+  String get mmm;
+
+  /// No description provided for @couldNotRefreshBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not refresh budget'**
+  String get couldNotRefreshBudget;
+
+  /// No description provided for @noMatchingCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching categories'**
+  String get noMatchingCategories;
+
+  /// No description provided for @allCategoriesAreOrganizedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'All categories are organized in groups'**
+  String get allCategoriesAreOrganizedIn;
+
+  /// No description provided for @defaultOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Default order'**
+  String get defaultOrder;
+
+  /// No description provided for @mostUsed2.
+  ///
+  /// In en, this message translates to:
+  /// **'Most used'**
+  String get mostUsed2;
+
+  /// No description provided for @leastUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'Least used'**
+  String get leastUsed;
+
+  /// No description provided for @aZ.
+  ///
+  /// In en, this message translates to:
+  /// **'A → Z'**
+  String get aZ;
+
+  /// No description provided for @newCategory2.
+  ///
+  /// In en, this message translates to:
+  /// **'New Category'**
+  String get newCategory2;
+
+  /// No description provided for @knowWhatLeavesEveryMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'Know what leaves every month'**
+  String get knowWhatLeavesEveryMonth;
+
+  /// No description provided for @addASubscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a subscription'**
+  String get addASubscription;
+
+  /// No description provided for @perYear2.
+  ///
+  /// In en, this message translates to:
+  /// **'Per year'**
+  String get perYear2;
+
+  /// No description provided for @perMonth2.
+  ///
+  /// In en, this message translates to:
+  /// **'Per month'**
+  String get perMonth2;
+
+  /// No description provided for @mo2.
+  ///
+  /// In en, this message translates to:
+  /// **'Mo'**
+  String get mo2;
+
+  /// No description provided for @yr.
+  ///
+  /// In en, this message translates to:
+  /// **'Yr'**
+  String get yr;
+
+  /// No description provided for @yourSubscriptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Your subscriptions'**
+  String get yourSubscriptions;
+
+  /// No description provided for @weekly.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly'**
+  String get weekly;
+
+  /// No description provided for @quarterly.
+  ///
+  /// In en, this message translates to:
+  /// **'Quarterly'**
+  String get quarterly;
+
+  /// No description provided for @searchServices.
+  ///
+  /// In en, this message translates to:
+  /// **'Search services...'**
+  String get searchServices;
+
+  /// No description provided for @customSubscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom Subscription'**
+  String get customSubscription;
+
+  /// No description provided for @addAnyServiceManually.
+  ///
+  /// In en, this message translates to:
+  /// **'Add any service manually'**
+  String get addAnyServiceManually;
+
+  /// No description provided for @noMatchingServicesFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching services found'**
+  String get noMatchingServicesFound;
+
+  /// No description provided for @popular3.
+  ///
+  /// In en, this message translates to:
+  /// **'POPULAR'**
+  String get popular3;
+
+  /// No description provided for @browseAllServices.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse all services'**
+  String get browseAllServices;
+
+  /// No description provided for @recurringSubscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Recurring subscription'**
+  String get recurringSubscription;
+
+  /// No description provided for @serviceName.
+  ///
+  /// In en, this message translates to:
+  /// **'SERVICE NAME'**
+  String get serviceName;
+
+  /// No description provided for @eGGymInternetNetflix.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g., Gym, Internet, Netflix'**
+  String get eGGymInternetNetflix;
+
+  /// No description provided for @billingCycle.
+  ///
+  /// In en, this message translates to:
+  /// **'BILLING CYCLE'**
+  String get billingCycle;
+
+  /// No description provided for @nextRenewal.
+  ///
+  /// In en, this message translates to:
+  /// **'Next renewal'**
+  String get nextRenewal;
+
+  /// No description provided for @category3.
+  ///
+  /// In en, this message translates to:
+  /// **'Category'**
+  String get category3;
+
+  /// No description provided for @category4.
+  ///
+  /// In en, this message translates to:
+  /// **'Category'**
+  String get category4;
+
+  /// No description provided for @paymentAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment account'**
+  String get paymentAccount;
+
+  /// No description provided for @recordingMode.
+  ///
+  /// In en, this message translates to:
+  /// **'RECORDING MODE'**
+  String get recordingMode;
+
+  /// No description provided for @manualMe.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual (Me)'**
+  String get manualMe;
+
+  /// No description provided for @autoAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-add'**
+  String get autoAdd;
+
+  /// No description provided for @youConfirmEachRenewalManually.
+  ///
+  /// In en, this message translates to:
+  /// **'You confirm each renewal manually; nothing is deducted automatically.'**
+  String get youConfirmEachRenewalManually;
+
+  /// No description provided for @automaticallyRecordedOnEachRenewal.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatically recorded on each renewal date.'**
+  String get automaticallyRecordedOnEachRenewal;
+
+  /// No description provided for @notesOptional2.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes (optional)...'**
+  String get notesOptional2;
+
+  /// No description provided for @addSubscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Add subscription'**
+  String get addSubscription;
+
+  /// No description provided for @noPayoutRecordedYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No payout recorded yet'**
+  String get noPayoutRecordedYet;
+
+  /// No description provided for @paused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get paused;
+
+  /// No description provided for @activeAutoAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Active · Auto-add'**
+  String get activeAutoAdd;
+
+  /// No description provided for @activeManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Active · Manual'**
+  String get activeManual;
+
+  /// No description provided for @nextPayout.
+  ///
+  /// In en, this message translates to:
+  /// **'Next payout'**
+  String get nextPayout;
+
+  /// No description provided for @paused2.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get paused2;
+
+  /// No description provided for @lastPayout.
+  ///
+  /// In en, this message translates to:
+  /// **'Last payout'**
+  String get lastPayout;
+
+  /// No description provided for @on.
+  ///
+  /// In en, this message translates to:
+  /// **'ON'**
+  String get on;
+
+  /// No description provided for @off.
+  ///
+  /// In en, this message translates to:
+  /// **'OFF'**
+  String get off;
+
+  /// No description provided for @expectedIncomeIsInformationalMoney.
+  ///
+  /// In en, this message translates to:
+  /// **'Expected income is informational — Money Flow updates only when a payout is recorded.'**
+  String get expectedIncomeIsInformationalMoney;
+
+  /// No description provided for @recordIncome3.
+  ///
+  /// In en, this message translates to:
+  /// **'Record income'**
+  String get recordIncome3;
+
+  /// No description provided for @frequency.
+  ///
+  /// In en, this message translates to:
+  /// **'Frequency'**
+  String get frequency;
+
+  /// No description provided for @nextExpected.
+  ///
+  /// In en, this message translates to:
+  /// **'Next expected'**
+  String get nextExpected;
+
+  /// No description provided for @notes.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes'**
+  String get notes;
+
+  /// No description provided for @recentPayouts.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent payouts'**
+  String get recentPayouts;
+
+  /// No description provided for @pauseSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause source'**
+  String get pauseSource;
+
+  /// No description provided for @resumeSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume source'**
+  String get resumeSource;
+
+  /// No description provided for @deleteSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete source'**
+  String get deleteSource;
+
+  /// No description provided for @paymentDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment date'**
+  String get paymentDate;
+
+  /// No description provided for @enterAmount0.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter amount > 0'**
+  String get enterAmount0;
+
+  /// No description provided for @enterAValidExchangeRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid exchange rate'**
+  String get enterAValidExchangeRate;
+
+  /// No description provided for @record.
+  ///
+  /// In en, this message translates to:
+  /// **'Record'**
+  String get record;
+
+  /// No description provided for @deleteIncomeSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete income source'**
+  String get deleteIncomeSource;
+
+  /// No description provided for @alsoDeletePastRecordedTransactions.
+  ///
+  /// In en, this message translates to:
+  /// **'Also delete past recorded transactions'**
+  String get alsoDeletePastRecordedTransactions;
+
+  /// No description provided for @weekly2.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly'**
+  String get weekly2;
+
+  /// No description provided for @monthly2.
+  ///
+  /// In en, this message translates to:
+  /// **'Monthly'**
+  String get monthly2;
+
+  /// No description provided for @yearly2.
+  ///
+  /// In en, this message translates to:
+  /// **'Yearly'**
+  String get yearly2;
+
+  /// No description provided for @recurringIncome.
+  ///
+  /// In en, this message translates to:
+  /// **'Recurring income'**
+  String get recurringIncome;
+
+  /// No description provided for @expectedEachMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'Expected each month'**
+  String get expectedEachMonth;
+
+  /// No description provided for @activeSourcesTotalExpectationsDo.
+  ///
+  /// In en, this message translates to:
+  /// **'Active sources total — expectations do not change balances until recorded'**
+  String get activeSourcesTotalExpectationsDo;
+
+  /// No description provided for @receivedThisCycle.
+  ///
+  /// In en, this message translates to:
+  /// **'Received this cycle'**
+  String get receivedThisCycle;
+
+  /// No description provided for @spentThisCycle.
+  ///
+  /// In en, this message translates to:
+  /// **'Spent this cycle'**
+  String get spentThisCycle;
+
+  /// No description provided for @overspentBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Overspent by'**
+  String get overspentBy;
+
+  /// No description provided for @leftOver2.
+  ///
+  /// In en, this message translates to:
+  /// **'Left over'**
+  String get leftOver2;
+
+  /// No description provided for @sources.
+  ///
+  /// In en, this message translates to:
+  /// **'Sources'**
+  String get sources;
+
+  /// No description provided for @noIncomeSetUpYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No income set up yet'**
+  String get noIncomeSetUpYet;
+
+  /// No description provided for @addYourSalaryAndAnything.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your salary and anything else that arrives regularly.'**
+  String get addYourSalaryAndAnything;
+
+  /// No description provided for @addRecurringIncome.
+  ///
+  /// In en, this message translates to:
+  /// **'Add recurring income'**
+  String get addRecurringIncome;
+
+  /// No description provided for @addBankCertificate.
+  ///
+  /// In en, this message translates to:
+  /// **'Add bank certificate'**
+  String get addBankCertificate;
+
+  /// No description provided for @searchCategories3.
+  ///
+  /// In en, this message translates to:
+  /// **'Search categories...'**
+  String get searchCategories3;
+
+  /// No description provided for @noMatchingCategoriesFound2.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching categories found'**
+  String get noMatchingCategoriesFound2;
+
+  /// No description provided for @noCategoriesAvailable3.
+  ///
+  /// In en, this message translates to:
+  /// **'No categories available'**
+  String get noCategoriesAvailable3;
+
+  /// No description provided for @enterIncomeSourceName.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter income source name'**
+  String get enterIncomeSourceName;
+
+  /// No description provided for @enterAValidAmountGreater.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid amount greater than zero'**
+  String get enterAValidAmountGreater;
+
+  /// No description provided for @selectADepositAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a deposit account'**
+  String get selectADepositAccount;
+
+  /// No description provided for @enterAValidCustomInterval.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid custom interval'**
+  String get enterAValidCustomInterval;
+
+  /// No description provided for @monthly3.
+  ///
+  /// In en, this message translates to:
+  /// **'Monthly'**
+  String get monthly3;
+
+  /// No description provided for @lbl3m.
+  ///
+  /// In en, this message translates to:
+  /// **'3M'**
+  String get lbl3m;
+
+  /// No description provided for @yearly3.
+  ///
+  /// In en, this message translates to:
+  /// **'Yearly'**
+  String get yearly3;
+
+  /// No description provided for @custom2.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get custom2;
+
+  /// No description provided for @days.
+  ///
+  /// In en, this message translates to:
+  /// **'Days'**
+  String get days;
+
+  /// No description provided for @weeks.
+  ///
+  /// In en, this message translates to:
+  /// **'Weeks'**
+  String get weeks;
+
+  /// No description provided for @months.
+  ///
+  /// In en, this message translates to:
+  /// **'Months'**
+  String get months;
+
+  /// No description provided for @years.
+  ///
+  /// In en, this message translates to:
+  /// **'Years'**
+  String get years;
+
+  /// No description provided for @editIncomeSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit income source'**
+  String get editIncomeSource;
+
+  /// No description provided for @incomeSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Income source'**
+  String get incomeSource;
+
+  /// No description provided for @eGSalary.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. Salary'**
+  String get eGSalary;
+
+  /// No description provided for @aClearNameForThis.
+  ///
+  /// In en, this message translates to:
+  /// **'A clear name for this income source, e.g. Monthly Salary or Freelance'**
+  String get aClearNameForThis;
+
+  /// No description provided for @expectedAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Expected amount'**
+  String get expectedAmount;
+
+  /// No description provided for @referenceEstimateOnlyItWill.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference estimate only; it will not affect your balance until recorded or auto-added'**
+  String get referenceEstimateOnlyItWill;
+
+  /// No description provided for @howOften.
+  ///
+  /// In en, this message translates to:
+  /// **'How often'**
+  String get howOften;
+
+  /// No description provided for @every.
+  ///
+  /// In en, this message translates to:
+  /// **'Every'**
+  String get every;
+
+  /// No description provided for @unit.
+  ///
+  /// In en, this message translates to:
+  /// **'Unit'**
+  String get unit;
+
+  /// No description provided for @nextExpected2.
+  ///
+  /// In en, this message translates to:
+  /// **'Next expected'**
+  String get nextExpected2;
+
+  /// No description provided for @fetchingLiveExchangeRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetching live exchange rate...'**
+  String get fetchingLiveExchangeRate;
+
+  /// No description provided for @couldNotFetchExchangeRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not fetch exchange rate; enter it manually or tap refresh.'**
+  String get couldNotFetchExchangeRate;
+
+  /// No description provided for @whoAddsIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Who adds it'**
+  String get whoAddsIt;
+
+  /// No description provided for @me.
+  ///
+  /// In en, this message translates to:
+  /// **'Me'**
+  String get me;
+
+  /// No description provided for @yourBalanceStaysUnchangedUntil.
+  ///
+  /// In en, this message translates to:
+  /// **'Your balance stays unchanged until you tap Record payment and confirm the amount & date.'**
+  String get yourBalanceStaysUnchangedUntil;
+
+  /// No description provided for @noteAutoAddAutomaticallyCreates.
+  ///
+  /// In en, this message translates to:
+  /// **'Note: Auto-add automatically creates a real income transaction and credits your deposit account on the scheduled date without manual confirmation. You can pause it anytime without deleting past transactions.'**
+  String get noteAutoAddAutomaticallyCreates;
+
+  /// No description provided for @optionalExtraDetailsToHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional extra details to help you track this income source'**
+  String get optionalExtraDetailsToHelp;
+
+  /// No description provided for @saveSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Save source'**
+  String get saveSource;
+
+  /// No description provided for @whatYourSourcesAddUp.
+  ///
+  /// In en, this message translates to:
+  /// **'What your sources add up to — not what has arrived yet'**
+  String get whatYourSourcesAddUp;
+
+  /// No description provided for @overspentBy2.
+  ///
+  /// In en, this message translates to:
+  /// **'Overspent by'**
+  String get overspentBy2;
+
+  /// No description provided for @enterAValidStatementBillAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid statement bill amount.'**
+  String get enterAValidStatementBillAmount;
+
+  /// No description provided for @dueDateCannotBeEarlierThan.
+  ///
+  /// In en, this message translates to:
+  /// **'Due date cannot be earlier than closing date.'**
+  String get dueDateCannotBeEarlierThan;
+
+  /// No description provided for @enterATitleForTheExisting.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a title for the existing installment.'**
+  String get enterATitleForTheExisting;
+
+  /// No description provided for @installmentMonthsMustBeAtLeast.
+  ///
+  /// In en, this message translates to:
+  /// **'Installment months must be at least 1.'**
+  String get installmentMonthsMustBeAtLeast;
+
+  /// No description provided for @creditCardOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Credit card opening'**
+  String get creditCardOpening;
+
+  /// No description provided for @splitYourExistingCardBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'Split your existing card balance'**
+  String get splitYourExistingCardBalance;
+
+  /// No description provided for @saveContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Save & continue'**
+  String get saveContinue;
+
+  /// No description provided for @saveSplit.
+  ///
+  /// In en, this message translates to:
+  /// **'Save Split'**
+  String get saveSplit;
+
+  /// No description provided for @lastStatementBillOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Last statement bill (optional)'**
+  String get lastStatementBillOptional;
+
+  /// No description provided for @wasThisBillAlreadyPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Was this bill already paid?'**
+  String get wasThisBillAlreadyPaid;
+
+  /// No description provided for @yesPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes, paid'**
+  String get yesPaid;
+
+  /// No description provided for @noUnpaid.
+  ///
+  /// In en, this message translates to:
+  /// **'No, unpaid'**
+  String get noUnpaid;
+
+  /// No description provided for @closedOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed on'**
+  String get closedOn;
+
+  /// No description provided for @dueOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Due on'**
+  String get dueOn;
+
+  /// No description provided for @doYouHaveExistingInstallments.
+  ///
+  /// In en, this message translates to:
+  /// **'Do you have existing installments?'**
+  String get doYouHaveExistingInstallments;
+
+  /// No description provided for @installmentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Installment title'**
+  String get installmentTitle;
+
+  /// No description provided for @eGMacbookAirPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. MacBook Air, Phone...'**
+  String get eGMacbookAirPhone;
+
+  /// No description provided for @amount2.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount'**
+  String get amount2;
+
+  /// No description provided for @months2.
+  ///
+  /// In en, this message translates to:
+  /// **'Months'**
+  String get months2;
+
+  /// No description provided for @addInstallment.
+  ///
+  /// In en, this message translates to:
+  /// **'Add installment'**
+  String get addInstallment;
+
+  /// No description provided for @selectAccount2.
+  ///
+  /// In en, this message translates to:
+  /// **'Select account'**
+  String get selectAccount2;
+
+  /// No description provided for @cannotUpdateCreditCardWhileOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot update credit card while offline.'**
+  String get cannotUpdateCreditCardWhileOffline;
+
+  /// No description provided for @enterAValidCreditLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid credit limit'**
+  String get enterAValidCreditLimit;
+
+  /// No description provided for @enterADayBetween1And.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a day between 1 and 31'**
+  String get enterADayBetween1And;
+
+  /// No description provided for @invalidPercent.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid percent'**
+  String get invalidPercent;
+
+  /// No description provided for @useAPercentAbove0And.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a percent above 0 and up to 100, like 5.'**
+  String get useAPercentAbove0And;
+
+  /// No description provided for @ok.
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get ok;
+
+  /// No description provided for @cash4.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash'**
+  String get cash4;
+
+  /// No description provided for @cannotDeleteTheDefaultAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot delete the default account'**
+  String get cannotDeleteTheDefaultAccount;
+
+  /// No description provided for @deleteAccount2.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete Account'**
+  String get deleteAccount2;
+
+  /// No description provided for @paidInFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid in full'**
+  String get paidInFull;
+
+  /// No description provided for @partiallyPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Partially paid'**
+  String get partiallyPaid;
+
+  /// No description provided for @overdue.
+  ///
+  /// In en, this message translates to:
+  /// **'Overdue'**
+  String get overdue;
+
+  /// No description provided for @unpaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Unpaid'**
+  String get unpaid;
+
+  /// No description provided for @addBillAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Add bill amount'**
+  String get addBillAmount;
+
+  /// No description provided for @recordYourCycleStatementBillAnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Record your cycle statement bill and due date.'**
+  String get recordYourCycleStatementBillAnd;
+
+  /// No description provided for @enterAValidStatementAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid statement amount.'**
+  String get enterAValidStatementAmount;
+
+  /// No description provided for @closingDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Closing date'**
+  String get closingDate;
+
+  /// No description provided for @dueDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Due date'**
+  String get dueDate;
+
+  /// No description provided for @eGDecemberCycleStatement.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. December cycle statement'**
+  String get eGDecemberCycleStatement;
+
+  /// No description provided for @whichAccountDoYouUsuallyPay.
+  ///
+  /// In en, this message translates to:
+  /// **'Which account do you usually pay from?'**
+  String get whichAccountDoYouUsuallyPay;
+
+  /// No description provided for @noBalanceOwedToPay.
+  ///
+  /// In en, this message translates to:
+  /// **'No balance owed to pay.'**
+  String get noBalanceOwedToPay;
+
+  /// No description provided for @addACashBankOrE.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a cash, bank, or e-wallet account first.'**
+  String get addACashBankOrE;
+
+  /// No description provided for @payCard.
+  ///
+  /// In en, this message translates to:
+  /// **'Pay card'**
+  String get payCard;
+
+  /// No description provided for @confirmPayment.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm Payment'**
+  String get confirmPayment;
+
+  /// No description provided for @enterAPaymentAmountGreaterThan.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a payment amount greater than zero.'**
+  String get enterAPaymentAmountGreaterThan;
+
+  /// No description provided for @selectedWalletMustBeSyncedFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected wallet must be synced first.'**
+  String get selectedWalletMustBeSyncedFirst;
+
+  /// No description provided for @yourSavedDefaultPaymentAccountWas.
+  ///
+  /// In en, this message translates to:
+  /// **'Your saved default payment account was deleted or is no longer valid. Please choose another account.'**
+  String get yourSavedDefaultPaymentAccountWas;
+
+  /// No description provided for @payingToward.
+  ///
+  /// In en, this message translates to:
+  /// **'Paying toward'**
+  String get payingToward;
+
+  /// No description provided for @statementBillGeneralBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'Statement bill / General balance'**
+  String get statementBillGeneralBalance;
+
+  /// No description provided for @generalBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'General balance'**
+  String get generalBalance;
+
+  /// No description provided for @close2.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get close2;
+
+  /// No description provided for @editInstallment.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit installment'**
+  String get editInstallment;
+
+  /// No description provided for @splitAPurchaseIntoMonthlyPayments.
+  ///
+  /// In en, this message translates to:
+  /// **'Split a purchase into monthly payments and track due dates.'**
+  String get splitAPurchaseIntoMonthlyPayments;
+
+  /// No description provided for @enterValidInstallmentDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter valid installment details.'**
+  String get enterValidInstallmentDetails;
+
+  /// No description provided for @alreadyInBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'Already in balance'**
+  String get alreadyInBalance;
+
+  /// No description provided for @newPurchase.
+  ///
+  /// In en, this message translates to:
+  /// **'New purchase'**
+  String get newPurchase;
+
+  /// No description provided for @noNewExpenseAddedSplitsPart.
+  ///
+  /// In en, this message translates to:
+  /// **'No new expense added — splits part of your current card balance.'**
+  String get noNewExpenseAddedSplitsPart;
+
+  /// No description provided for @addsThePurchaseToYourCard.
+  ///
+  /// In en, this message translates to:
+  /// **'Adds the purchase to your card debt and records a new expense.'**
+  String get addsThePurchaseToYourCard;
+
+  /// No description provided for @title3.
+  ///
+  /// In en, this message translates to:
+  /// **'Title'**
+  String get title3;
+
+  /// No description provided for @eGIphone16ProLaptop.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. iPhone 16 Pro, Laptop...'**
+  String get eGIphone16ProLaptop;
+
+  /// No description provided for @totalAmount2.
+  ///
+  /// In en, this message translates to:
+  /// **'Total amount'**
+  String get totalAmount2;
+
+  /// No description provided for @months3.
+  ///
+  /// In en, this message translates to:
+  /// **'Months'**
+  String get months3;
+
+  /// No description provided for @interest.
+  ///
+  /// In en, this message translates to:
+  /// **'Interest'**
+  String get interest;
+
+  /// No description provided for @totalInterestOverPlan.
+  ///
+  /// In en, this message translates to:
+  /// **'Total interest over plan'**
+  String get totalInterestOverPlan;
+
+  /// No description provided for @firstInstallmentDate.
+  ///
+  /// In en, this message translates to:
+  /// **'First installment date'**
+  String get firstInstallmentDate;
+
+  /// No description provided for @syncYourRealCardLimitAnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync your real card limit and record any difference.'**
+  String get syncYourRealCardLimitAnd;
+
+  /// No description provided for @updateRecord.
+  ///
+  /// In en, this message translates to:
+  /// **'Update & Record'**
+  String get updateRecord;
+
+  /// No description provided for @availableCreditMustBeBetween0.
+  ///
+  /// In en, this message translates to:
+  /// **'Available credit must be between 0 and credit limit.'**
+  String get availableCreditMustBeBetween0;
+
+  /// No description provided for @reasonOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason (optional)'**
+  String get reasonOptional;
+
+  /// No description provided for @eGBankFeeCashbackAdjustment.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. Bank fee, cashback, adjustment'**
+  String get eGBankFeeCashbackAdjustment;
+
+  /// No description provided for @overdue2.
+  ///
+  /// In en, this message translates to:
+  /// **'Overdue'**
+  String get overdue2;
+
+  /// No description provided for @en.
+  ///
+  /// In en, this message translates to:
+  /// **'en'**
+  String get en;
+
+  /// No description provided for @limit.
+  ///
+  /// In en, this message translates to:
+  /// **'Limit'**
+  String get limit;
+
+  /// No description provided for @available2.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
+  String get available2;
+
+  /// No description provided for @used.
+  ///
+  /// In en, this message translates to:
+  /// **'Used'**
+  String get used;
+
+  /// No description provided for @statement.
+  ///
+  /// In en, this message translates to:
+  /// **'Statement'**
+  String get statement;
+
+  /// No description provided for @dueIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Due in'**
+  String get dueIn;
+
+  /// No description provided for @confirmLegacyCardBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm legacy card balance'**
+  String get confirmLegacyCardBalance;
+
+  /// No description provided for @confirmYourCurrentAvailableCreditBefore.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm your current available credit before relying on statement details.'**
+  String get confirmYourCurrentAvailableCreditBefore;
+
+  /// No description provided for @updateAvailableCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Update available credit'**
+  String get updateAvailableCredit;
+
+  /// No description provided for @confirmCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm current'**
+  String get confirmCurrent;
+
+  /// No description provided for @statementCycle.
+  ///
+  /// In en, this message translates to:
+  /// **'Statement & Cycle'**
+  String get statementCycle;
+
+  /// No description provided for @statementBill.
+  ///
+  /// In en, this message translates to:
+  /// **'Statement bill'**
+  String get statementBill;
+
+  /// No description provided for @noBillAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'No bill added'**
+  String get noBillAdded;
+
+  /// No description provided for @nextPaymentDue.
+  ///
+  /// In en, this message translates to:
+  /// **'Next payment due'**
+  String get nextPaymentDue;
+
+  /// No description provided for @none2.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get none2;
+
+  /// No description provided for @purchasesCurrentCycle.
+  ///
+  /// In en, this message translates to:
+  /// **'Purchases (current cycle)'**
+  String get purchasesCurrentCycle;
+
+  /// No description provided for @futureInstallments.
+  ///
+  /// In en, this message translates to:
+  /// **'Future installments'**
+  String get futureInstallments;
+
+  /// No description provided for @dueNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Due now'**
+  String get dueNow;
+
+  /// No description provided for @savedAccountDeletedOrInvalidChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved account deleted or invalid — choose another'**
+  String get savedAccountDeletedOrInvalidChoose;
+
+  /// No description provided for @notSet2.
+  ///
+  /// In en, this message translates to:
+  /// **'Not set'**
+  String get notSet2;
+
+  /// No description provided for @change.
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
+  String get change;
+
+  /// No description provided for @choose.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose'**
+  String get choose;
+
+  /// No description provided for @installmentPlans.
+  ///
+  /// In en, this message translates to:
+  /// **'Installment plans'**
+  String get installmentPlans;
+
+  /// No description provided for @noInstallmentPlans.
+  ///
+  /// In en, this message translates to:
+  /// **'No installment plans.'**
+  String get noInstallmentPlans;
+
+  /// No description provided for @deleteInstallment.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete Installment'**
+  String get deleteInstallment;
+
+  /// No description provided for @manage2.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage'**
+  String get manage2;
+
+  /// No description provided for @setCurrentStatementBillAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Set current statement bill amount'**
+  String get setCurrentStatementBillAmount;
+
+  /// No description provided for @adjustAvailableCreditManually.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust available credit manually'**
+  String get adjustAvailableCreditManually;
+
+  /// No description provided for @splitExistingBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'Split existing balance'**
+  String get splitExistingBalance;
+
+  /// No description provided for @splitBalanceBetweenBillInstallments.
+  ///
+  /// In en, this message translates to:
+  /// **'Split balance between bill & installments'**
+  String get splitBalanceBetweenBillInstallments;
+
+  /// No description provided for @creditCard.
+  ///
+  /// In en, this message translates to:
+  /// **'Credit Card'**
+  String get creditCard;
+
+  /// No description provided for @cardNumbers2.
+  ///
+  /// In en, this message translates to:
+  /// **'Card numbers'**
+  String get cardNumbers2;
+
+  /// No description provided for @smsPhrases2.
+  ///
+  /// In en, this message translates to:
+  /// **'SMS phrases'**
+  String get smsPhrases2;
+
+  /// No description provided for @countedInTotals2.
+  ///
+  /// In en, this message translates to:
+  /// **'Counted in totals'**
+  String get countedInTotals2;
+
+  /// No description provided for @incompleteValuation.
+  ///
+  /// In en, this message translates to:
+  /// **'-- · Incomplete valuation'**
+  String get incompleteValuation;
+
+  /// No description provided for @portfolioPerformanceAppearsAfterTwoReal.
+  ///
+  /// In en, this message translates to:
+  /// **'Portfolio performance appears after two real valuations are available.'**
+  String get portfolioPerformanceAppearsAfterTwoReal;
+
+  /// No description provided for @topUp6.
+  ///
+  /// In en, this message translates to:
+  /// **'Top up'**
+  String get topUp6;
+
+  /// No description provided for @archivedPortfolioReadOnlyIncludedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Archived portfolio (read-only — included in Net Worth)'**
+  String get archivedPortfolioReadOnlyIncludedIn;
+
+  /// No description provided for @closedPortfolioReadOnlyHistoryLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed portfolio (read-only — history locked)'**
+  String get closedPortfolioReadOnlyHistoryLocked;
+
+  /// No description provided for @restore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get restore;
+
+  /// No description provided for @cash5.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash'**
+  String get cash5;
+
+  /// No description provided for @putIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Put in'**
+  String get putIn;
+
+  /// No description provided for @tookOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Took out'**
+  String get tookOut;
+
+  /// No description provided for @realizedPL.
+  ///
+  /// In en, this message translates to:
+  /// **'Realized P&L'**
+  String get realizedPL;
+
+  /// No description provided for @worthNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Worth now'**
+  String get worthNow;
+
+  /// No description provided for @simpleReturn.
+  ///
+  /// In en, this message translates to:
+  /// **'Simple return'**
+  String get simpleReturn;
+
+  /// No description provided for @noActiveHoldingsYetTapBuy.
+  ///
+  /// In en, this message translates to:
+  /// **'No active holdings yet. Tap \"Buy\" to start.'**
+  String get noActiveHoldingsYetTapBuy;
+
+  /// No description provided for @manage3.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage'**
+  String get manage3;
+
+  /// No description provided for @buy2.
+  ///
+  /// In en, this message translates to:
+  /// **'Buy'**
+  String get buy2;
+
+  /// No description provided for @addAStockOrCoinTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a stock or coin to this portfolio'**
+  String get addAStockOrCoinTo;
+
+  /// No description provided for @moveMoneyInFromAnotherAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Move money in from another account'**
+  String get moveMoneyInFromAnotherAccount;
+
+  /// No description provided for @withdraw5.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw'**
+  String get withdraw5;
+
+  /// No description provided for @moveMoneyBackToAnotherAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Move money back to another account'**
+  String get moveMoneyBackToAnotherAccount;
+
+  /// No description provided for @noCashAvailableInPortfolioTo.
+  ///
+  /// In en, this message translates to:
+  /// **'No cash available in portfolio to withdraw.'**
+  String get noCashAvailableInPortfolioTo;
+
+  /// No description provided for @archiveOrClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Archive or close'**
+  String get archiveOrClose;
+
+  /// No description provided for @hideOrPermanentlyClosePortfolio.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide or permanently close portfolio'**
+  String get hideOrPermanentlyClosePortfolio;
+
+  /// No description provided for @details2.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get details2;
+
+  /// No description provided for @portfolioName.
+  ///
+  /// In en, this message translates to:
+  /// **'Portfolio name'**
+  String get portfolioName;
+
+  /// No description provided for @brokerPlatform.
+  ///
+  /// In en, this message translates to:
+  /// **'Broker / Platform'**
+  String get brokerPlatform;
+
+  /// No description provided for @currency3.
+  ///
+  /// In en, this message translates to:
+  /// **'Currency'**
+  String get currency3;
+
+  /// No description provided for @status.
+  ///
+  /// In en, this message translates to:
+  /// **'Status'**
+  String get status;
+
+  /// No description provided for @live.
+  ///
+  /// In en, this message translates to:
+  /// **'Live'**
+  String get live;
+
+  /// No description provided for @delayed.
+  ///
+  /// In en, this message translates to:
+  /// **'Delayed'**
+  String get delayed;
+
+  /// No description provided for @lastClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Last close'**
+  String get lastClose;
+
+  /// No description provided for @cached2.
+  ///
+  /// In en, this message translates to:
+  /// **'Cached'**
+  String get cached2;
+
+  /// No description provided for @manual2.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual'**
+  String get manual2;
+
+  /// No description provided for @timeUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **' · Time unavailable'**
+  String get timeUnavailable;
+
+  /// No description provided for @incompleteValuation2.
+  ///
+  /// In en, this message translates to:
+  /// **'incomplete valuation'**
+  String get incompleteValuation2;
+
+  /// No description provided for @missingHistoricalFx.
+  ///
+  /// In en, this message translates to:
+  /// **'missing historical FX'**
+  String get missingHistoricalFx;
+
+  /// No description provided for @unknownCostHistoricalFx.
+  ///
+  /// In en, this message translates to:
+  /// **'unknown cost & historical FX'**
+  String get unknownCostHistoricalFx;
+
+  /// No description provided for @unknownCostBasis.
+  ///
+  /// In en, this message translates to:
+  /// **'unknown cost basis'**
+  String get unknownCostBasis;
+
+  /// No description provided for @quantityUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantity unknown'**
+  String get quantityUnknown;
+
+  /// No description provided for @shares.
+  ///
+  /// In en, this message translates to:
+  /// **'shares'**
+  String get shares;
+
+  /// No description provided for @setQuantityBeforeSelling.
+  ///
+  /// In en, this message translates to:
+  /// **'Set quantity before selling'**
+  String get setQuantityBeforeSelling;
+
+  /// No description provided for @confirmQuantity.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm quantity'**
+  String get confirmQuantity;
+
+  /// No description provided for @priceUnavailable2.
+  ///
+  /// In en, this message translates to:
+  /// **'-- · Price unavailable'**
+  String get priceUnavailable2;
+
+  /// No description provided for @returnUnavailableBuyCostNotRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Return unavailable (buy cost not recorded)'**
+  String get returnUnavailableBuyCostNotRecorded;
+
+  /// No description provided for @buyMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Buy more'**
+  String get buyMore;
+
+  /// No description provided for @holding.
+  ///
+  /// In en, this message translates to:
+  /// **'Holding'**
+  String get holding;
+
+  /// No description provided for @unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown'**
+  String get unknown;
+
+  /// No description provided for @averageCost.
+  ///
+  /// In en, this message translates to:
+  /// **'Average cost'**
+  String get averageCost;
+
+  /// No description provided for @notRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Not recorded'**
+  String get notRecorded;
+
+  /// No description provided for @price.
+  ///
+  /// In en, this message translates to:
+  /// **'Price'**
+  String get price;
+
+  /// No description provided for @selfReportedChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Self-reported change'**
+  String get selfReportedChange;
+
+  /// No description provided for @quantityIsUnknownConfirmHeldQuantity.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantity is unknown. Confirm held quantity before selling.'**
+  String get quantityIsUnknownConfirmHeldQuantity;
+
+  /// No description provided for @legacyQuantity1NeedsConfirmationBefore.
+  ///
+  /// In en, this message translates to:
+  /// **'Legacy quantity (1) needs confirmation before selling.'**
+  String get legacyQuantity1NeedsConfirmationBefore;
+
+  /// No description provided for @confirm2.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm'**
+  String get confirm2;
+
+  /// No description provided for @manage4.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage'**
+  String get manage4;
+
+  /// No description provided for @addMoreUnitsToThisHolding.
+  ///
+  /// In en, this message translates to:
+  /// **'Add more units to this holding'**
+  String get addMoreUnitsToThisHolding;
+
+  /// No description provided for @sellSomeOrAllUnitsOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Sell some or all units of this holding'**
+  String get sellSomeOrAllUnitsOf;
+
+  /// No description provided for @updatePrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Update price'**
+  String get updatePrice;
+
+  /// No description provided for @setCurrentUnitPriceManually.
+  ///
+  /// In en, this message translates to:
+  /// **'Set current unit price manually'**
+  String get setCurrentUnitPriceManually;
+
+  /// No description provided for @priceHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Price history'**
+  String get priceHistory;
+
+  /// No description provided for @viewRecordedPriceValuations.
+  ///
+  /// In en, this message translates to:
+  /// **'View recorded price valuations'**
+  String get viewRecordedPriceValuations;
+
+  /// No description provided for @noHistoryYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No history yet.'**
+  String get noHistoryYet;
+
+  /// No description provided for @recordedPrices.
+  ///
+  /// In en, this message translates to:
+  /// **'Recorded prices'**
+  String get recordedPrices;
+
+  /// No description provided for @unitPriceHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Unit price history'**
+  String get unitPriceHistory;
+
+  /// No description provided for @couldNotLoadPriceHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load price history'**
+  String get couldNotLoadPriceHistory;
+
+  /// No description provided for @noHistoricalPricesForThisPeriod.
+  ///
+  /// In en, this message translates to:
+  /// **'No historical prices for this period'**
+  String get noHistoricalPricesForThisPeriod;
+
+  /// No description provided for @onePriceAvailableASecondPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'One price available; a second price is needed to show a trend'**
+  String get onePriceAvailableASecondPrice;
+
+  /// No description provided for @tradesValuationsAndLatestPriceThe.
+  ///
+  /// In en, this message translates to:
+  /// **'Trades, valuations and latest price; the dashed line is not daily market history'**
+  String get tradesValuationsAndLatestPriceThe;
+
+  /// No description provided for @historicalMarketPrices.
+  ///
+  /// In en, this message translates to:
+  /// **'Historical market prices'**
+  String get historicalMarketPrices;
+
+  /// No description provided for @createACashBankOrE.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a Cash, Bank, or E-Wallet account first.'**
+  String get createACashBankOrE;
+
+  /// No description provided for @cashToppedUpSuccessfully.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash topped up successfully'**
+  String get cashToppedUpSuccessfully;
+
+  /// No description provided for @cashWithdrawnSuccessfully.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash withdrawn successfully'**
+  String get cashWithdrawnSuccessfully;
+
+  /// No description provided for @selectAccount3.
+  ///
+  /// In en, this message translates to:
+  /// **'Select Account'**
+  String get selectAccount3;
+
+  /// No description provided for @accountToReceiveSaleProceeds.
+  ///
+  /// In en, this message translates to:
+  /// **'Account to receive sale proceeds'**
+  String get accountToReceiveSaleProceeds;
+
+  /// No description provided for @sellPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Sell Position'**
+  String get sellPosition;
+
+  /// No description provided for @selectPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Select Position'**
+  String get selectPosition;
+
+  /// No description provided for @availableToSell.
+  ///
+  /// In en, this message translates to:
+  /// **'Available to sell'**
+  String get availableToSell;
+
+  /// No description provided for @units.
+  ///
+  /// In en, this message translates to:
+  /// **'units'**
+  String get units;
+
+  /// No description provided for @sellQuantity.
+  ///
+  /// In en, this message translates to:
+  /// **'Sell Quantity'**
+  String get sellQuantity;
+
+  /// No description provided for @sellUnitPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Sell Unit Price'**
+  String get sellUnitPrice;
+
+  /// No description provided for @fees.
+  ///
+  /// In en, this message translates to:
+  /// **'Fees'**
+  String get fees;
+
+  /// No description provided for @optional2.
+  ///
+  /// In en, this message translates to:
+  /// **'(optional)'**
+  String get optional2;
+
+  /// No description provided for @depositProceedsTo2.
+  ///
+  /// In en, this message translates to:
+  /// **'Deposit Proceeds To'**
+  String get depositProceedsTo2;
+
+  /// No description provided for @portfolioCash.
+  ///
+  /// In en, this message translates to:
+  /// **'Portfolio Cash'**
+  String get portfolioCash;
+
+  /// No description provided for @liquidAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Liquid Account'**
+  String get liquidAccount;
+
+  /// No description provided for @saleDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Sale Date'**
+  String get saleDate;
+
+  /// No description provided for @updatePrice2.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Price'**
+  String get updatePrice2;
+
+  /// No description provided for @currentRecordedPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Current Recorded Price'**
+  String get currentRecordedPrice;
+
+  /// No description provided for @market.
+  ///
+  /// In en, this message translates to:
+  /// **'Market'**
+  String get market;
+
+  /// No description provided for @newUnitPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'New Unit Price'**
+  String get newUnitPrice;
+
+  /// No description provided for @newPositionValue.
+  ///
+  /// In en, this message translates to:
+  /// **'New Position Value'**
+  String get newPositionValue;
+
+  /// No description provided for @savePrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Save Price'**
+  String get savePrice;
+
+  /// No description provided for @priceHistory2.
+  ///
+  /// In en, this message translates to:
+  /// **'Price History'**
+  String get priceHistory2;
+
+  /// No description provided for @noVerifiedMarketHistoryOrRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'No verified market history or recorded valuations yet.'**
+  String get noVerifiedMarketHistoryOrRecorded;
+
+  /// No description provided for @latestRecordedPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Latest Recorded Price'**
+  String get latestRecordedPrice;
+
+  /// No description provided for @current.
+  ///
+  /// In en, this message translates to:
+  /// **'Current'**
+  String get current;
+
+  /// No description provided for @quantity.
+  ///
+  /// In en, this message translates to:
+  /// **'Quantity'**
+  String get quantity;
+
+  /// No description provided for @unitPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Unit Price'**
+  String get unitPrice;
+
+  /// No description provided for @saveChanges2.
+  ///
+  /// In en, this message translates to:
+  /// **'Save changes'**
+  String get saveChanges2;
+
+  /// No description provided for @deleteTransaction2.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete Transaction'**
+  String get deleteTransaction2;
+
+  /// No description provided for @thisWillReverseTheCashAnd.
+  ///
+  /// In en, this message translates to:
+  /// **'This will reverse the cash and position impact on both sides.'**
+  String get thisWillReverseTheCashAnd;
+
+  /// No description provided for @confirmHeldQuantity.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm held quantity'**
+  String get confirmHeldQuantity;
+
+  /// No description provided for @archivePortfolio.
+  ///
+  /// In en, this message translates to:
+  /// **'Archive portfolio'**
+  String get archivePortfolio;
+
+  /// No description provided for @closePortfolio.
+  ///
+  /// In en, this message translates to:
+  /// **'Close portfolio'**
+  String get closePortfolio;
+
+  /// No description provided for @writeOffPortfolio.
+  ///
+  /// In en, this message translates to:
+  /// **'Write off portfolio'**
+  String get writeOffPortfolio;
+
+  /// No description provided for @confirmWriteOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm Write-Off'**
+  String get confirmWriteOff;
+
+  /// No description provided for @thisWritesOffThePortfolioFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'This writes off the portfolio from Net Worth and locks history without altering bank balances. Continue?'**
+  String get thisWritesOffThePortfolioFrom;
+
+  /// No description provided for @writeOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Write Off'**
+  String get writeOff;
+
+  /// No description provided for @gapsIndicateMissingHistoricalPriceFx.
+  ///
+  /// In en, this message translates to:
+  /// **'Gaps indicate missing historical price/FX'**
+  String get gapsIndicateMissingHistoricalPriceFx;
+
+  /// No description provided for @paidFrom2.
+  ///
+  /// In en, this message translates to:
+  /// **'Paid from'**
+  String get paidFrom2;
+
+  /// No description provided for @chooseWhereThePurchaseWasPaid.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose where the purchase was paid from'**
+  String get chooseWhereThePurchaseWasPaid;
+
+  /// No description provided for @noMoneyWillBeDeductedFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'No money will be deducted from an account'**
+  String get noMoneyWillBeDeductedFrom;
+
+  /// No description provided for @selectABrokerAndEnterA.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a broker and enter a portfolio name.'**
+  String get selectABrokerAndEnterA;
+
+  /// No description provided for @enterAValidValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid value.'**
+  String get enterAValidValue;
+
+  /// No description provided for @enterAValidQuantity.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid quantity.'**
+  String get enterAValidQuantity;
+
+  /// No description provided for @enterActualBuyPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter actual buy price.'**
+  String get enterActualBuyPrice;
+
+  /// No description provided for @selectUpOrDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Select Up or Down.'**
+  String get selectUpOrDown;
+
+  /// No description provided for @heldAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Held at'**
+  String get heldAt;
+
+  /// No description provided for @whatIsIt.
+  ///
+  /// In en, this message translates to:
+  /// **'What is it?'**
+  String get whatIsIt;
+
+  /// No description provided for @aStockAnEtfOrA.
+  ///
+  /// In en, this message translates to:
+  /// **'A stock, an ETF or a coin.'**
+  String get aStockAnEtfOrA;
+
+  /// No description provided for @searchByNameOrSymbol.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by name or symbol'**
+  String get searchByNameOrSymbol;
+
+  /// No description provided for @searchByNameOrSymbol2.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by name or symbol'**
+  String get searchByNameOrSymbol2;
+
+  /// No description provided for @results.
+  ///
+  /// In en, this message translates to:
+  /// **'RESULTS'**
+  String get results;
+
+  /// No description provided for @popular4.
+  ///
+  /// In en, this message translates to:
+  /// **'POPULAR'**
+  String get popular4;
+
+  /// No description provided for @lastClose2.
+  ///
+  /// In en, this message translates to:
+  /// **'last close'**
+  String get lastClose2;
+
+  /// No description provided for @whatItSWorth.
+  ///
+  /// In en, this message translates to:
+  /// **'What it\'s worth'**
+  String get whatItSWorth;
+
+  /// No description provided for @amountBuyPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount & buy price'**
+  String get amountBuyPrice;
+
+  /// No description provided for @sharesBuyPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'Shares & buy price'**
+  String get sharesBuyPrice;
+
+  /// No description provided for @whatIsItWorthNow2.
+  ///
+  /// In en, this message translates to:
+  /// **'What is it worth now?'**
+  String get whatIsItWorthNow2;
+
+  /// No description provided for @theValueYourAppShowsFor.
+  ///
+  /// In en, this message translates to:
+  /// **'The value your app shows for it today.'**
+  String get theValueYourAppShowsFor;
+
+  /// No description provided for @upOrDownOptional.
+  ///
+  /// In en, this message translates to:
+  /// **'Up or down? (optional)'**
+  String get upOrDownOptional;
+
+  /// No description provided for @up2.
+  ///
+  /// In en, this message translates to:
+  /// **'▲ Up'**
+  String get up2;
+
+  /// No description provided for @down2.
+  ///
+  /// In en, this message translates to:
+  /// **'▼ Down'**
+  String get down2;
+
+  /// No description provided for @theNumberUnderItInYour.
+  ///
+  /// In en, this message translates to:
+  /// **'The number under it in your app. Leave it empty if you just bought it.'**
+  String get theNumberUnderItInYour;
+
+  /// No description provided for @howMany.
+  ///
+  /// In en, this message translates to:
+  /// **'How many?'**
+  String get howMany;
+
+  /// No description provided for @averageBuyPricePerShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Average buy price per share'**
+  String get averageBuyPricePerShare;
+
+  /// No description provided for @backdatedEnterActualPricePaidOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Backdated: enter actual price paid on that date'**
+  String get backdatedEnterActualPricePaidOn;
+
+  /// No description provided for @brokerageOrPlatformCommissionLeaveAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Brokerage or platform commission. Leave at 0 if none.'**
+  String get brokerageOrPlatformCommissionLeaveAt;
+
+  /// No description provided for @lblWhen.
+  ///
+  /// In en, this message translates to:
+  /// **'When'**
+  String get lblWhen;
+
+  /// No description provided for @whenYouBoughtThem.
+  ///
+  /// In en, this message translates to:
+  /// **'When you bought them'**
+  String get whenYouBoughtThem;
+
+  /// No description provided for @heldAt2.
+  ///
+  /// In en, this message translates to:
+  /// **'Held at'**
+  String get heldAt2;
+
+  /// No description provided for @chooseWhereYouHoldIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose where you hold it'**
+  String get chooseWhereYouHoldIt;
+
+  /// No description provided for @alreadyOwned.
+  ///
+  /// In en, this message translates to:
+  /// **'Already owned'**
+  String get alreadyOwned;
+
+  /// No description provided for @thePurchaseCostWillBeDeducted.
+  ///
+  /// In en, this message translates to:
+  /// **'The purchase cost will be deducted from portfolio cash.'**
+  String get thePurchaseCostWillBeDeducted;
+
+  /// No description provided for @thePurchaseCostWillBeDeducted2.
+  ///
+  /// In en, this message translates to:
+  /// **'The purchase cost will be deducted from this account.'**
+  String get thePurchaseCostWillBeDeducted2;
+
+  /// No description provided for @noMoneyWillBeDeductedFrom2.
+  ///
+  /// In en, this message translates to:
+  /// **'No money will be deducted from an account.'**
+  String get noMoneyWillBeDeductedFrom2;
+
+  /// No description provided for @addHolding.
+  ///
+  /// In en, this message translates to:
+  /// **'Add holding'**
+  String get addHolding;
+
+  /// No description provided for @whichPortfolio.
+  ///
+  /// In en, this message translates to:
+  /// **'Which portfolio?'**
+  String get whichPortfolio;
+
+  /// No description provided for @theAppOrBrokerWhereYou.
+  ///
+  /// In en, this message translates to:
+  /// **'The app or broker where you hold it.'**
+  String get theAppOrBrokerWhereYou;
+
+  /// No description provided for @newPortfolioBroker.
+  ///
+  /// In en, this message translates to:
+  /// **'New portfolio / broker'**
+  String get newPortfolioBroker;
+
+  /// No description provided for @whereDoYouHoldIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Where do you hold it?'**
+  String get whereDoYouHoldIt;
+
+  /// No description provided for @yourBrokerOrAppEachOne.
+  ///
+  /// In en, this message translates to:
+  /// **'Your broker or app. Each one is its own portfolio, with its own cash.'**
+  String get yourBrokerOrAppEachOne;
+
+  /// No description provided for @egypt.
+  ///
+  /// In en, this message translates to:
+  /// **'EGYPT'**
+  String get egypt;
+
+  /// No description provided for @usGlobal.
+  ///
+  /// In en, this message translates to:
+  /// **'US & GLOBAL'**
+  String get usGlobal;
+
+  /// No description provided for @crypto2.
+  ///
+  /// In en, this message translates to:
+  /// **'CRYPTO'**
+  String get crypto2;
+
+  /// No description provided for @countedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Counted in'**
+  String get countedIn;
+
+  /// No description provided for @itsCashAndTotalAreShown.
+  ///
+  /// In en, this message translates to:
+  /// **'Its cash and total are shown in this currency. Stocks in another currency are converted.'**
+  String get itsCashAndTotalAreShown;
+
+  /// No description provided for @createPortfolio.
+  ///
+  /// In en, this message translates to:
+  /// **'Create Portfolio'**
+  String get createPortfolio;
+
+  /// No description provided for @semiAnnual.
+  ///
+  /// In en, this message translates to:
+  /// **'Semi-annual'**
+  String get semiAnnual;
+
+  /// No description provided for @annual.
+  ///
+  /// In en, this message translates to:
+  /// **'Annual'**
+  String get annual;
+
+  /// No description provided for @addACashBankOrE2.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a cash, bank, or e-wallet account first.'**
+  String get addACashBankOrE2;
+
+  /// No description provided for @recordIncome4.
+  ///
+  /// In en, this message translates to:
+  /// **'Record income'**
+  String get recordIncome4;
+
+  /// No description provided for @recordIncome5.
+  ///
+  /// In en, this message translates to:
+  /// **'Record income'**
+  String get recordIncome5;
+
+  /// No description provided for @enterAValidAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid amount.'**
+  String get enterAValidAmount;
+
+  /// No description provided for @eGDecemberPayout.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. December payout'**
+  String get eGDecemberPayout;
+
+  /// No description provided for @editIncome.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit income'**
+  String get editIncome;
+
+  /// No description provided for @exchangeRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Exchange rate'**
+  String get exchangeRate;
+
+  /// No description provided for @note.
+  ///
+  /// In en, this message translates to:
+  /// **'Note'**
+  String get note;
+
+  /// No description provided for @yieldSchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Yield & schedule'**
+  String get yieldSchedule;
+
+  /// No description provided for @autoAddIncome.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-add income'**
+  String get autoAddIncome;
+
+  /// No description provided for @deleteSubscription2.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete Subscription?'**
+  String get deleteSubscription2;
+
+  /// No description provided for @thisStopsTheRecurringYieldSchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'This stops the recurring yield schedule only. Your certificate, principal balance, and past payment history remain untouched.'**
+  String get thisStopsTheRecurringYieldSchedule;
+
+  /// No description provided for @deleteSubscription3.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete Subscription'**
+  String get deleteSubscription3;
+
+  /// No description provided for @rate.
+  ///
+  /// In en, this message translates to:
+  /// **'Rate'**
+  String get rate;
+
+  /// No description provided for @expected.
+  ///
+  /// In en, this message translates to:
+  /// **'Expected'**
+  String get expected;
+
+  /// No description provided for @dueToday3.
+  ///
+  /// In en, this message translates to:
+  /// **'Due today'**
+  String get dueToday3;
+
+  /// No description provided for @matured.
+  ///
+  /// In en, this message translates to:
+  /// **'Matured'**
+  String get matured;
+
+  /// No description provided for @stopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped'**
+  String get stopped;
+
+  /// No description provided for @recorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Recorded'**
+  String get recorded;
+
+  /// No description provided for @autoAddOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-add ON'**
+  String get autoAddOn;
+
+  /// No description provided for @expectedYieldIsInformationalMoneyFlow.
+  ///
+  /// In en, this message translates to:
+  /// **'Expected yield is informational — Money Flow updates only when a payout is recorded.'**
+  String get expectedYieldIsInformationalMoneyFlow;
+
+  /// No description provided for @recordIncome6.
+  ///
+  /// In en, this message translates to:
+  /// **'Record income'**
+  String get recordIncome6;
+
+  /// No description provided for @certificateMatured.
+  ///
+  /// In en, this message translates to:
+  /// **'Certificate matured'**
+  String get certificateMatured;
+
+  /// No description provided for @leaveIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave it'**
+  String get leaveIt;
+
+  /// No description provided for @transferPrincipalToGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer principal to goal'**
+  String get transferPrincipalToGoal;
+
+  /// No description provided for @startANewCertificate.
+  ///
+  /// In en, this message translates to:
+  /// **'Start a new certificate'**
+  String get startANewCertificate;
+
+  /// No description provided for @maturedPrincipalFullyTransferred.
+  ///
+  /// In en, this message translates to:
+  /// **'Matured — principal fully transferred.'**
+  String get maturedPrincipalFullyTransferred;
+
+  /// No description provided for @linkedSavingsGoals.
+  ///
+  /// In en, this message translates to:
+  /// **'Linked savings goals'**
+  String get linkedSavingsGoals;
+
+  /// No description provided for @linkToGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Link to goal'**
+  String get linkToGoal;
+
+  /// No description provided for @noGoalsLinkedYetLinkingCounts.
+  ///
+  /// In en, this message translates to:
+  /// **'No goals linked yet. Linking counts this certificate toward a goal without moving money or double-counting.'**
+  String get noGoalsLinkedYetLinkingCounts;
+
+  /// No description provided for @unlink.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlink'**
+  String get unlink;
+
+  /// No description provided for @scheduleDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule & Details'**
+  String get scheduleDetails;
+
+  /// No description provided for @invalidChooseAnother.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid — choose another'**
+  String get invalidChooseAnother;
+
+  /// No description provided for @started.
+  ///
+  /// In en, this message translates to:
+  /// **'Started'**
+  String get started;
+
+  /// No description provided for @noEndDate.
+  ///
+  /// In en, this message translates to:
+  /// **'No end date'**
+  String get noEndDate;
+
+  /// No description provided for @deleteSubscription4.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete Subscription'**
+  String get deleteSubscription4;
+
+  /// No description provided for @paymentHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment history'**
+  String get paymentHistory;
+
+  /// No description provided for @noReceivedPayoutsYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No received payouts yet.'**
+  String get noReceivedPayoutsYet;
+
+  /// No description provided for @auto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get auto;
+
+  /// No description provided for @linkCertificateToAGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Link certificate to a goal'**
+  String get linkCertificateToAGoal;
+
+  /// No description provided for @createSavingsGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Create savings goal'**
+  String get createSavingsGoal;
+
+  /// No description provided for @savingsGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Savings goal'**
+  String get savingsGoal;
+
+  /// No description provided for @confirmLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm link'**
+  String get confirmLink;
+
+  /// No description provided for @transferPrincipalToGoal2.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer principal to goal'**
+  String get transferPrincipalToGoal2;
+
+  /// No description provided for @destinationGoalAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination goal / account'**
+  String get destinationGoalAccount;
+
+  /// No description provided for @goal.
+  ///
+  /// In en, this message translates to:
+  /// **' (Goal)'**
+  String get goal;
+
+  /// No description provided for @selectADestinationAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a destination account'**
+  String get selectADestinationAccount;
+
+  /// No description provided for @enterAValidAmountUpTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid amount up to the certificate principal'**
+  String get enterAValidAmountUpTo;
+
+  /// No description provided for @confirmTransfer2.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm transfer'**
+  String get confirmTransfer2;
+
+  /// No description provided for @oneMoreThing.
+  ///
+  /// In en, this message translates to:
+  /// **'One more thing'**
+  String get oneMoreThing;
+
+  /// No description provided for @addMoneyNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Add money now'**
+  String get addMoneyNow;
+
+  /// No description provided for @aOneTimeAmountYouVe.
+  ///
+  /// In en, this message translates to:
+  /// **'A one-time amount you\'ve already set aside.'**
+  String get aOneTimeAmountYouVe;
+
+  /// No description provided for @backItWithGoldOrA.
+  ///
+  /// In en, this message translates to:
+  /// **'Back it with gold or a certificate'**
+  String get backItWithGoldOrA;
+
+  /// No description provided for @nothingMovesTheGoalJustCounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing moves — the goal just counts what you already have.'**
+  String get nothingMovesTheGoalJustCounts;
+
+  /// No description provided for @iLlDoThisLater.
+  ///
+  /// In en, this message translates to:
+  /// **'I\'ll do this later'**
+  String get iLlDoThisLater;
+
+  /// No description provided for @addMoneyToGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Add money to goal'**
+  String get addMoneyToGoal;
+
+  /// No description provided for @deductsFromTheSelectedAccountAnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Deducts from the selected account and adds to your goal without changing Net Worth.'**
+  String get deductsFromTheSelectedAccountAnd;
+
+  /// No description provided for @setsAsideCashAlreadyHeldOutside.
+  ///
+  /// In en, this message translates to:
+  /// **'Sets aside cash already held outside tracked accounts.'**
+  String get setsAsideCashAlreadyHeldOutside;
+
+  /// No description provided for @addToGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to goal'**
+  String get addToGoal;
+
+  /// No description provided for @enterAValidAmountGreaterThan.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid amount greater than zero.'**
+  String get enterAValidAmountGreaterThan;
+
+  /// No description provided for @enterAValidExchangeRate2.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid exchange rate.'**
+  String get enterAValidExchangeRate2;
+
+  /// No description provided for @deductFromAnExistingAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Deduct from an existing account'**
+  String get deductFromAnExistingAccount;
+
+  /// No description provided for @withdrawFromGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw from goal'**
+  String get withdrawFromGoal;
+
+  /// No description provided for @withdrawToAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw to account'**
+  String get withdrawToAccount;
+
+  /// No description provided for @amountExceedsDirectCashAvailableIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Amount exceeds direct cash available in this goal.'**
+  String get amountExceedsDirectCashAvailableIn;
+
+  /// No description provided for @noLiquidAccountAvailableToReceive.
+  ///
+  /// In en, this message translates to:
+  /// **'No liquid account available to receive funds.'**
+  String get noLiquidAccountAvailableToReceive;
+
+  /// No description provided for @optionalNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional note'**
+  String get optionalNote;
+
+  /// No description provided for @spendFromGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Spend from goal'**
+  String get spendFromGoal;
+
+  /// No description provided for @recordSpend.
+  ///
+  /// In en, this message translates to:
+  /// **'Record spend'**
+  String get recordSpend;
+
+  /// No description provided for @expenseCategory.
+  ///
+  /// In en, this message translates to:
+  /// **'Expense category'**
+  String get expenseCategory;
+
+  /// No description provided for @optionalNote2.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional note'**
+  String get optionalNote2;
+
+  /// No description provided for @backGoalWithGoldOrA.
+  ///
+  /// In en, this message translates to:
+  /// **'Back goal with gold or a certificate'**
+  String get backGoalWithGoldOrA;
+
+  /// No description provided for @nothingMovesTheGoalJustCounts2.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing moves — the goal just counts what you already have without changing balances or Net Worth.'**
+  String get nothingMovesTheGoalJustCounts2;
+
+  /// No description provided for @countIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Count it'**
+  String get countIt;
+
+  /// No description provided for @certificateOrGoldAsset.
+  ///
+  /// In en, this message translates to:
+  /// **'Certificate or gold asset'**
+  String get certificateOrGoldAsset;
+
+  /// No description provided for @gold.
+  ///
+  /// In en, this message translates to:
+  /// **'Gold'**
+  String get gold;
+
+  /// No description provided for @certificate.
+  ///
+  /// In en, this message translates to:
+  /// **'Certificate'**
+  String get certificate;
+
+  /// No description provided for @legacySavingsAccountsAreDeletedFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'Legacy savings accounts are deleted from account settings.'**
+  String get legacySavingsAccountsAreDeletedFrom;
+
+  /// No description provided for @thisGoalWillBeDeletedAnd.
+  ///
+  /// In en, this message translates to:
+  /// **'This goal will be deleted and any linked certificates or gold will be unlinked without affecting their balances.'**
+  String get thisGoalWillBeDeletedAnd;
+
+  /// No description provided for @deleteGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete goal'**
+  String get deleteGoal;
+
+  /// No description provided for @noLiquidAccountAvailableToReturn.
+  ///
+  /// In en, this message translates to:
+  /// **'No liquid account available to return funds to.'**
+  String get noLiquidAccountAvailableToReturn;
+
+  /// No description provided for @returnFundsTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Return funds to'**
+  String get returnFundsTo;
+
+  /// No description provided for @editSavingsGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit savings goal'**
+  String get editSavingsGoal;
+
+  /// No description provided for @enterAGoalName.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a goal name'**
+  String get enterAGoalName;
+
+  /// No description provided for @enterAValidTargetAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid target amount'**
+  String get enterAValidTargetAmount;
+
+  /// No description provided for @goalName.
+  ///
+  /// In en, this message translates to:
+  /// **'Goal name'**
+  String get goalName;
+
+  /// No description provided for @backGoalWithACertificate.
+  ///
+  /// In en, this message translates to:
+  /// **'Back goal with a certificate'**
+  String get backGoalWithACertificate;
+
+  /// No description provided for @nothingMovesTheGoalCountsThe.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing moves — the goal counts the linked certificate without changing balances or Net Worth.'**
+  String get nothingMovesTheGoalCountsThe;
+
+  /// No description provided for @bankCertificate.
+  ///
+  /// In en, this message translates to:
+  /// **'Bank certificate'**
+  String get bankCertificate;
+
+  /// No description provided for @overdue3.
+  ///
+  /// In en, this message translates to:
+  /// **'Overdue'**
+  String get overdue3;
+
+  /// No description provided for @behindSchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Behind schedule'**
+  String get behindSchedule;
+
+  /// No description provided for @notStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Not started'**
+  String get notStarted;
+
+  /// No description provided for @backedByAssets.
+  ///
+  /// In en, this message translates to:
+  /// **'Backed by assets'**
+  String get backedByAssets;
+
+  /// No description provided for @completed.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed'**
+  String get completed;
+
+  /// No description provided for @onTrack.
+  ///
+  /// In en, this message translates to:
+  /// **'On track'**
+  String get onTrack;
+
+  /// No description provided for @youCanChangeTheDateOr.
+  ///
+  /// In en, this message translates to:
+  /// **'You can change the date or add more money.'**
+  String get youCanChangeTheDateOr;
+
+  /// No description provided for @addMoneyOrLinkAnAsset.
+  ///
+  /// In en, this message translates to:
+  /// **'Add money or link an asset to start this goal.'**
+  String get addMoneyOrLinkAnAsset;
+
+  /// No description provided for @linkedAssetsCountTowardProgressWithout.
+  ///
+  /// In en, this message translates to:
+  /// **'Linked assets count toward progress without moving money.'**
+  String get linkedAssetsCountTowardProgressWithout;
+
+  /// No description provided for @editGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit goal'**
+  String get editGoal;
+
+  /// No description provided for @savingsGoal2.
+  ///
+  /// In en, this message translates to:
+  /// **'Savings goal · '**
+  String get savingsGoal2;
+
+  /// No description provided for @lblOf.
+  ///
+  /// In en, this message translates to:
+  /// **'of '**
+  String get lblOf;
+
+  /// No description provided for @setATargetAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Set a target amount'**
+  String get setATargetAmount;
+
+  /// No description provided for @toSeeYourProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'To see your progress'**
+  String get toSeeYourProgress;
+
+  /// No description provided for @progress.
+  ///
+  /// In en, this message translates to:
+  /// **'Progress'**
+  String get progress;
+
+  /// No description provided for @targetDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Target date'**
+  String get targetDate;
+
+  /// No description provided for @directCash.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct cash'**
+  String get directCash;
+
+  /// No description provided for @withdrawable.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdrawable'**
+  String get withdrawable;
+
+  /// No description provided for @linkedAssets.
+  ///
+  /// In en, this message translates to:
+  /// **'Linked assets'**
+  String get linkedAssets;
+
+  /// No description provided for @backingOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Backing only'**
+  String get backingOnly;
+
+  /// No description provided for @legacyAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Legacy account: '**
+  String get legacyAccount;
+
+  /// No description provided for @newGoalCash.
+  ///
+  /// In en, this message translates to:
+  /// **' · New goal cash: '**
+  String get newGoalCash;
+
+  /// No description provided for @loadingGoalDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading goal details…'**
+  String get loadingGoalDetails;
+
+  /// No description provided for @couldNotLoadGoalRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load goal · Retry'**
+  String get couldNotLoadGoalRetry;
+
+  /// No description provided for @saveAbout.
+  ///
+  /// In en, this message translates to:
+  /// **'Save about '**
+  String get saveAbout;
+
+  /// No description provided for @perMonth3.
+  ///
+  /// In en, this message translates to:
+  /// **' per month'**
+  String get perMonth3;
+
+  /// No description provided for @addMoney.
+  ///
+  /// In en, this message translates to:
+  /// **'Add money'**
+  String get addMoney;
+
+  /// No description provided for @linkAsset.
+  ///
+  /// In en, this message translates to:
+  /// **'Link asset'**
+  String get linkAsset;
+
+  /// No description provided for @withdraw6.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw'**
+  String get withdraw6;
+
+  /// No description provided for @spend.
+  ///
+  /// In en, this message translates to:
+  /// **'Spend'**
+  String get spend;
+
+  /// No description provided for @supportingAssets.
+  ///
+  /// In en, this message translates to:
+  /// **'Supporting assets'**
+  String get supportingAssets;
+
+  /// No description provided for @linkCertificate.
+  ///
+  /// In en, this message translates to:
+  /// **'Link certificate'**
+  String get linkCertificate;
+
+  /// No description provided for @noAssetsLinkedToThisGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'No assets linked to this goal yet.'**
+  String get noAssetsLinkedToThisGoal;
+
+  /// No description provided for @recentActivity2.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent activity'**
+  String get recentActivity2;
+
+  /// No description provided for @noTransactionsRecordedOnThisGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'No transactions recorded on this goal yet.'**
+  String get noTransactionsRecordedOnThisGoal;
+
+  /// No description provided for @topUp7.
+  ///
+  /// In en, this message translates to:
+  /// **'Top up'**
+  String get topUp7;
+
+  /// No description provided for @withdraw7.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw'**
+  String get withdraw7;
+
+  /// No description provided for @externalExistingBalance.
+  ///
+  /// In en, this message translates to:
+  /// **'External existing balance'**
+  String get externalExistingBalance;
+
+  /// No description provided for @incomingToSavingsAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Incoming to savings account'**
+  String get incomingToSavingsAccount;
+
+  /// No description provided for @outgoingFromSavingsAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Outgoing from savings account'**
+  String get outgoingFromSavingsAccount;
+
+  /// No description provided for @legacy.
+  ///
+  /// In en, this message translates to:
+  /// **'Legacy'**
+  String get legacy;
+
+  /// No description provided for @goal2.
+  ///
+  /// In en, this message translates to:
+  /// **'Goal'**
+  String get goal2;
+
+  /// No description provided for @readOnly.
+  ///
+  /// In en, this message translates to:
+  /// **' · Read-only'**
+  String get readOnly;
+
+  /// No description provided for @reverse.
+  ///
+  /// In en, this message translates to:
+  /// **'Reverse'**
+  String get reverse;
+
+  /// No description provided for @totalSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Total saved'**
+  String get totalSaved;
+
+  /// No description provided for @yourGoals.
+  ///
+  /// In en, this message translates to:
+  /// **'Your goals'**
+  String get yourGoals;
+
+  /// No description provided for @noSavingsGoalsYetStartYour.
+  ///
+  /// In en, this message translates to:
+  /// **'No savings goals yet. Start your first goal and track it clearly.'**
+  String get noSavingsGoalsYetStartYour;
+
+  /// No description provided for @overdue4.
+  ///
+  /// In en, this message translates to:
+  /// **'Overdue'**
+  String get overdue4;
+
+  /// No description provided for @behind.
+  ///
+  /// In en, this message translates to:
+  /// **'Behind'**
+  String get behind;
+
+  /// No description provided for @createGoal.
+  ///
+  /// In en, this message translates to:
+  /// **'Create Goal'**
+  String get createGoal;
+
+  /// No description provided for @capitalAddedSuccessfully2.
+  ///
+  /// In en, this message translates to:
+  /// **'Capital added successfully'**
+  String get capitalAddedSuccessfully2;
+
+  /// No description provided for @cannotUpdateAssetWhileOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot update asset while offline.'**
+  String get cannotUpdateAssetWhileOffline;
+
+  /// No description provided for @recordAnotherValueToSeeThe.
+  ///
+  /// In en, this message translates to:
+  /// **'Record another value to see the chart'**
+  String get recordAnotherValueToSeeThe;
+
+  /// No description provided for @recent2.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent'**
+  String get recent2;
+
+  /// No description provided for @valueChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Value change'**
+  String get valueChange;
+
+  /// No description provided for @moveMoneyFromAWalletInto.
+  ///
+  /// In en, this message translates to:
+  /// **'Move money from a wallet into the fund'**
+  String get moveMoneyFromAWalletInto;
+
+  /// No description provided for @moveMoneyFromTheFundBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Move money from the fund back to a wallet'**
+  String get moveMoneyFromTheFundBack;
+
+  /// No description provided for @recordItsCurrentValueToTrack.
+  ///
+  /// In en, this message translates to:
+  /// **'Record its current value to track gains or losses'**
+  String get recordItsCurrentValueToTrack;
+
+  /// No description provided for @addTransaction2.
+  ///
+  /// In en, this message translates to:
+  /// **'Add Transaction'**
+  String get addTransaction2;
+
+  /// No description provided for @recordOperatingIncomeOrExpenseIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Record operating income or expense in a wallet; market value stays the same'**
+  String get recordOperatingIncomeOrExpenseIn;
+
+  /// No description provided for @moveCapitalFromAFinancialAccount.
+  ///
+  /// In en, this message translates to:
+  /// **'Move capital from a financial account into this asset without assuming market change'**
+  String get moveCapitalFromAFinancialAccount;
+
+  /// No description provided for @withdrawRecoverableCapitalFromThisAsset.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw recoverable capital from this asset back into a financial account'**
+  String get withdrawRecoverableCapitalFromThisAsset;
+
+  /// No description provided for @recordTheCurrentMarketValueManually.
+  ///
+  /// In en, this message translates to:
+  /// **'Record the current market value manually without moving money'**
+  String get recordTheCurrentMarketValueManually;
+
+  /// No description provided for @yearlyValueEstimate.
+  ///
+  /// In en, this message translates to:
+  /// **'Yearly value estimate'**
+  String get yearlyValueEstimate;
+
+  /// No description provided for @movesOnlyWhenYouRecordIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Moves only when you record it'**
+  String get movesOnlyWhenYouRecordIt;
+
+  /// No description provided for @anEstimateTheRecordedValueStays.
+  ///
+  /// In en, this message translates to:
+  /// **'An estimate; the recorded value stays unchanged'**
+  String get anEstimateTheRecordedValueStays;
+
+  /// No description provided for @recordTheValueYourselfAndChoose.
+  ///
+  /// In en, this message translates to:
+  /// **'Record the value yourself and choose a reminder'**
+  String get recordTheValueYourselfAndChoose;
+
+  /// No description provided for @recordMoneyEarnedByThisAsset.
+  ///
+  /// In en, this message translates to:
+  /// **'Record money earned by this asset in a wallet'**
+  String get recordMoneyEarnedByThisAsset;
+
+  /// No description provided for @payRunningCostsFromAWallet.
+  ///
+  /// In en, this message translates to:
+  /// **'Pay running costs from a wallet; asset value stays the same'**
+  String get payRunningCostsFromAWallet;
+
+  /// No description provided for @setWhatItIsWorthToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Set what it is worth today to record a gain or loss'**
+  String get setWhatItIsWorthToday;
+
+  /// No description provided for @recordTheSaleAndKeepIts.
+  ///
+  /// In en, this message translates to:
+  /// **'Record the sale and keep its history archived'**
+  String get recordTheSaleAndKeepIts;
+
+  /// No description provided for @removeTheAssetAndChooseWhat.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove the asset and choose what happens to its value'**
+  String get removeTheAssetAndChooseWhat;
+
+  /// No description provided for @indicativeEstimate.
+  ///
+  /// In en, this message translates to:
+  /// **'Indicative estimate'**
+  String get indicativeEstimate;
+
+  /// No description provided for @recordManually.
+  ///
+  /// In en, this message translates to:
+  /// **'Record manually'**
+  String get recordManually;
+
+  /// No description provided for @yearlyEstimate.
+  ///
+  /// In en, this message translates to:
+  /// **'Yearly estimate'**
+  String get yearlyEstimate;
+
+  /// No description provided for @n3Months.
+  ///
+  /// In en, this message translates to:
+  /// **'3 months'**
+  String get n3Months;
+
+  /// No description provided for @n6Months.
+  ///
+  /// In en, this message translates to:
+  /// **'6 months'**
+  String get n6Months;
+
+  /// No description provided for @never2.
+  ///
+  /// In en, this message translates to:
+  /// **'Never'**
+  String get never2;
+
+  /// No description provided for @up3.
+  ///
+  /// In en, this message translates to:
+  /// **'Up'**
+  String get up3;
+
+  /// No description provided for @down3.
+  ///
+  /// In en, this message translates to:
+  /// **'Down'**
+  String get down3;
+
+  /// No description provided for @howValueUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'How value updates'**
+  String get howValueUpdates;
+
+  /// No description provided for @yearlyChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Yearly change'**
+  String get yearlyChange;
+
+  /// No description provided for @year.
+  ///
+  /// In en, this message translates to:
+  /// **'% / year'**
+  String get year;
+
+  /// No description provided for @estimatedToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated today'**
+  String get estimatedToday;
+
+  /// No description provided for @basedOnLastRecorded.
+  ///
+  /// In en, this message translates to:
+  /// **'Based on last recorded'**
+  String get basedOnLastRecorded;
+
+  /// No description provided for @movesOnlyWhenYouRecordIt2.
+  ///
+  /// In en, this message translates to:
+  /// **'Moves only when you record it'**
+  String get movesOnlyWhenYouRecordIt2;
+
+  /// No description provided for @currentRecordedValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Current recorded value'**
+  String get currentRecordedValue;
+
+  /// No description provided for @valueUpdateReminder.
+  ///
+  /// In en, this message translates to:
+  /// **'Value update reminder'**
+  String get valueUpdateReminder;
+
+  /// No description provided for @yourRecordedValueCountsTowardNet.
+  ///
+  /// In en, this message translates to:
+  /// **'Your recorded value counts toward net worth, while the yearly estimate is for preview only and does not change it.'**
+  String get yourRecordedValueCountsTowardNet;
+
+  /// No description provided for @enterARateAbove0And.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a rate above 0% and at most 100%'**
+  String get enterARateAbove0And;
+
+  /// No description provided for @purchaseAddedSuccessfully.
+  ///
+  /// In en, this message translates to:
+  /// **'Purchase added successfully'**
+  String get purchaseAddedSuccessfully;
+
+  /// No description provided for @operationRecordedSuccessfully.
+  ///
+  /// In en, this message translates to:
+  /// **'Operation recorded successfully'**
+  String get operationRecordedSuccessfully;
+
+  /// No description provided for @allAccounts5.
+  ///
+  /// In en, this message translates to:
+  /// **'All accounts'**
+  String get allAccounts5;
+
+  /// No description provided for @failedToLoadMoneyFlow.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load money flow'**
+  String get failedToLoadMoneyFlow;
+
+  /// No description provided for @lblIn.
+  ///
+  /// In en, this message translates to:
+  /// **'In'**
+  String get lblIn;
+
+  /// No description provided for @out.
+  ///
+  /// In en, this message translates to:
+  /// **'Out'**
+  String get out;
+
+  /// No description provided for @byCycle.
+  ///
+  /// In en, this message translates to:
+  /// **'BY CYCLE'**
+  String get byCycle;
+
+  /// No description provided for @yourCycleHistoryBuildsUpFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'Your cycle history builds up from next cycle.'**
+  String get yourCycleHistoryBuildsUpFrom;
+
+  /// No description provided for @dailySpending.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily spending'**
+  String get dailySpending;
+
+  /// No description provided for @failedToLoadDailySpending.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load daily spending'**
+  String get failedToLoadDailySpending;
+
+  /// No description provided for @noEarlierCycleToCompareAgainst.
+  ///
+  /// In en, this message translates to:
+  /// **'No earlier cycle to compare against yet'**
+  String get noEarlierCycleToCompareAgainst;
+
+  /// No description provided for @aboveYourUsualDay.
+  ///
+  /// In en, this message translates to:
+  /// **'Above your usual day'**
+  String get aboveYourUsualDay;
+
+  /// No description provided for @usualDay.
+  ///
+  /// In en, this message translates to:
+  /// **'Usual day'**
+  String get usualDay;
+
+  /// No description provided for @notEnoughPastDataForA.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough past data for a usual-spending line'**
+  String get notEnoughPastDataForA;
+
+  /// No description provided for @day1.
+  ///
+  /// In en, this message translates to:
+  /// **'Day 1'**
+  String get day1;
+
+  /// No description provided for @soFar.
+  ///
+  /// In en, this message translates to:
+  /// **'So far'**
+  String get soFar;
+
+  /// No description provided for @usualByNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Usual by now'**
+  String get usualByNow;
+
+  /// No description provided for @onTrackFor.
+  ///
+  /// In en, this message translates to:
+  /// **'On track for'**
+  String get onTrackFor;
+
+  /// No description provided for @whatIsPace.
+  ///
+  /// In en, this message translates to:
+  /// **'What is Pace?'**
+  String get whatIsPace;
+
+  /// No description provided for @yourRunningTotalThisCycleAgainst.
+  ///
+  /// In en, this message translates to:
+  /// **'Your running total this cycle, against what you had normally spent by the same day over your last 2 cycles.\n\nCycles vary between 28 and 31 days, so they\'re lined up by day number rather than by date. Above the dashed line means you\'re spending faster than usual, with time left to change it.'**
+  String get yourRunningTotalThisCycleAgainst;
+
+  /// No description provided for @incomeBreakdown2.
+  ///
+  /// In en, this message translates to:
+  /// **'Income breakdown'**
+  String get incomeBreakdown2;
+
+  /// No description provided for @failedToLoadIncomeBreakdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load income breakdown'**
+  String get failedToLoadIncomeBreakdown;
+
+  /// No description provided for @whereItGoes2.
+  ///
+  /// In en, this message translates to:
+  /// **'Where it goes'**
+  String get whereItGoes2;
+
+  /// No description provided for @savings.
+  ///
+  /// In en, this message translates to:
+  /// **'Savings'**
+  String get savings;
+
+  /// No description provided for @whereItComesFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'Where it comes from'**
+  String get whereItComesFrom;
+
+  /// No description provided for @noIncomeRecordedThisMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'No income recorded this month'**
+  String get noIncomeRecordedThisMonth;
+
+  /// No description provided for @tapARowToSeeIts.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a row to see its transactions.'**
+  String get tapARowToSeeIts;
+
+  /// No description provided for @whatChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'What changed'**
+  String get whatChanged;
+
+  /// No description provided for @failedToLoadChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load changes'**
+  String get failedToLoadChanges;
+
+  /// No description provided for @nothingToCompareYetOnceYou.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing to compare yet. Once you have a full cycle behind you, this shows what moved.'**
+  String get nothingToCompareYetOnceYou;
+
+  /// No description provided for @whatIsThis.
+  ///
+  /// In en, this message translates to:
+  /// **'What is this?'**
+  String get whatIsThis;
+
+  /// No description provided for @eachCategoryThisCycleAgainstThe.
+  ///
+  /// In en, this message translates to:
+  /// **'Each category this cycle against the same category last cycle. Bars to the right rose, bars to the left fell.\n\nSorted by how much each moved in money, not by percentage. A category that doubled from a small base moves less than a big one that rose a little.'**
+  String get eachCategoryThisCycleAgainstThe;
+
+  /// No description provided for @cached3.
+  ///
+  /// In en, this message translates to:
+  /// **'Cached'**
+  String get cached3;
+
+  /// No description provided for @partial.
+  ///
+  /// In en, this message translates to:
+  /// **'Partial'**
+  String get partial;
+
+  /// No description provided for @loadingWealth.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading wealth...'**
+  String get loadingWealth;
+
+  /// No description provided for @couldNotLoadWealthData.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load wealth data'**
+  String get couldNotLoadWealthData;
+
+  /// No description provided for @noSpendableAccountsYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No spendable accounts yet'**
+  String get noSpendableAccountsYet;
+
+  /// No description provided for @expectedCertificateYieldNotYetReceived.
+  ///
+  /// In en, this message translates to:
+  /// **'Expected certificate yield (not yet received)'**
+  String get expectedCertificateYieldNotYetReceived;
+
+  /// No description provided for @addedToMoneyFlowIncomeOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Added to Money Flow Income only when actually received'**
+  String get addedToMoneyFlowIncomeOnly;
+
+  /// No description provided for @loadingWealthHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading wealth history...'**
+  String get loadingWealthHistory;
+
+  /// No description provided for @failedToLoadWealthHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to load wealth history'**
+  String get failedToLoadWealthHistory;
+
+  /// No description provided for @currentValueOnlyNoHistoricalTrend.
+  ///
+  /// In en, this message translates to:
+  /// **'Current value only — no historical trend yet'**
+  String get currentValueOnlyNoHistoricalTrend;
+
+  /// No description provided for @noHistoricalTrendDataYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No historical trend data yet'**
+  String get noHistoricalTrendDataYet;
+
+  /// No description provided for @transferBetweenAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer between accounts'**
+  String get transferBetweenAccounts;
+
+  /// No description provided for @deleteGoalNamed.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete \"{name}\"'**
+  String deleteGoalNamed(String name);
 }
 
 class _AppLocalizationsDelegate
