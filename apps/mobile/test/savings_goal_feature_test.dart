@@ -10,6 +10,7 @@ import 'package:my_wallet/features/wallet/presentation/widgets/goals_overview_sh
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/savings_goal_details_modal.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
 
 class _LegacyGoalRepository extends SavingsGoalRepository {
   _LegacyGoalRepository(this.goal);
@@ -201,6 +202,8 @@ void main() {
       for (final (goal, expectedStatus) in cases) {
         await tester.pumpWidget(
           MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
             theme: ThemeData(brightness: brightness),
             home: Scaffold(
               body: Builder(
@@ -265,6 +268,8 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         theme: ThemeData(brightness: Brightness.dark),
         home: Scaffold(
           body: Builder(
@@ -375,6 +380,8 @@ void main() {
     testWidgets('GoalsOverviewSheet renders empty state and populated Arabic RTL', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('ar'),
           home: Directionality(
             textDirection: TextDirection.rtl,
@@ -419,6 +426,8 @@ void main() {
     testWidgets('GoalsOverviewSheet renders separate summaries for EGP and USD goals in LTR', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('en'),
           theme: ThemeData.dark(),
           home: Builder(
@@ -483,6 +492,8 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
           locale: const Locale('en'),
           home: Builder(
             builder: (context) => Scaffold(

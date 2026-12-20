@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:my_wallet/core/data/request_coordinator.dart';
 import 'package:my_wallet/core/services/wallet_cache_service.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
@@ -164,7 +165,9 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('كل الأوقات · جميع الحسابات'), findsOneWidget);
+    final expectedMonth = DateFormat('MMMM yyyy', 'ar').format(DateTime.now());
+    expect(find.textContaining(expectedMonth), findsAtLeastNWidgets(1));
+    expect(find.textContaining('جميع الحسابات'), findsAtLeastNWidgets(1));
     expect(find.textContaining('2,500'), findsOneWidget);
     expect(find.textContaining('5,000'), findsOneWidget);
 

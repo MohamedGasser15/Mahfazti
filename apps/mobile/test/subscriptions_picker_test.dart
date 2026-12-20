@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/subscription_service_picker_sheet.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
 
 void main() {
   testWidgets(
@@ -10,6 +11,8 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
             body: Builder(
               builder: (context) => ElevatedButton(

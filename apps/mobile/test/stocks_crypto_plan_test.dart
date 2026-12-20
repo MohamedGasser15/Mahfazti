@@ -7,6 +7,7 @@ import 'package:my_wallet/features/wallet/data/models/portfolio_models.dart';
 import 'package:my_wallet/features/wallet/data/repositories/portfolio_repository.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/add_stocks_crypto_flow_sheet.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
 
 void main() {
   test('most used writable portfolio ranks first, with holdings as fallback',
@@ -206,6 +207,8 @@ void main() {
       for (final brightness in [Brightness.light, Brightness.dark]) {
         await tester.pumpWidget(
           MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
             theme: ThemeData(
               brightness: brightness,
               platform: TargetPlatform.iOS,
@@ -249,6 +252,8 @@ void main() {
     expect(saved?.items.single.symbol, 'AAPL');
 
     await tester.pumpWidget(const MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(body: AddStocksCryptoFlowSheet()),
     ));
     await tester.pump();

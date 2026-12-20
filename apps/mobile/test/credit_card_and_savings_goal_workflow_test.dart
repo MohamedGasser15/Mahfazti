@@ -206,7 +206,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Credit card opening'), findsOneWidget);
-        await tester.tap(find.text('Skip'));
+        await tester.tap(find.text('Skip for now'));
         await tester.pumpAndSettle();
 
         expect(createCalls, 1);

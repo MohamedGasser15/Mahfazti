@@ -264,7 +264,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Split your existing card balance'), findsOneWidget);
-      await tester.tap(find.text('Skip'));
+      await tester.tap(find.text('Skip for now'));
       await tester.pumpAndSettle();
 
       expect(fakeRepo.splitCalled, isFalse);

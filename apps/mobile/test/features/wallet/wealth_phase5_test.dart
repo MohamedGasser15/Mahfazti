@@ -16,6 +16,7 @@ import 'package:my_wallet/features/wallet/presentation/screens/analytics/analyti
 import 'package:my_wallet/features/wallet/presentation/screens/analytics/wealth_spline_chart.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/home_tab_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:my_wallet/l10n/app_localizations.dart';
 
 class _StubWalletRepo extends WalletRepository {
   @override
@@ -226,6 +227,8 @@ void main() {
   ) async {
     await tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         theme: ThemeData(platform: TargetPlatform.iOS),
         home: const Scaffold(
           body: WealthSplineChart(points: [], isDark: false, isLoading: true),
