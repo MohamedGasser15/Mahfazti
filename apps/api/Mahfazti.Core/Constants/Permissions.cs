@@ -45,6 +45,12 @@ namespace Mahfazti.Core.Constants
         public const string SystemHealth = "system.health";
         public const string SystemAiLogs = "system.ai_logs";
 
+        // AI Gateway
+        public const string AiGatewayCredentialsManage = "ai_gateway.credentials.manage";
+        public const string AiGatewayModelsManage = "ai_gateway.models.manage";
+        public const string AiGatewayRoutesManage = "ai_gateway.routes.manage";
+        public const string AiGatewayAnalyticsView = "ai_gateway.analytics.view";
+
         public static readonly List<string> All = new()
         {
             UsersView, UsersCreate, UsersEdit, UsersDelete, UsersRoles,
@@ -54,7 +60,9 @@ namespace Mahfazti.Core.Constants
             AuditLogsView, AuditLogsExport,
             NotificationsView, NotificationsSend,
             RolesView, RolesManage,
-            SystemSettings, SystemHealth, SystemAiLogs
+            SystemSettings, SystemHealth, SystemAiLogs,
+            AiGatewayCredentialsManage, AiGatewayModelsManage,
+            AiGatewayRoutesManage, AiGatewayAnalyticsView
         };
 
         public static readonly List<string> AdminDefault = new()

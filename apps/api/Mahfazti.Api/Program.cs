@@ -18,6 +18,7 @@ using Mahfazti.Core.Settings;
 using Mahfazti.Infrastructure.BackgroundJobs;
 using Mahfazti.Api.Services;
 using Mahfazti.Core.Interfaces;
+using Mahfazti.Infrastructure.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -34,6 +35,8 @@ builder.Services.Configure<StripeSettings>(builder.Configuration.GetSection("Str
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(
         builder.Configuration.GetConnectionString("DefaultConnection")));
+builder.Services.AddHttpClient<AiGatewayService>();
+builder.Services.AddScoped<IAiGateway>(provider => provider.GetRequiredService<AiGatewayService>());
 
 // Identity
 builder.Services.AddIdentity<ApplicationUser, ApplicationRole>(options =>
@@ -181,6 +184,25 @@ builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminPolicy", policy => policy.RequireRole(Roles.SuperAdmin, Roles.Admin));
     options.AddPolicy("UserPolicy", policy => policy.RequireRole(Roles.User));
+    foreach (var perm in new[]
+    {
+        Permissions.AiGatewayCredentialsManage,
+        Permissions.AiGatewayModelsManage,
+        Permissions.AiGatewayRoutesManage,
+        Permissions.AiGatewayAnalyticsView
+    })
+    {
+        options.AddPolicy(perm, policy => policy.RequireAssertion(ctx =>
+            ctx.User.IsInRole(Roles.SuperAdmin) ||
+            (ctx.User.IsInRole(Roles.Admin) && ctx.User.HasClaim(Permissions.ClaimType, perm))));
+    }
+    options.AddPolicy("AiGatewayConfigView", policy => policy.RequireAssertion(ctx =>
+        ctx.User.IsInRole(Roles.SuperAdmin) ||
+        (ctx.User.IsInRole(Roles.Admin) && (
+            ctx.User.HasClaim(Permissions.ClaimType, Permissions.AiGatewayCredentialsManage) ||
+            ctx.User.HasClaim(Permissions.ClaimType, Permissions.AiGatewayModelsManage) ||
+            ctx.User.HasClaim(Permissions.ClaimType, Permissions.AiGatewayRoutesManage) ||
+            ctx.User.HasClaim(Permissions.ClaimType, Permissions.AiGatewayAnalyticsView)))));
 });
 
 // =======================

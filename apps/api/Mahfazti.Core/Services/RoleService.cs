@@ -395,6 +395,19 @@ namespace Mahfazti.Core.Services
                     new() { Code = Permissions.SystemHealth, NameEn = "System Health", NameAr = "صحة النظام والخوادم", DescriptionEn = "Monitor server metrics, latency, and cache", DescriptionAr = "مراقبة أداء الخوادم ومعدلات الاستجابة والذاكرة" },
                     new() { Code = Permissions.SystemAiLogs, NameEn = "AI Analytics", NameAr = "سجلات الذكاء الاصطناعي", DescriptionEn = "Inspect AI advisor usage and token consumption", DescriptionAr = "متابعة استهلاك واستجابات مستشار الذكاء الاصطناعي" }
                 }
+            },
+            new()
+            {
+                GroupKey = "ai_gateway",
+                GroupNameEn = "AI Gateway",
+                GroupNameAr = "بوابة الذكاء الاصطناعي",
+                Permissions = new List<PermissionItemDto>
+                {
+                    new() { Code = Permissions.AiGatewayCredentialsManage, NameEn = "Manage AI Credentials", NameAr = "إدارة مفاتيح الذكاء الاصطناعي", DescriptionEn = "Add, rotate, verify, and disable provider API credentials", DescriptionAr = "إضافة وتدوير وتعطيل مفاتيح مزودي الذكاء الاصطناعي" },
+                    new() { Code = Permissions.AiGatewayModelsManage, NameEn = "Manage AI Models", NameAr = "إدارة موديلات الذكاء الاصطناعي", DescriptionEn = "Configure model IDs, JSON support, and token pricing", DescriptionAr = "إعداد معرفات الموديلات والأسعار ودعم JSON" },
+                    new() { Code = Permissions.AiGatewayRoutesManage, NameEn = "Manage AI Routes & Quotas", NameAr = "إدارة المسارات والحدود", DescriptionEn = "Configure plan routes, RPM/RPD/TPM limits, budgets, and Cloud AI toggle", DescriptionAr = "إدارة مسارات الخطط والحدود والميزانية وتفعيل السحابة" },
+                    new() { Code = Permissions.AiGatewayAnalyticsView, NameEn = "View AI Gateway Analytics", NameAr = "عرض تحليلات بوابة الذكاء الاصطناعي", DescriptionEn = "View aggregate request, attempt, and cost savings metrics", DescriptionAr = "عرض إحصائيات الطلبات والمحاولات والتوفير المجمعة" }
+                }
             }
         };
 
