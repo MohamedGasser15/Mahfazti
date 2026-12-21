@@ -20,6 +20,13 @@ namespace Mahfazti.Infrastructure.Data
         public DbSet<RecurringIncomePayout> RecurringIncomePayouts { get; set; }
         public DbSet<AiConversation> AiConversations { get; set; }
         public DbSet<AiMessage> AiMessages { get; set; }
+        public DbSet<AiGatewayCredential> AiGatewayCredentials { get; set; }
+        public DbSet<AiGatewayModel> AiGatewayModels { get; set; }
+        public DbSet<AiGatewayRoute> AiGatewayRoutes { get; set; }
+        public DbSet<AiGatewayUsage> AiGatewayUsages { get; set; }
+        public DbSet<AiGatewayAttempt> AiGatewayAttempts { get; set; }
+        public DbSet<AiGatewayQuotaCounter> AiGatewayQuotaCounters { get; set; }
+        public DbSet<AiGatewaySetting> AiGatewaySettings { get; set; }
         public DbSet<RefreshToken> RefreshTokens { get; set; }
         public DbSet<AuditLog> AuditLogs { get; set; }
         public DbSet<Currency> Currencies { get; set; }
@@ -76,6 +83,22 @@ namespace Mahfazti.Infrastructure.Data
 
             // Soft-delete query filters
             builder.Entity<WalletTransaction>().HasQueryFilter(t => !t.IsDeleted);
+            builder.Entity<WalletTransaction>()
+                .HasIndex(t => new { t.UserId, t.Type, t.CreatedAt })
+                .HasDatabaseName("IX_WalletTransactions_VoiceHistory");
+            builder.Entity<AiGatewayRoute>().HasIndex(r => new { r.Feature, r.PlanId, r.IsEnabled, r.Priority });
+            builder.Entity<AiGatewayUsage>().HasIndex(u => new { u.UserId, u.Feature, u.CreatedAt });
+            builder.Entity<AiGatewayUsage>()
+                .HasIndex(u => new { u.UserId, u.Feature, u.RequestKey })
+                .IsUnique()
+                .HasFilter("[RequestKey] IS NOT NULL");
+            builder.Entity<AiGatewayAttempt>().HasIndex(a => new { a.CreatedAt, a.ModelId });
+            builder.Entity<AiGatewayAttempt>().HasIndex(a => new { a.RouteId, a.CreatedAt });
+            builder.Entity<AiGatewayQuotaCounter>().HasIndex(c => c.LastReservedAt);
+            builder.Entity<AiGatewayAttempt>().Property(a => a.EstimatedCostUsd).HasPrecision(20, 8);
+            builder.Entity<AiGatewayModel>().Property(m => m.InputUsdPerMillion).HasPrecision(18, 6);
+            builder.Entity<AiGatewayModel>().Property(m => m.OutputUsdPerMillion).HasPrecision(18, 6);
+            builder.Entity<AiGatewayRoute>().Property(r => r.GlobalDailyBudgetUsd).HasPrecision(18, 4);
             builder.Entity<Account>().HasQueryFilter(a => !a.IsDeleted);
             builder.Entity<UserRecurringBill>().HasQueryFilter(b => !b.IsDeleted);
             builder.Entity<RecurringIncomeSource>().HasQueryFilter(s => !s.IsDeleted);
