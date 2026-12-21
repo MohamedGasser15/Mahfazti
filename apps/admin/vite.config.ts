@@ -15,7 +15,7 @@ export default defineConfig({
     port: 3000,
     proxy: {
       '/api': {
-        target: 'https://mahfazati.runasp.net',
+        target: process.env.VITE_PROXY_TARGET || 'https://mahfazati.runasp.net',
         changeOrigin: true,
         secure: false,
       },

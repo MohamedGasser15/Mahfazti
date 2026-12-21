@@ -31,7 +31,7 @@ const RolesPage = lazy(() => import('../features/users/pages/RolesPage').then((m
 const RolePermissionsPage = lazy(() => import('../features/users/pages/RolePermissionsPage').then((m) => ({ default: m.RolePermissionsPage })));
 const CategoriesPage = lazy(() => import('../features/categories/pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage })));
 const TransactionsPage = lazy(() => import('../features/transactions/pages/TransactionsPage').then((m) => ({ default: m.TransactionsPage })));
-const AiLogsPage = lazy(() => import('../features/ai-logs/pages/AiLogsPage').then((m) => ({ default: m.AiLogsPage })));
+const AiGatewayPage = lazy(() => import('../features/ai-logs/pages/AiGatewayPage').then((m) => ({ default: m.AiGatewayPage })));
 const SettingsPage = lazy(() => import('../features/settings/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 const SubscriptionsPage = lazy(() => import('../features/subscriptions/pages/SubscriptionsPage').then((m) => ({ default: m.SubscriptionsPage })));
 const PlansPage = lazy(() => import('../features/subscriptions/pages/PlansPage').then((m) => ({ default: m.PlansPage })));
@@ -86,7 +86,7 @@ export const AppRoutes: React.FC = () => {
             {/* System & AI */}
             <Route path="/categories" element={<CategoriesPage />} />
             <Route path="/currencies" element={<CurrenciesPage />} />
-            <Route path="/ai-logs" element={<AiLogsPage />} />
+            <Route path="/ai-logs" element={<AiGatewayPage />} />
             <Route path="/audit-logs" element={<AuditLogsPage />} />
             <Route path="/webhooks" element={<WebhooksPage />} />
             <Route path="/health" element={<SystemHealthPage />} />

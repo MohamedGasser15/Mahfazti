@@ -83,7 +83,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       label: t.sidebar.groups.system.label,
       icon: Layers,
       children: [
-        { label: t.sidebar.groups.system.aiLogs, path: '/ai-logs', badge: 'Live' },
+        { label: t.sidebar.groups.system.aiLogs, path: '/ai-logs' },
         { label: t.sidebar.groups.system.categories, path: '/categories' },
         { label: t.sidebar.groups.system.auditLogs, path: '/audit-logs' },
       ],
