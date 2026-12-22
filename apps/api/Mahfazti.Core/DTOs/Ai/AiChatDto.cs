@@ -54,5 +54,9 @@ namespace Mahfazti.Core.DTOs.Ai
         public string? Currency { get; set; } = "EGP";
         public double Confidence { get; set; } = 1.0;
         public string? RawText { get; set; }
+        public string? ParseSource { get; set; }
+        public int? SuggestedAccountId { get; set; }
+        public long? AnalysisId { get; set; }
+        public DateTime? TransactionDate { get; set; }
     }
 }

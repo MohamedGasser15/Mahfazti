@@ -11,5 +11,7 @@
         public string? Title { get; set; }
         public bool IsSuccess { get; set; }
         public string? ErrorMessage { get; set; }
+        public bool HasCategoryEvidence { get; set; }
+        public DateTime? TransactionDate { get; set; }
     }
 }

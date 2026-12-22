@@ -10,6 +10,6 @@ namespace Mahfazti.Core.Interfaces
         Task<List<AiConversationDto>> GetConversationsAsync(string userId);
         Task<List<AiMessageDto>> GetConversationMessagesAsync(string conversationId, string userId);
         Task<bool> DeleteConversationAsync(string conversationId, string userId);
-        Task<ParsedExpenseResponseDto> ParseVoiceExpenseAsync(string userId, string text, string language = "ar");
+        Task<ParsedExpenseResponseDto> ParseVoiceExpenseAsync(string userId, string text, string language = "ar", string? clientRequestId = null);
     }
 }

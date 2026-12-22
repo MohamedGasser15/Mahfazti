@@ -13,21 +13,41 @@ namespace Mahfazti.Core.Services
 
         private static readonly Dictionary<string, decimal> ArabicNumbers = new()
         {
-            {"واحد", 1}, {"اتنين", 2}, {"تلاتة", 3}, {"اربعة", 4},
-            {"خمسة", 5}, {"ستة", 6}, {"سبعة", 7}, {"تمانية", 8},
-            {"تسعة", 9}, {"عشرة", 10}, {"عشرين", 20}, {"تلاتين", 30},
-            {"اربعين", 40}, {"خمسين", 50}, {"ستين", 60}, {"سبعين", 70},
-            {"تمانين", 80}, {"تسعين", 90}, {"مية", 100}, {"ميه", 100},
-            {"مئة", 100}, {"مئتين", 200}, {"تلتمية", 300}, {"اربعمية", 400},
-            {"خمسمية", 500}, {"ستمية", 600}, {"سبعمية", 700}, {"تمنمية", 800},
-            {"تسعمية", 900}, {"الف", 1000}, {"ألف", 1000}, {"مليون", 1000000}
+            {"واحد", 1}, {"اتنين", 2}, {"اثنين", 2}, {"تلاتة", 3}, {"ثلاثة", 3}, {"تلات", 3},
+            {"اربعة", 4}, {"أربعة", 4}, {"اربع", 4}, {"خمسة", 5}, {"خمس", 5},
+            {"ستة", 6}, {"ست", 6}, {"سبعة", 7}, {"سبع", 7}, {"تمانية", 8}, {"ثمانية", 8}, {"تمن", 8},
+            {"تسعة", 9}, {"تسع", 9}, {"عشرة", 10},
+            {"احداشر", 11}, {"اتناشر", 12}, {"تلتاشر", 13}, {"اربعتاشر", 14}, {"خمستاشر", 15},
+            {"ستاشر", 16}, {"سبعتاشر", 17}, {"تمنتاشر", 18}, {"تسعتاشر", 19},
+            {"عشرين", 20}, {"تلاتين", 30}, {"ثلاثين", 30}, {"اربعين", 40}, {"أربعين", 40},
+            {"خمسين", 50}, {"ستين", 60}, {"سبعين", 70}, {"تمانين", 80}, {"ثمانين", 80}, {"تسعين", 90},
+            {"مية", 100}, {"ميه", 100}, {"مئة", 100},
+            {"متين", 200}, {"ميتين", 200}, {"مئتين", 200},
+            {"تلتمية", 300}, {"ثلاثمائة", 300}, {"اربعمية", 400}, {"أربعمائة", 400},
+            {"خمسمية", 500}, {"خمسمائة", 500}, {"ستمية", 600}, {"ستمائة", 600},
+            {"سبعمية", 700}, {"سبعمائة", 700}, {"تمنمية", 800}, {"ثمانمائة", 800},
+            {"تسعمية", 900}, {"تسعمائة", 900},
+            {"الف", 1000}, {"ألف", 1000}, {"الاف", 1000}, {"آلاف", 1000},
+            {"الفين", 2000}, {"ألفين", 2000},
+            {"مليون", 1000000}
+        };
+
+        private static readonly Dictionary<string, decimal> EnglishNumbers = new(StringComparer.OrdinalIgnoreCase)
+        {
+            {"zero", 0}, {"one", 1}, {"two", 2}, {"three", 3}, {"four", 4},
+            {"five", 5}, {"six", 6}, {"seven", 7}, {"eight", 8}, {"nine", 9},
+            {"ten", 10}, {"eleven", 11}, {"twelve", 12}, {"thirteen", 13}, {"fourteen", 14},
+            {"fifteen", 15}, {"sixteen", 16}, {"seventeen", 17}, {"eighteen", 18}, {"nineteen", 19},
+            {"twenty", 20}, {"thirty", 30}, {"forty", 40}, {"fifty", 50},
+            {"sixty", 60}, {"seventy", 70}, {"eighty", 80}, {"ninety", 90},
+            {"hundred", 100}, {"thousand", 1000}, {"million", 1000000}
         };
 
         private static readonly Dictionary<string, string[]> ArabicCategoryKeywords = new()
         {
             { "Food",          new[] { "أكل", "اكل", "طعام", "فطار", "غدا", "عشا", "مطعم", "كافيه", "قهوة", "شاي", "عصير", "ساندوتش", "فول", "طعمية", "كشري", "بيتزا", "برجر" } },
             { "Transport",     new[] { "تاكسي", "اوبر", "كريم", "مترو", "باص", "عربية", "بنزين", "مواصلات", "توك توك", "ميكروباص" } },
-            { "Shopping",      new[] { "اشتريت", "اشترت", "شراء", "ملابس", "هدوم", "موبايل", "لاب توب", "جهاز", "حاجه", "حاجة", "غرض" } },
+            { "Shopping",      new[] { "ملابس", "هدوم", "موبايل", "لاب توب", "جهاز", "غرض" } },
             { "Entertainment", new[] { "سينما", "لعبة", "فرفشة", "نزهة", "تذكرة", "مول", "كافيه", "قعدة" } },
             { "Health",        new[] { "دكتور", "دواء", "صيدلية", "مستشفى", "علاج", "كشف", "عيادة", "تحاليل" } },
             { "Bills",         new[] { "فاتورة", "كهرباء", "مياه", "انترنت", "تليفون", "ايجار", "غاز", "نت" } },
@@ -38,7 +58,7 @@ namespace Mahfazti.Core.Services
         {
             { "Food",          new[] { "food", "eat", "eating", "lunch", "dinner", "breakfast", "restaurant", "cafe", "coffee", "tea", "juice", "pizza", "burger", "sandwich", "meal" } },
             { "Transport",     new[] { "taxi", "uber", "careem", "metro", "bus", "car", "petrol", "fuel", "transport", "ride", "lyft" } },
-            { "Shopping",      new[] { "bought", "buy", "purchase", "shopping", "clothes", "shirt", "phone", "laptop", "device", "stuff", "item", "thing" } },
+            { "Shopping",      new[] { "shopping", "clothes", "shirt", "phone", "laptop", "device" } },
             { "Entertainment", new[] { "cinema", "movie", "game", "fun", "trip", "ticket", "mall", "outing", "netflix", "spotify" } },
             { "Health",        new[] { "doctor", "medicine", "pharmacy", "hospital", "clinic", "treatment", "checkup", "lab", "pills" } },
             { "Bills",         new[] { "bill", "electricity", "water", "internet", "phone bill", "rent", "gas", "subscription" } },
@@ -122,7 +142,7 @@ namespace Mahfazti.Core.Services
         {
             try
             {
-                _logger.LogInformation("Parsing: '{Text}' | Lang hint: {Lang}", text, language);
+                _logger.LogInformation("Parsing voice transaction locally; language hint: {Lang}", language);
 
                 var normalizedText = text.Trim().ToLower();
 
@@ -143,6 +163,12 @@ namespace Mahfazti.Core.Services
                     };
 
                 var (categoryNameEn, matchedKeyword) = DetectCategory(normalizedText, transactionType, detectedLang);
+                var cairoToday = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,
+                    TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo")).Date;
+                var transactionDate = Regex.IsMatch(normalizedText, @"(امبارح|أمس|امس|yesterday)", RegexOptions.IgnoreCase)
+                    ? cairoToday.AddDays(-1)
+                    : Regex.IsMatch(normalizedText, @"(النهارده|اليوم|today)", RegexOptions.IgnoreCase)
+                        ? cairoToday : (DateTime?)null;
 
                 var category = await _categoryRepository.GetAsync(
                     c => c.NameEn.ToLower() == categoryNameEn.ToLower(),
@@ -161,7 +187,9 @@ namespace Mahfazti.Core.Services
                     CategoryNameEn = category?.NameEn,
                     Note = note,
                     Title = title,
-                    IsSuccess = true
+                    IsSuccess = true,
+                    HasCategoryEvidence = matchedKeyword != null,
+                    TransactionDate = transactionDate
                 };
             }
             catch (Exception ex)
@@ -210,6 +238,112 @@ namespace Mahfazti.Core.Services
             return "Withdrawal";
         }
 
+        internal static IReadOnlyList<decimal> ExtractArabicSpokenAmounts(string text)
+        {
+            var matches = new List<(int Index, int Length, string MatchText, decimal Value)>();
+            foreach (var (word, value) in ArabicNumbers.OrderByDescending(k => k.Key.Length))
+            {
+                var pattern = $@"(?<![\p{{L}}\p{{N}}])(?:[وب])?{Regex.Escape(word)}(?![\p{{L}}\p{{N}}])";
+                foreach (Match m in Regex.Matches(text, pattern))
+                {
+                    if (!matches.Any(existing => m.Index < existing.Index + existing.Length &&
+                                                 m.Index + m.Length > existing.Index))
+                    {
+                        matches.Add((m.Index, m.Length, m.Value, value));
+                    }
+                }
+            }
+            if (matches.Count == 0) return Array.Empty<decimal>();
+
+            matches.Sort((a, b) => a.Index.CompareTo(b.Index));
+
+            var groups = new List<List<decimal>>();
+            var currentGroup = new List<decimal> { matches[0].Value };
+            for (var i = 1; i < matches.Count; i++)
+            {
+                var prev = matches[i - 1];
+                var curr = matches[i];
+                var between = text.Substring(prev.Index + prev.Length, curr.Index - (prev.Index + prev.Length)).Trim();
+                // Compound Arabic number words connect only via whitespace or "و" (never "ب" or other words).
+                var canJoin = (between.Length == 0 || between == "و") && !curr.MatchText.StartsWith('ب');
+                if (canJoin)
+                {
+                    currentGroup.Add(curr.Value);
+                }
+                else
+                {
+                    groups.Add(currentGroup);
+                    currentGroup = new List<decimal> { curr.Value };
+                }
+            }
+            groups.Add(currentGroup);
+
+            return groups.Select(EvaluateCompoundNumberGroup).ToList();
+        }
+
+        internal static IReadOnlyList<decimal> ExtractEnglishSpokenAmounts(string text)
+        {
+            var matches = new List<(int Index, int Length, decimal Value)>();
+            foreach (var (word, value) in EnglishNumbers)
+            {
+                var pattern = $@"\b{Regex.Escape(word)}\b";
+                foreach (Match m in Regex.Matches(text, pattern, RegexOptions.IgnoreCase))
+                {
+                    matches.Add((m.Index, m.Length, value));
+                }
+            }
+            if (matches.Count == 0) return Array.Empty<decimal>();
+
+            matches.Sort((a, b) => a.Index.CompareTo(b.Index));
+
+            var groups = new List<List<decimal>>();
+            var currentGroup = new List<decimal> { matches[0].Value };
+            for (var i = 1; i < matches.Count; i++)
+            {
+                var prev = matches[i - 1];
+                var curr = matches[i];
+                var between = text.Substring(prev.Index + prev.Length, curr.Index - (prev.Index + prev.Length)).Trim();
+                // Compound English numbers connect with whitespace, '-', or 'and'.
+                var canJoin = between.Length == 0 || between == "-" ||
+                    string.Equals(between, "and", StringComparison.OrdinalIgnoreCase);
+                if (canJoin)
+                {
+                    currentGroup.Add(curr.Value);
+                }
+                else
+                {
+                    groups.Add(currentGroup);
+                    currentGroup = new List<decimal> { curr.Value };
+                }
+            }
+            groups.Add(currentGroup);
+
+            return groups.Select(EvaluateCompoundNumberGroup).ToList();
+        }
+
+        private static decimal EvaluateCompoundNumberGroup(List<decimal> values)
+        {
+            decimal total = 0m;
+            decimal current = 0m;
+            foreach (var value in values)
+            {
+                if (value >= 1000m)
+                {
+                    total += (current == 0m ? 1m : current) * value;
+                    current = 0m;
+                }
+                else if (value == 100m)
+                {
+                    current = (current == 0m ? 1m : current) * 100m;
+                }
+                else
+                {
+                    current += value;
+                }
+            }
+            return total + current;
+        }
+
         private decimal? ExtractAmount(string text)
         {
             var normalizedDigits = text
@@ -222,13 +356,12 @@ namespace Mahfazti.Core.Services
             if (numericMatch.Success)
                 return decimal.Parse(numericMatch.Value);
 
-            foreach (var (word, value) in ArabicNumbers.OrderByDescending(k => k.Value))
-            {
-                if (text.Contains(word))
-                    return value;
-            }
+            var arabicSpoken = ExtractArabicSpokenAmounts(text);
+            if (arabicSpoken.Count > 0)
+                return arabicSpoken[0];
 
-            return null;
+            var englishSpoken = ExtractEnglishSpokenAmounts(text);
+            return englishSpoken.Count > 0 ? englishSpoken[0] : null;
         }
 
         private (string CategoryEn, string? MatchedKeyword) DetectCategory(

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Mahfazti.Core.DTOs.Wallet;
 using Mahfazti.Core.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace Mahfazti.Api.Controllers
 {
@@ -17,15 +18,21 @@ namespace Mahfazti.Api.Controllers
         private readonly IWalletService _walletService;
         private readonly IVoiceExpenseService _voiceService;
         private readonly IAiFinancialService _aiService;
+        private readonly IAiGateway? _gateway;
+        private readonly ILogger<WalletController>? _logger;
 
         public WalletController(
             IWalletService walletService,
             IVoiceExpenseService voiceService,
-            IAiFinancialService aiService)
+            IAiFinancialService aiService,
+            IAiGateway? gateway = null,
+            ILogger<WalletController>? logger = null)
         {
             _walletService = walletService;
             _voiceService = voiceService;
             _aiService = aiService;
+            _gateway = gateway;
+            _logger = logger;
         }
 
         private string GetUserId()
@@ -87,6 +94,18 @@ namespace Mahfazti.Api.Controllers
 
             var userId = GetUserId();
             var result = await _walletService.AddTransactionAsync(userId, dto);
+            if (dto.VoiceAnalysisId.HasValue && _gateway != null)
+            {
+                try
+                {
+                    await _gateway.ConfirmAsync(userId, dto.VoiceAnalysisId.Value, result.Id,
+                        result.CategoryId, result.AccountId);
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "Could not record voice confirmation metadata.");
+                }
+            }
             return CreatedAtAction(nameof(GetTransaction), new { id = result.Id }, result);
         }
 
@@ -99,6 +118,11 @@ namespace Mahfazti.Api.Controllers
             try
             {
                 var result = await _walletService.UpdateTransactionAsync(id, userId, dto);
+                if (_gateway != null)
+                {
+                    try { await _gateway.ReconcileConfirmedAsync(userId, id, result.CategoryId, result.AccountId); }
+                    catch (Exception ex) { _logger?.LogWarning(ex, "Could not update voice confirmation metadata."); }
+                }
                 return Ok(result);
             }
             catch (KeyNotFoundException)
@@ -160,6 +184,11 @@ namespace Mahfazti.Api.Controllers
                 var deleted = await _walletService.DeleteTransactionAsync(id, userId);
                 if (!deleted)
                     return NotFound();
+                if (_gateway != null)
+                {
+                    try { await _gateway.ReconcileConfirmedAsync(userId, id, null, null, deleted: true); }
+                    catch (Exception ex) { _logger?.LogWarning(ex, "Could not remove voice confirmation metadata."); }
+                }
                 return NoContent();
             }
             catch (InvalidOperationException ex)
@@ -172,10 +201,25 @@ namespace Mahfazti.Api.Controllers
         [HttpPost("voice-parse")]
         public async Task<IActionResult> ParseVoiceExpense([FromBody] VoiceExpenseRequestDto dto)
         {
+            if (dto == null || string.IsNullOrWhiteSpace(dto.Text))
+            {
+                return Ok(new
+                {
+                    amount = (decimal?)null,
+                    transactionType = "Withdrawal",
+                    categoryId = (int?)null,
+                    categoryName = (string?)null,
+                    accountId = (int?)null,
+                    title = string.Empty,
+                    isSuccess = false,
+                    errorMessage = "لم أستطع فهم العملية بالكامل. أدخلها يدويًا من فضلك."
+                });
+            }
+
             var userId = GetUserId();
 
             // Try smart AI parser first with fallback
-            var aiResult = await _aiService.ParseVoiceExpenseAsync(userId, dto.Text, dto.Language);
+            var aiResult = await _aiService.ParseVoiceExpenseAsync(userId, dto.Text, dto.Language, dto.ClientRequestId);
             return Ok(new
             {
                 amount = aiResult.Amount,
@@ -184,7 +228,12 @@ namespace Mahfazti.Api.Controllers
                 categoryName = aiResult.CategoryName,
                 accountId = aiResult.AccountId,
                 title = aiResult.Title,
-                isSuccess = aiResult.Amount > 0 || aiResult.CategoryId.HasValue,
+                isSuccess = aiResult.ParseSource != "incomplete-local" && aiResult.Amount > 0 && aiResult.CategoryId.HasValue,
+                errorMessage = aiResult.ParseSource == "incomplete-local" ? "لم أستطع فهم العملية بالكامل. أدخلها يدويًا من فضلك." : null,
+                parseSource = aiResult.ParseSource,
+                suggestedAccountId = aiResult.SuggestedAccountId,
+                analysisId = aiResult.AnalysisId,
+                transactionDate = aiResult.TransactionDate,
                 confidence = aiResult.Confidence
             });
         }

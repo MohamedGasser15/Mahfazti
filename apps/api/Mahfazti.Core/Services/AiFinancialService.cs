@@ -27,6 +27,8 @@ namespace Mahfazti.Core.Services
         private readonly IVoiceExpenseService _fallbackVoiceService;
         private readonly IConfiguration _config;
         private readonly ILogger<AiFinancialService> _logger;
+        private readonly VoiceHistoryMatcher? _historyMatcher;
+        private readonly IAiGateway? _gateway;
 
         public AiFinancialService(
             HttpClient httpClient,
@@ -38,7 +40,9 @@ namespace Mahfazti.Core.Services
             IRepository<UserBudget> budgetRepo,
             IVoiceExpenseService fallbackVoiceService,
             IConfiguration config,
-            ILogger<AiFinancialService> logger)
+            ILogger<AiFinancialService> logger,
+            VoiceHistoryMatcher? historyMatcher = null,
+            IAiGateway? gateway = null)
         {
             _httpClient = httpClient;
             _convRepo = convRepo;
@@ -50,6 +54,8 @@ namespace Mahfazti.Core.Services
             _fallbackVoiceService = fallbackVoiceService;
             _config = config;
             _logger = logger;
+            _historyMatcher = historyMatcher;
+            _gateway = gateway;
         }
 
         public async Task<AiChatResponseDto> ChatAsync(string userId, AiChatRequestDto request)
@@ -113,7 +119,7 @@ namespace Mahfazti.Core.Services
             try
             {
                 assistantReply = await CallGeminiAsync(
-                    contextPrompt, history, userText, request.Language);
+                    userId, contextPrompt, history, userText, request.Language);
             }
             catch (Exception ex)
             {
@@ -198,7 +204,8 @@ namespace Mahfazti.Core.Services
         public async Task<ParsedExpenseResponseDto> ParseVoiceExpenseAsync(
             string userId,
             string text,
-            string language = "ar")
+            string language = "ar",
+            string? clientRequestId = null)
         {
             if (string.IsNullOrWhiteSpace(text))
             {
@@ -208,242 +215,165 @@ namespace Mahfazti.Core.Services
             var categories = await _categoryRepo.GetAllAsync(c => c.IsActive && (c.UserId == null || c.UserId == userId), isTracking: false);
             var accounts = await _accountRepo.GetAllAsync(a => a.UserId == userId && !a.IsDeleted, isTracking: false);
 
-            try
+            var local = await _fallbackVoiceService.ParseVoiceTextAsync(text, language);
+            VoiceHistoryMatch? history = null;
+            if (local.IsSuccess && _historyMatcher != null)
             {
-                var apiKey = _config["Gemini:ApiKey"];
-
-                if (string.IsNullOrWhiteSpace(apiKey))
+                history = await _historyMatcher.MatchAsync(userId, text, local.TransactionType, categories, accounts);
+            }
+            var selectedCategoryId = history?.CategoryId ?? local.CategoryId;
+            var selectedCategory = categories.FirstOrDefault(c => c.Id == selectedCategoryId);
+            // A returned DTO is not evidence of a complete parse. Multiple amounts and transfers
+            // must not silently become a single expense with the first number.
+            var numericMatches = System.Text.RegularExpressions.Regex.Matches(text,
+                @"[0-9٠-٩]+(?:[.,][0-9٠-٩]+)?");
+            var lowerText = text.Trim().ToLower();
+            var arabicSpokenAmounts = VoiceExpenseService.ExtractArabicSpokenAmounts(lowerText);
+            var englishSpokenAmounts = VoiceExpenseService.ExtractEnglishSpokenAmounts(lowerText);
+            var spokenCount = arabicSpokenAmounts.Count + englishSpokenAmounts.Count;
+            var hasMultipleAmounts = numericMatches.Count > 1 ||
+                (numericMatches.Count == 1 && spokenCount > 0) ||
+                spokenCount > 1;
+            var hasUnsupportedIntent = System.Text.RegularExpressions.Regex.IsMatch(text,
+                @"(?:^|[\s\p{P}])(transfer|transferred|حولت|وحولت|تحويل|حوّلت)(?=$|[\s\p{P}])",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var nonEgpCurrency = System.Text.RegularExpressions.Regex.IsMatch(text,
+                @"\b(usd|eur|sar|aed|dollar|euro|riyals?|دولار|يورو|ريال|درهم)\b",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (local.IsSuccess && local.Amount > 0 && selectedCategory != null &&
+                (local.HasCategoryEvidence || history?.CategoryId != null) &&
+                !hasMultipleAmounts && !hasUnsupportedIntent && !nonEgpCurrency)
+            {
+                var parseSource = history?.CategoryId != null ? "history" : "local";
+                var analysisId = _gateway == null ? (long?)null : await _gateway.RecordLocalAsync(
+                    userId, "voice", parseSource, selectedCategory.Id, history?.SuggestedAccountId,
+                    clientRequestId: clientRequestId);
+                return new ParsedExpenseResponseDto
                 {
-                    throw new InvalidOperationException("Gemini API key is not configured");
-                }
-
-                var catListStr = string.Join(", ", categories.Select(c => $"[Id:{c.Id}, Name:{c.NameAr}/{c.NameEn}]"));
-                var accListStr = string.Join(", ", accounts.Select(a => $"[Id:{a.Id}, Name:{a.Name}]"));
-
-                var languageInstructions = string.Equals(language, "en", StringComparison.OrdinalIgnoreCase)
-                    ? "The spoken text may be English or Arabic. Use the language of the text for title and categoryName."
-                    : "حلل النص العربي أو الإنجليزي وأعد العنوان واسم التصنيف باللغة الأقرب للنص.";
-                var prompt = $@"
-You extract expense or income details for the Mahfazti app. {languageInstructions}
-'{text}'
-
-Available categories: {catListStr}
-Available accounts: {accListStr}
-
-Return JSON only with this exact shape:
-{{
-  ""title"": ""merchant or transaction title"",
-  ""amount"": 250.0,
-  ""type"": ""Withdrawal"", // use ""Deposit"" for income
-  ""categoryId"": 1, // closest matching category id, or null
-  ""categoryName"": ""category name"",
-  ""accountId"": 1, // mentioned account id, or null
-  ""currency"": ""EGP""
-}}
-Do not add text outside the JSON.";
-
-                var primaryModel = _config["Gemini:Model"] ?? "gemini-3.5-flash";
-                var fallbackModel = _config["Gemini:FallbackModel"] ?? "gemini-3.5-flash-lite";
-                var models = new List<string> { primaryModel, fallbackModel }
-                    .Distinct()
-                    .ToList();
-
-                var body = new
-                {
-                    contents = new[]
-                    {
-                        new { parts = new[] { new { text = prompt } } }
-                    },
-                    generationConfig = new
-                    {
-                        temperature = 0.1,
-                        responseMimeType = "application/json"
-                    }
+                    Title = local.Title ?? local.Note ?? string.Empty,
+                    Amount = local.Amount.Value,
+                    Type = local.TransactionType,
+                    CategoryId = selectedCategory.Id,
+                    CategoryName = selectedCategory.NameAr,
+                    SuggestedAccountId = history?.SuggestedAccountId,
+                    Currency = "EGP",
+                    TransactionDate = local.TransactionDate,
+                    Confidence = history?.CategoryId != null ? history.Confidence : 0.75,
+                    ParseSource = parseSource,
+                    AnalysisId = analysisId,
+                    RawText = text
                 };
+            }
 
-                var deadline = DateTime.UtcNow.AddSeconds(24);
-                foreach (var model in models)
+            if (_gateway != null && !hasUnsupportedIntent && !nonEgpCurrency && !hasMultipleAmounts)
+            {
+                // Only send the recognized text and candidate labels relevant to this sentence.
+                // Historical transactions, balances and unrelated account names stay on our server.
+                var candidateCategories = categories.Where(c =>
+                    text.Contains(c.NameAr, StringComparison.OrdinalIgnoreCase) ||
+                    text.Contains(c.NameEn, StringComparison.OrdinalIgnoreCase))
+                    .Take(12).ToList();
+                if (candidateCategories.Count == 0)
+                    candidateCategories = categories
+                        .OrderBy(c => c.UserId == null ? 0 : 1)
+                        .Take(16).ToList();
+                var mentionedAccounts = accounts.Where(a => a.Name.Length >= 3 &&
+                    text.Contains(a.Name, StringComparison.OrdinalIgnoreCase)).Take(5).ToList();
+                var catList = string.Join(",", candidateCategories.Select(c => $"{c.Id}:{c.NameAr}/{c.NameEn}"));
+                var accList = string.Join(",", mentionedAccounts.Select(a => $"{a.Id}:{a.Name}"));
+                var cairoToday = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,
+                    TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo")).Date;
+                var prompt = $"Today in Cairo is {cairoToday:yyyy-MM-dd}. Extract one Withdrawal or Deposit from: {text}\n" +
+                    $"Categories: {catList}\nMentioned accounts: {accList}\n" +
+                    "Return JSON {title,amount,type,categoryId,accountId,currency,transactionDate}; use null for unknowns. " +
+                    "Only set transactionDate if the text explicitly mentions a date (today/yesterday/specific date); otherwise use null. " +
+                    "Do not invent values or return transfers or multiple transactions.";
+                bool IsValidProposal(ParsedExpenseResponseDto? proposal) =>
+                    proposal != null && proposal.Amount > 0 && proposal.Amount <= 1_000_000_000m &&
+                    (!local.Amount.HasValue || proposal.Amount == local.Amount.Value) &&
+                    (proposal.Type == "Withdrawal" || proposal.Type == "Deposit") &&
+                    proposal.CategoryId.HasValue && candidateCategories.Any(c => c.Id == proposal.CategoryId) &&
+                    (!proposal.AccountId.HasValue || mentionedAccounts.Any(a => a.Id == proposal.AccountId)) &&
+                    (proposal.Currency == null || string.Equals(proposal.Currency, "EGP", StringComparison.OrdinalIgnoreCase)) &&
+                    (proposal.TransactionDate?.Date == local.TransactionDate?.Date ||
+                     (!local.TransactionDate.HasValue && proposal.TransactionDate?.Date == cairoToday));
+                bool ValidOutput(string output)
                 {
                     try
                     {
-                        var remaining = (deadline - DateTime.UtcNow).TotalSeconds;
-                        if (remaining <= 0) break;
-                        var endpoint = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
-                        using var cts = new System.Threading.CancellationTokenSource(
-                            TimeSpan.FromSeconds(Math.Min(12, remaining)));
-                        var response = await _httpClient.PostAsJsonAsync(endpoint, body, cts.Token);
-                        if (response.IsSuccessStatusCode)
+                        var proposal = JsonSerializer.Deserialize<ParsedExpenseResponseDto>(output,
+                            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                        return IsValidProposal(proposal);
+                    }
+                    catch (JsonException) { return false; }
+                }
+                var result = await _gateway.GenerateAsync(userId, "voice", prompt,
+                    requireJson: true, validator: ValidOutput, clientRequestId: clientRequestId);
+                if (result != null)
+                {
+                    try
+                    {
+                        var parsed = JsonSerializer.Deserialize<ParsedExpenseResponseDto>(result.Text,
+                            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                        if (IsValidProposal(parsed))
                         {
-                            var jsonStr = await response.Content.ReadAsStringAsync();
-                            using var doc = JsonDocument.Parse(jsonStr);
-                            var candidates = doc.RootElement.GetProperty("candidates");
-                            if (candidates.GetArrayLength() > 0)
-                            {
-                                var textContent = candidates[0].GetProperty("content").GetProperty("parts")[0].GetProperty("text").GetString();
-                                if (!string.IsNullOrEmpty(textContent))
-                                {
-                                    var cleanJson = textContent.Trim();
-                                    if (cleanJson.StartsWith("```json")) cleanJson = cleanJson.Replace("```json", "").Replace("```", "").Trim();
-
-                                    var parsed = JsonSerializer.Deserialize<ParsedExpenseResponseDto>(cleanJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                                    if (parsed != null)
-                                    {
-                                        parsed.RawText = text;
-                                        return parsed;
-                                    }
-                                }
-                            }
+                            var matchedCategory = candidateCategories.First(c => c.Id == parsed!.CategoryId);
+                            parsed!.CategoryName = matchedCategory.NameAr;
+                            parsed.Currency = "EGP";
+                            if (!local.TransactionDate.HasValue) parsed.TransactionDate = null;
+                            parsed.Title = string.IsNullOrWhiteSpace(parsed.Title)
+                                ? (local.Title ?? local.Note ?? string.Empty)
+                                : parsed.Title.Trim()[..Math.Min(parsed.Title.Trim().Length, 200)];
+                            parsed.SuggestedAccountId = parsed.AccountId;
+                            parsed.AccountId = null;
+                            parsed.ParseSource = "cloud";
+                            parsed.AnalysisId = result.UsageId;
+                            await _gateway.SetProposalAsync(userId, result.UsageId,
+                                parsed.CategoryId, parsed.SuggestedAccountId);
+                            parsed.RawText = text;
+                            return parsed;
                         }
                     }
-                    catch (Exception ex)
+                    catch (JsonException)
                     {
-                        _logger.LogWarning(ex, "Voice parse attempt with Gemini model {Model} failed.", model);
+                        _logger.LogWarning("AI voice response did not match the expected JSON shape.");
                     }
                 }
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Gemini voice parse failed or timed out. Falling back to keyword engine.");
-            }
 
-            // Fallback to local keyword engine
-            var fallbackResult = await _fallbackVoiceService.ParseVoiceTextAsync(text, language);
             return new ParsedExpenseResponseDto
             {
-                Title = fallbackResult.Title ?? fallbackResult.Note ?? text,
-                Amount = fallbackResult.Amount ?? 0m,
-                Type = fallbackResult.TransactionType,
-                CategoryId = fallbackResult.CategoryId,
-                CategoryName = fallbackResult.CategoryNameAr ?? fallbackResult.CategoryNameEn,
+                Title = local.Title ?? local.Note ?? string.Empty,
+                Amount = local.Amount ?? 0m,
+                Type = local.TransactionType,
+                CategoryId = selectedCategoryId,
+                CategoryName = selectedCategory?.NameAr,
+                TransactionDate = local.TransactionDate,
                 Currency = "EGP",
-                Confidence = fallbackResult.IsSuccess ? 0.8 : 0.4,
+                Confidence = 0.4,
+                ParseSource = "incomplete-local",
                 RawText = text
             };
         }
 
         private async Task<string> CallGeminiAsync(
+            string userId,
             string contextPrompt,
             List<AiMessage> history,
             string userMessage,
             string language)
         {
-            var apiKey = _config["Gemini:ApiKey"];
-            var primaryModel = _config["Gemini:Model"] ?? "gemini-3.5-flash";
-            var fallbackModel = _config["Gemini:FallbackModel"] ?? "gemini-3.5-flash-lite";
-
-            if (string.IsNullOrWhiteSpace(apiKey))
-            {
-                throw new InvalidOperationException("Gemini API key is not set");
-            }
-
-            var models = new List<string> { primaryModel, fallbackModel }
-                .Distinct()
-                .ToList();
-
-            var languageInstruction = string.Equals(language, "en", StringComparison.OrdinalIgnoreCase)
-                ? "Reply in clear, concise English."
-                : "تحدث بالعربية العامية المصرية المهذبة وباختصار واضح.";
-            var systemInstruction = $@"
-You are Mahfazti's personal finance assistant.
-- Answer only questions about personal finances, spending, budgets, saving, investing, debt, currencies, gold, financial planning, or using Mahfazti.
-- Important: Clearly distinguish between spendable liquid cash (السيولة المتاحة للإنفاق) and stored assets such as Gold and Silver (الذهب والفضة). Gold and silver are wealth assets/investments, NOT available liquid funds for day-to-day spending. Never tell the user they can spend their gold balance as cash.
-- Politely decline unrelated questions and offer help with the user's finances.
-- Never invent transaction amounts or claim data that is not present in the supplied context.
-- Keep answers concise, direct, and easy to read on a phone.
-- $languageInstruction
-
-{contextPrompt}";
-
-            var contents = new List<object>();
-
-            // Add previous history
-            foreach (var m in history.Take(history.Count - 1)) // skip the last userMsg which we append now
-            {
-                contents.Add(new
-                {
-                    role = m.Role == "user" ? "user" : "model",
-                    parts = new[] { new { text = m.Content } }
-                });
-            }
-
-            // Add current message
-            contents.Add(new
-            {
-                role = "user",
-                parts = new[] { new { text = userMessage } }
-            });
-
-            var payload = new
-            {
-                system_instruction = new { parts = new[] { new { text = systemInstruction } } },
-                contents,
-                generationConfig = new
-                {
-                    temperature = 0.4,
-                    maxOutputTokens = 2048
-                }
-            };
-
-            var deadline = DateTime.UtcNow.AddSeconds(24);
-            foreach (var model in models)
-            {
-                try
-                {
-                    var remaining = (deadline - DateTime.UtcNow).TotalSeconds;
-                    if (remaining <= 0) break;
-                    var endpoint = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
-                    using var cts = new System.Threading.CancellationTokenSource(
-                        TimeSpan.FromSeconds(Math.Min(12, remaining)));
-                    var response = await _httpClient.PostAsJsonAsync(endpoint, payload, cts.Token);
-                    if (response.IsSuccessStatusCode)
-                    {
-                        var jsonStr = await response.Content.ReadAsStringAsync();
-                        using var doc = JsonDocument.Parse(jsonStr);
-                        var candidates = doc.RootElement.GetProperty("candidates");
-                        if (candidates.GetArrayLength() > 0)
-                        {
-                            var cand = candidates[0];
-                            if (cand.TryGetProperty("content", out var content) &&
-                                content.TryGetProperty("parts", out var parts) &&
-                                parts.ValueKind == JsonValueKind.Array)
-                            {
-                                var sb = new StringBuilder();
-                                foreach (var part in parts.EnumerateArray())
-                                {
-                                    if (part.TryGetProperty("thought", out var isThought) && isThought.GetBoolean())
-                                    {
-                                        continue;
-                                    }
-                                    if (part.TryGetProperty("text", out var textEl))
-                                    {
-                                        var partText = textEl.GetString();
-                                        if (!string.IsNullOrEmpty(partText))
-                                        {
-                                            sb.Append(partText);
-                                        }
-                                    }
-                                }
-                                var text = sb.ToString().Trim();
-                                // Ensure response is substantive and not a truncated meta artifact
-                                if (!string.IsNullOrWhiteSpace(text) && text.Length > 20)
-                                {
-                                    return text;
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        _logger.LogWarning("Gemini chat model {Model} returned HTTP {StatusCode}. Trying fallback model.", model, response.StatusCode);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Gemini chat attempt with model {Model} failed or timed out. Trying next fallback model.", model);
-                }
-            }
-
-            throw new HttpRequestException("No configured Gemini model returned a usable response.");
+            if (_gateway == null) throw new InvalidOperationException("AI gateway is unavailable");
+            var instruction = string.Equals(language, "en", StringComparison.OrdinalIgnoreCase)
+                ? "Reply concisely in English." : "رد بالعربية المصرية باختصار.";
+            var recent = string.Join("\n", history.TakeLast(4).Select(m => $"{m.Role}: {m.Content}"));
+            var prompt = $"You are Mahfazti's finance assistant. {instruction} " +
+                "Distinguish spendable cash from stored assets. Never invent financial values.\n" +
+                contextPrompt + "\n" + recent + "\nUser: " + userMessage;
+            var result = await _gateway.GenerateAsync(userId, "ask", prompt, requireJson: false);
+            if (result == null || string.IsNullOrWhiteSpace(result.Text))
+                throw new HttpRequestException("No configured AI route returned a response.");
+            return result.Text;
         }
 
         private async Task<string> BuildUserFinancialContextAsync(string userId)

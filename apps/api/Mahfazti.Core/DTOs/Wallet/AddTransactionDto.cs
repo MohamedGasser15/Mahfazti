@@ -43,6 +43,7 @@ namespace Mahfazti.Core.DTOs.Wallet
         public DateTime? RecurringEndDate { get; set; }
 
         public string? Tags { get; set; }
+        public long? VoiceAnalysisId { get; set; }
     }
 
     public class UpdateTransactionDto : AddTransactionDto
