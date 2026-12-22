@@ -257,4 +257,43 @@ public class VoiceExpenseServiceTests
         Assert.True(result.IsSuccess);
         Assert.Equal("Deposit", result.TransactionType);
     }
+
+    [Fact]
+    public async Task ParseVoiceTextAsync_SubstringNumberWordsInsideFoodWords_ShouldNotMatchAmount()
+    {
+        SetupCategoryLookup("Food", 2);
+        var taameya = await _sut.ParseVoiceTextAsync("اكلت طعمية", "ar");
+        var breakfast = await _sut.ParseVoiceTextAsync("اكلت الفطار", "ar");
+
+        Assert.False(taameya.IsSuccess);
+        Assert.False(breakfast.IsSuccess);
+    }
+
+    [Theory]
+    [InlineData("دفعت مية وخمسين جنيه أكل", 150)]
+    [InlineData("اشتريت هدوم ب ألف ومتين جنيه", 1200)]
+    [InlineData("دفعت خمسة وعشرين جنيه مواصلات", 25)]
+    [InlineData("اشتريت جهاز ب ألف ومتين وخمسة وعشرين جنيه", 1225)]
+    public async Task ParseVoiceTextAsync_CompoundArabicNumbers_ShouldParseFullAmount(string text, decimal expected)
+    {
+        SetupCategoryLookup("Food", 2);
+        var result = await _sut.ParseVoiceTextAsync(text, "ar");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expected, result.Amount);
+    }
+
+    [Theory]
+    [InlineData("spent fifty on food", 50)]
+    [InlineData("spent one hundred and fifty on food", 150)]
+    [InlineData("paid twenty-five for taxi", 25)]
+    [InlineData("paid two thousand five hundred and twenty-five for rent", 2525)]
+    public async Task ParseVoiceTextAsync_EnglishSpokenAndCompoundNumbers_ShouldParseFullAmount(string text, decimal expected)
+    {
+        SetupCategoryLookup("Food", 2);
+        var result = await _sut.ParseVoiceTextAsync(text, "en");
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expected, result.Amount);
+    }
 }
