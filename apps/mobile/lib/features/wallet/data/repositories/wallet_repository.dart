@@ -696,6 +696,7 @@ class WalletRepository {
   }
 
   Future<WalletTransaction> addTransaction({
+    int? voiceAnalysisId,
     String? title,
     String? description,
     required double amount,
@@ -748,6 +749,7 @@ class WalletRepository {
         'type': type,
         'categoryId': categoryId,
       };
+      if (voiceAnalysisId != null) body['voiceAnalysisId'] = voiceAnalysisId;
       if (title != null && title.isNotEmpty) {
         body['title'] = title;
       }
@@ -1065,12 +1067,21 @@ class WalletRepository {
   Future<VoiceExpenseResult> parseVoiceText(
     String text, {
     String language = 'ar',
+    String? clientRequestId,
   }) async {
     try {
-      final response = await _apiService.post(ApiEndpoints.walletVoiceParse, {
+      final body = <String, dynamic>{
         'text': text,
         'language': language,
-      }, requiresAuth: true);
+      };
+      if (clientRequestId != null && clientRequestId.isNotEmpty) {
+        body['clientRequestId'] = clientRequestId;
+      }
+      final response = await _apiService.post(
+        ApiEndpoints.walletVoiceParse,
+        body,
+        requiresAuth: true,
+      );
       return VoiceExpenseResult.fromJson(response.data);
     } on DioException catch (e) {
       throw Exception(ApiErrorHandler.getErrorMessage(e));

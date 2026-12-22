@@ -8,6 +8,10 @@ class VoiceExpenseResult {
   final String? title;
   final bool isSuccess;
   final String? errorMessage;
+  final int? suggestedAccountId;
+  final int? analysisId;
+  final String? parseSource;
+  final DateTime? transactionDate;
 
   VoiceExpenseResult({
     this.amount,
@@ -19,6 +23,10 @@ class VoiceExpenseResult {
     this.title,
     required this.isSuccess,
     this.errorMessage,
+    this.suggestedAccountId,
+    this.analysisId,
+    this.parseSource,
+    this.transactionDate,
   });
 
   factory VoiceExpenseResult.fromJson(Map<String, dynamic> json) {
@@ -28,12 +36,16 @@ class VoiceExpenseResult {
           : null,
       transactionType: json['transactionType'] ?? 'Withdrawal', // ✅
       categoryId: json['categoryId'],
-      categoryNameAr: json['categoryNameAr'],
+      categoryNameAr: json['categoryNameAr'] ?? json['categoryName'],
       categoryNameEn: json['categoryNameEn'],
       note: json['note'],
       title: json['title'],
       isSuccess: json['isSuccess'] ?? false,
       errorMessage: json['errorMessage'],
+      suggestedAccountId: json['suggestedAccountId'] as int?,
+      analysisId: json['analysisId'] as int?,
+      parseSource: json['parseSource'] as String?,
+      transactionDate: DateTime.tryParse(json['transactionDate']?.toString() ?? ''),
     );
   }
 }

@@ -38,6 +38,10 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
   bool _hasProcessed = false;
   String _recognizedText = '';
   bool _speechInitialized = false;
+  bool _usingOnDevice = false;
+  bool _retryingRecognition = false;
+  bool _didFallbackToNetwork = false;
+  DateTime? _lastStartTapAt;
 
   late bool _isArabic;
   late String _selectedLocale;
@@ -74,11 +78,43 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
     final available = await _speech.initialize(
       onError: (error) {
         debugPrint('Speech error: ${error.errorMsg}');
+        if (_usingOnDevice &&
+            !_didFallbackToNetwork &&
+            _recognizedText.isEmpty &&
+            _isListening &&
+            !_hasProcessed) {
+          _didFallbackToNetwork = true;
+          _retryingRecognition = true;
+          _usingOnDevice = false;
+          Future.microtask(() async {
+            try {
+              await _speech.stop();
+              if (mounted && _isListening && !_hasProcessed) {
+                await _listen(onDevice: false);
+              }
+            } catch (_) {
+              if (mounted) {
+                setState(() {
+                  _isListening = false;
+                  _usingOnDevice = false;
+                });
+              }
+            } finally {
+              _retryingRecognition = false;
+            }
+          });
+          return;
+        }
+        _usingOnDevice = false;
+        _retryingRecognition = false;
         if (mounted) setState(() => _isListening = false);
       },
       onStatus: (status) {
         debugPrint('Speech status: $status');
-        if ((status == 'done' || status == 'notListening') && _isListening) {
+        if (!_retryingRecognition &&
+            !_hasProcessed &&
+            (status == 'done' || status == 'notListening') &&
+            _isListening) {
           _stopAndProcess();
         }
       },
@@ -95,6 +131,14 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
   }
 
   Future<void> _startListening() async {
+    final now = DateTime.now();
+    if (_isListening || _isProcessing || _retryingRecognition) return;
+    if (_lastStartTapAt != null &&
+        now.difference(_lastStartTapAt!) < const Duration(milliseconds: 500)) {
+      return;
+    }
+    _lastStartTapAt = now;
+
     if (!_speechInitialized) await _initSpeech();
     if (!_speechInitialized) return;
 
@@ -104,6 +148,38 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
       _hasProcessed = false;
     });
 
+    _didFallbackToNetwork = false;
+    _usingOnDevice = true;
+    try {
+      await _listen(onDevice: true);
+      if (!_retryingRecognition &&
+          !_didFallbackToNetwork &&
+          !_hasProcessed &&
+          _speech.isNotListening &&
+          mounted &&
+          _isListening &&
+          _recognizedText.isEmpty) {
+        _didFallbackToNetwork = true;
+        _usingOnDevice = false;
+        await _listen(onDevice: false);
+      }
+    } catch (_) {
+      if (!_didFallbackToNetwork && !_hasProcessed && mounted && _isListening) {
+        _didFallbackToNetwork = true;
+        _usingOnDevice = false;
+        try {
+          await _listen(onDevice: false);
+        } catch (_) {
+          if (mounted) setState(() => _isListening = false);
+        }
+      } else {
+        _usingOnDevice = false;
+        if (mounted) setState(() => _isListening = false);
+      }
+    }
+  }
+
+  Future<void> _listen({required bool onDevice}) async {
     await _speech.listen(
       onResult: (result) {
         if (mounted) setState(() => _recognizedText = result.recognizedWords);
@@ -117,6 +193,7 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
       listenOptions: SpeechListenOptions(
         partialResults: true,
         cancelOnError: true,
+        onDevice: onDevice,
       ),
     );
   }
@@ -127,6 +204,9 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
 
     final serverErrorMsg = context.l10n.serverConnectionFailed;
     _hasProcessed = true;
+    _usingOnDevice = false;
+    _retryingRecognition = false;
+    _didFallbackToNetwork = false;
     await _speech.stop();
 
     if (mounted) {
@@ -138,9 +218,12 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
 
     if (_recognizedText.isNotEmpty) {
       try {
+        final clientRequestId =
+            'voice-${DateTime.now().microsecondsSinceEpoch}-${_recognizedText.hashCode}';
         final result = await _repo.parseVoiceText(
           _recognizedText,
           language: _isArabic ? 'ar' : 'en',
+          clientRequestId: clientRequestId,
         );
         widget.onResult(
           VoiceExpenseResult(
@@ -153,6 +236,10 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
             note: null,
             isSuccess: result.isSuccess,
             errorMessage: result.errorMessage,
+            suggestedAccountId: result.suggestedAccountId,
+            analysisId: result.analysisId,
+            parseSource: result.parseSource,
+            transactionDate: result.transactionDate,
           ),
         );
       } catch (e) {

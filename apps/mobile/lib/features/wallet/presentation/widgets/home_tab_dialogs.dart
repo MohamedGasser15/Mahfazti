@@ -4157,11 +4157,18 @@ class _UnifiedAddTransactionSheetState
               .id)
         : (accounts.isNotEmpty ? accounts.first.id : 'bank');
 
-    amountController = TextEditingController(
-      text: widget.prefillFromVoice?.amount != null
-          ? widget.prefillFromVoice!.amount.toString()
-          : '',
-    );
+    final voiceAmount = widget.prefillFromVoice?.amount;
+    String initialAmountText = '';
+    if (voiceAmount != null && voiceAmount > 0) {
+      final rawVoiceAmount = voiceAmount == voiceAmount.roundToDouble()
+          ? voiceAmount.toInt().toString()
+          : voiceAmount.toString();
+      final voiceParts = rawVoiceAmount.split('.');
+      initialAmountText = voiceParts.length > 1
+          ? '${_formatThousands(voiceParts[0])}.${voiceParts[1]}'
+          : _formatThousands(voiceParts[0]);
+    }
+    amountController = TextEditingController(text: initialAmountText);
     titleController = TextEditingController();
     descriptionController = TextEditingController(
       text:
@@ -4175,6 +4182,7 @@ class _UnifiedAddTransactionSheetState
     pageController = PageController();
 
     selectedCategoryId = widget.prefillFromVoice?.categoryId;
+    selectedDate = widget.prefillFromVoice?.transactionDate ?? DateTime.now();
 
     amountFocusNode = FocusNode();
     titleFocusNode = FocusNode();
@@ -5160,6 +5168,7 @@ class _UnifiedAddTransactionSheetState
           );
         } else {
           await widget.homeState!._walletRepository.addTransaction(
+            voiceAnalysisId: widget.prefillFromVoice?.analysisId,
             title: descriptionController.text.trim().isNotEmpty
                 ? descriptionController.text.trim()
                 : null,
@@ -9652,6 +9661,23 @@ class _UnifiedAddTransactionSheetState
                               ),
 
                               SizedBox(height: isIOSSheet ? 8 : 14),
+
+                              if (walletPickTarget == 'single' &&
+                                  widget.prefillFromVoice?.suggestedAccountId != null)
+                                Builder(builder: (context) {
+                                  final suggested = availableAccounts.where((a) =>
+                                      a.id == widget.prefillFromVoice!.suggestedAccountId.toString()).firstOrNull;
+                                  if (suggested == null) return const SizedBox.shrink();
+                                  return Padding(
+                                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                                    child: Text(
+                                      isAr
+                                          ? 'اقتراح من عملياتك السابقة: ${suggested.name}. اختره إذا كان صحيحًا.'
+                                          : 'Suggested from past transactions: ${suggested.name}. Select it if correct.',
+                                      style: TextStyle(fontSize: 12, color: isDarkMode ? Colors.white70 : Colors.black54),
+                                    ),
+                                  );
+                                }),
 
                               // Direct Wallets List (Clean, No Search, No Recently Used)
                               Expanded(
