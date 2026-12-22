@@ -317,78 +317,11 @@ namespace Mahfazti.Core.Services
 
         public async Task<ApiResponse<UserSubscriptionDto>> VerifyIapSubscriptionAsync(int userId, VerifyIapSubscriptionDto dto)
         {
-            try
-            {
-                bool isYearly = dto.ProductId.Contains("yearly", StringComparison.OrdinalIgnoreCase);
-                string planId = isYearly ? "plan-pro-yearly" : "plan-pro-monthly";
-
-                var plan = await _planRepo.GetAsync(p => p.Id == planId);
-                decimal price = plan?.PriceEgp ?? (isYearly ? 699m : 89m);
-
-                var existingSubs = await _subRepo.GetAllAsync(
-                    filter: s => s.UserId == userId,
-                    isTracking: true
-                );
-
-                DateTime now = DateTime.UtcNow;
-                DateTime endDate = isYearly ? now.AddYears(1) : now.AddMonths(1);
-
-                var activeSub = existingSubs.FirstOrDefault(s => s.Status == "Active");
-                if (activeSub != null)
-                {
-                    activeSub.PlanId = planId;
-                    activeSub.Gateway = dto.Platform.ToLowerInvariant() == "android" ? "GooglePlay" : "StoreKit";
-                    activeSub.AmountPaidEgp = price;
-                    activeSub.StartDate = now;
-                    activeSub.EndDate = endDate;
-                    activeSub.AutoRenew = true;
-                    await _subRepo.UpdateAsync(activeSub);
-                }
-                else
-                {
-                    activeSub = new UserSubscription
-                    {
-                        Id = Guid.NewGuid().ToString(),
-                        UserId = userId,
-                        PlanId = planId,
-                        Status = "Active",
-                        Gateway = dto.Platform.ToLowerInvariant() == "android" ? "GooglePlay" : "StoreKit",
-                        AmountPaidEgp = price,
-                        StartDate = now,
-                        EndDate = endDate,
-                        AutoRenew = true,
-                        CreatedAt = now
-                    };
-                    await _subRepo.CreateAsync(activeSub);
-                }
-
-                await _subRepo.SaveAsync();
-
-                var log = new PaymentLog
-                {
-                    Id = Guid.NewGuid().ToString(),
-                    InvoiceNumber = $"INV-IAP-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString().Substring(0, 8).ToUpper()}",
-                    UserId = userId,
-                    UserEmail = string.Empty,
-                    PlanName = plan?.Name ?? (isYearly ? "Mahfazti Pro (Yearly)" : "Mahfazti Pro (Monthly)"),
-                    Amount = price,
-                    Currency = "EGP",
-                    Gateway = dto.Platform.ToLowerInvariant() == "android" ? "GooglePlay" : "StoreKit",
-                    Status = "Success",
-                    TransactionRef = dto.TransactionId ?? $"IAP_{DateTime.UtcNow.Ticks}",
-                    CreatedAt = now
-                };
-                await _paymentRepo.CreateAsync(log);
-                await _paymentRepo.SaveAsync();
-
-                var resultDto = MapSubToDto(activeSub);
-                return ApiResponse<UserSubscriptionDto>.SuccessResponse(resultDto, "Subscription activated successfully.");
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error verifying in-app purchase subscription.");
-                return ApiResponse<UserSubscriptionDto>.FailResponse("Failed to verify in-app subscription.");
-            }
+            // A client-supplied product ID or purchase token is not proof of payment.
+            // This endpoint must fail closed until Apple/Google server verification is wired in.
+            _logger.LogWarning("IAP verification rejected: no store receipt verifier is configured.");
+            return ApiResponse<UserSubscriptionDto>.FailResponse(
+                "Store purchase verification is temporarily unavailable.");
         }
 
         public async Task<ApiResponse<UserSubscriptionDto?>> GetUserActiveSubscriptionAsync(int userId)
@@ -396,7 +329,7 @@ namespace Mahfazti.Core.Services
             try
             {
                 var subs = await _subRepo.GetAllAsync(
-                    filter: s => s.UserId == userId && s.Status == "Active",
+                    filter: s => s.UserId == userId && s.Status == "Active" && s.StartDate <= DateTime.UtcNow && s.EndDate > DateTime.UtcNow,
                     includeProperties: "Plan"
                 );
 
