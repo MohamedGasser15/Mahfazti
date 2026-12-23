@@ -29,6 +29,7 @@ namespace Mahfazti.Core.Services
         private readonly ILogger<AiFinancialService> _logger;
         private readonly VoiceHistoryMatcher? _historyMatcher;
         private readonly IAiGateway? _gateway;
+        private readonly ISemanticCategoryMatcher? _semanticMatcher;
 
         public AiFinancialService(
             HttpClient httpClient,
@@ -42,7 +43,8 @@ namespace Mahfazti.Core.Services
             IConfiguration config,
             ILogger<AiFinancialService> logger,
             VoiceHistoryMatcher? historyMatcher = null,
-            IAiGateway? gateway = null)
+            IAiGateway? gateway = null,
+            ISemanticCategoryMatcher? semanticMatcher = null)
         {
             _httpClient = httpClient;
             _convRepo = convRepo;
@@ -56,6 +58,7 @@ namespace Mahfazti.Core.Services
             _logger = logger;
             _historyMatcher = historyMatcher;
             _gateway = gateway;
+            _semanticMatcher = semanticMatcher;
         }
 
         public async Task<AiChatResponseDto> ChatAsync(string userId, AiChatRequestDto request)
@@ -268,6 +271,37 @@ namespace Mahfazti.Core.Services
                     AnalysisId = analysisId,
                     RawText = text
                 };
+            }
+
+            if (local.IsSuccess && local.Amount > 0 &&
+                (local.TransactionType == "Withdrawal" || local.TransactionType == "Deposit") &&
+                !hasMultipleAmounts && !hasUnsupportedIntent && !nonEgpCurrency &&
+                _semanticMatcher != null)
+            {
+                var semanticMatch = await _semanticMatcher.MatchAsync(text, categories);
+                var semanticCategory = semanticMatch == null
+                    ? null
+                    : categories.FirstOrDefault(c => c.Id == semanticMatch.CategoryId);
+                if (semanticCategory != null)
+                {
+                    var analysisId = _gateway == null ? (long?)null : await _gateway.RecordLocalAsync(
+                        userId, "voice", "semantic", semanticCategory.Id, null,
+                        clientRequestId: clientRequestId);
+                    return new ParsedExpenseResponseDto
+                    {
+                        Title = local.Title ?? local.Note ?? string.Empty,
+                        Amount = local.Amount.Value,
+                        Type = local.TransactionType,
+                        CategoryId = semanticCategory.Id,
+                        CategoryName = semanticCategory.NameAr,
+                        Currency = "EGP",
+                        TransactionDate = local.TransactionDate,
+                        Confidence = Math.Clamp(semanticMatch!.Similarity, 0.0, 1.0),
+                        ParseSource = "semantic",
+                        AnalysisId = analysisId,
+                        RawText = text
+                    };
+                }
             }
 
             if (_gateway != null && !hasUnsupportedIntent && !nonEgpCurrency && !hasMultipleAmounts)
