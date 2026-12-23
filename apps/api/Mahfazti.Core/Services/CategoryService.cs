@@ -148,6 +148,7 @@ namespace Mahfazti.Core.Services
                     IsActive = c.IsActive,
                     TransactionCount = c.Transactions?.Count(t => !t.IsDeleted) ?? 0,
                     GroupId = c.GroupId,
+                    Keywords = c.Keywords,
                 });
             }
 
@@ -166,6 +167,7 @@ namespace Mahfazti.Core.Services
                 IsActive = c.IsActive,
                 TransactionCount = c.Transactions?.Count(t => !t.IsDeleted) ?? 0,
                 GroupId = c.GroupId,
+                Keywords = c.Keywords,
             });
         }
 
@@ -185,6 +187,7 @@ namespace Mahfazti.Core.Services
                 IsActive = category.IsActive,
                 TransactionCount = category.Transactions?.Count(t => !t.IsDeleted) ?? 0,
                 GroupId = category.GroupId,
+                Keywords = category.Keywords,
             };
         }
 
@@ -196,6 +199,7 @@ namespace Mahfazti.Core.Services
                 NameAr = dto.NameAr,
                 NameEn = dto.NameEn,
                 Icon = string.IsNullOrWhiteSpace(dto.Icon) ? "layers" : dto.Icon,
+                Keywords = NormalizeKeywords(dto.Keywords),
                 IsActive = true,
                 CreatedAt = DateTime.UtcNow
             };
@@ -209,6 +213,7 @@ namespace Mahfazti.Core.Services
                 IsActive = category.IsActive,
                 TransactionCount = 0,
                 GroupId = category.GroupId,
+                Keywords = category.Keywords,
             };
         }
 
@@ -226,6 +231,10 @@ namespace Mahfazti.Core.Services
             {
                 category.Icon = dto.Icon;
             }
+            if (dto.Keywords != null)
+            {
+                category.Keywords = NormalizeKeywords(dto.Keywords);
+            }
             category.UpdatedAt = DateTime.UtcNow;
 
             await _categoryRepository.UpdateAsync(category);
@@ -237,6 +246,7 @@ namespace Mahfazti.Core.Services
                 Icon = category.Icon,
                 IsActive = category.IsActive,
                 GroupId = category.GroupId,
+                Keywords = category.Keywords,
             };
         }
 
@@ -388,7 +398,31 @@ namespace Mahfazti.Core.Services
                     Icon = c.Icon,
                     IsActive = c.IsActive,
                     TransactionCount = countByCategory.GetValueOrDefault(c.Id, 0),
+                    Keywords = c.Keywords,
                 });
+        }
+
+        private static string? NormalizeKeywords(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            var parts = raw
+                .Replace('،', ',')
+                .Replace(';', ',')
+                .Replace('\n', ',')
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(p => p.Length >= 2)
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+
+            var kept = new List<string>();
+            var totalLength = 0;
+            foreach (var part in parts)
+            {
+                var addedLength = kept.Count == 0 ? part.Length : part.Length + 2; // ", "
+                if (totalLength + addedLength > 500) break;
+                kept.Add(part);
+                totalLength += addedLength;
+            }
+            return kept.Count == 0 ? null : string.Join(", ", kept);
         }
     }
 }

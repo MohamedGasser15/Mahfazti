@@ -34,6 +34,12 @@ namespace Mahfazti.Core.Entities
         [MaxLength(20)]
         public string? ColorHex { get; set; }
 
+        /// <summary>
+        /// Optional comma-separated helper keywords/tags for local voice transaction matching.
+        /// </summary>
+        [MaxLength(500)]
+        public string? Keywords { get; set; }
+
         public int DisplayOrder { get; set; } = 0;
 
         public bool IsActive { get; set; } = true;

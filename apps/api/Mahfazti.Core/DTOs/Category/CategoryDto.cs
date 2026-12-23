@@ -11,5 +11,6 @@ namespace Mahfazti.Core.DTOs.Category
         public bool IsActive { get; set; } = true;
         public int TransactionCount { get; set; } = 0;
         public string? GroupId { get; set; }
+        public string? Keywords { get; set; }
     }
 }
