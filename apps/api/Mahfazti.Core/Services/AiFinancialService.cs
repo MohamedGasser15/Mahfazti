@@ -221,8 +221,13 @@ namespace Mahfazti.Core.Services
             {
                 history = await _historyMatcher.MatchAsync(userId, text, local.TransactionType, categories, accounts);
             }
-            var selectedCategoryId = history?.CategoryId ?? local.CategoryId;
-            var selectedCategory = categories.FirstOrDefault(c => c.Id == selectedCategoryId);
+            var customCategoryMatch = FindCategoryByTagOrName(categories, userId, text);
+            var selectedCategoryId = history?.CategoryId ?? customCategoryMatch?.Id ?? local.CategoryId;
+            var selectedCategory = categories.FirstOrDefault(c => c.Id == selectedCategoryId)
+                ?? (!string.IsNullOrWhiteSpace(local.CategoryNameEn)
+                    ? categories.FirstOrDefault(c => string.Equals(c.NameEn, local.CategoryNameEn, StringComparison.OrdinalIgnoreCase))
+                    : null);
+            selectedCategoryId = selectedCategory?.Id;
             // A returned DTO is not evidence of a complete parse. Multiple amounts and transfers
             // must not silently become a single expense with the first number.
             var numericMatches = System.Text.RegularExpressions.Regex.Matches(text,
@@ -241,7 +246,7 @@ namespace Mahfazti.Core.Services
                 @"\b(usd|eur|sar|aed|dollar|euro|riyals?|دولار|يورو|ريال|درهم)\b",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (local.IsSuccess && local.Amount > 0 && selectedCategory != null &&
-                (local.HasCategoryEvidence || history?.CategoryId != null) &&
+                (local.HasCategoryEvidence || history?.CategoryId != null || customCategoryMatch != null) &&
                 !hasMultipleAmounts && !hasUnsupportedIntent && !nonEgpCurrency)
             {
                 var parseSource = history?.CategoryId != null ? "history" : "local";
@@ -270,16 +275,19 @@ namespace Mahfazti.Core.Services
                 // Only send the recognized text and candidate labels relevant to this sentence.
                 // Historical transactions, balances and unrelated account names stay on our server.
                 var candidateCategories = categories.Where(c =>
-                    text.Contains(c.NameAr, StringComparison.OrdinalIgnoreCase) ||
-                    text.Contains(c.NameEn, StringComparison.OrdinalIgnoreCase))
+                    MatchesCategoryName(text, c.NameAr) || MatchesCategoryName(text, c.NameEn))
+                    .OrderBy(c => c.UserId != null ? 0 : 1)
                     .Take(12).ToList();
                 if (candidateCategories.Count == 0)
                     candidateCategories = categories
-                        .OrderBy(c => c.UserId == null ? 0 : 1)
-                        .Take(16).ToList();
+                        .OrderBy(c => c.UserId != null ? 0 : 1)
+                        .Take(24).ToList();
                 var mentionedAccounts = accounts.Where(a => a.Name.Length >= 3 &&
                     text.Contains(a.Name, StringComparison.OrdinalIgnoreCase)).Take(5).ToList();
-                var catList = string.Join(",", candidateCategories.Select(c => $"{c.Id}:{c.NameAr}/{c.NameEn}"));
+                var catList = string.Join(",", candidateCategories.Select(c =>
+                    string.IsNullOrWhiteSpace(c.Keywords)
+                        ? $"{c.Id}:{c.NameAr}/{c.NameEn}"
+                        : $"{c.Id}:{c.NameAr}/{c.NameEn}({c.Keywords})"));
                 var accList = string.Join(",", mentionedAccounts.Select(a => $"{a.Id}:{a.Name}"));
                 var cairoToday = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,
                     TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo")).Date;
@@ -512,6 +520,62 @@ namespace Mahfazti.Core.Services
                 return "أفضل استراتيجية هي قاعدة 50/30/20: 50% للاحتياجات الأساسية، 30% للرغبات، و 20% للادخار والاستثمار. يمكنك وضع ميزانية شهرية من شاشة الميزانيات لنساعدك على الالتزام بها!";
             }
             return "أنا هنا لمساعدتك في إدارة أموالك، تتبع مصاريفك، وتخطيط ميزانيتك. كيف يمكنني إفادتك اليوم؟";
+        }
+
+        private static Category? FindCategoryByTagOrName(
+            IReadOnlyCollection<Category> categories, string userId, string text)
+        {
+            var normalizedText = VoiceExpenseService.NormalizeForMatching(text);
+
+            // 1. Tag matches (user custom tags take priority over system tags; longest tag wins).
+            // If multiple distinct categories tie at the best priority & tag length, treat as ambiguous.
+            var matchedTags = categories
+                .Where(c => !string.IsNullOrWhiteSpace(c.Keywords))
+                .SelectMany(c => c.Keywords!
+                    .Replace('،', ',')
+                    .Replace(';', ',')
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Where(t => t.Length >= 2)
+                    .Select(t => (Category: c, IsCustom: c.UserId == userId, Tag: t)))
+                .Where(x =>
+                    MatchesCategoryName(normalizedText, VoiceExpenseService.NormalizeForMatching(x.Tag)))
+                .ToList();
+            if (matchedTags.Count > 0)
+            {
+                var bestIsCustom = matchedTags.Any(x => x.IsCustom);
+                var scoped = matchedTags.Where(x => x.IsCustom == bestIsCustom).ToList();
+                var maxLen = scoped.Max(x => x.Tag.Length);
+                var bestCategoryIds = scoped.Where(x => x.Tag.Length == maxLen)
+                    .Select(x => x.Category.Id).Distinct().ToList();
+                if (bestCategoryIds.Count == 1)
+                    return scoped.First(x => x.Category.Id == bestCategoryIds[0]).Category;
+                return null;
+            }
+
+            // 2. Explicit user custom category name match (ambiguity-safe).
+            var matchedNames = categories
+                .Where(c => c.UserId == userId)
+                .Select(c => (Category: c, Length: Math.Max(c.NameAr?.Length ?? 0, c.NameEn?.Length ?? 0)))
+                .Where(x =>
+                    MatchesCategoryName(normalizedText, VoiceExpenseService.NormalizeForMatching(x.Category.NameAr)) ||
+                    MatchesCategoryName(normalizedText, VoiceExpenseService.NormalizeForMatching(x.Category.NameEn)))
+                .ToList();
+            if (matchedNames.Count == 0) return null;
+            var bestNameLen = matchedNames.Max(x => x.Length);
+            var bestNameCats = matchedNames.Where(x => x.Length == bestNameLen)
+                .Select(x => x.Category).DistinctBy(c => c.Id).ToList();
+            return bestNameCats.Count == 1 ? bestNameCats[0] : null;
+        }
+
+        private static bool MatchesCategoryName(string text, string? name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return false;
+            var trimmed = name.Trim();
+            if (trimmed.Length < 2) return false;
+            return System.Text.RegularExpressions.Regex.IsMatch(
+                text,
+                $@"(?:^|[\s\p{{P}}]){System.Text.RegularExpressions.Regex.Escape(trimmed)}(?=$|[\s\p{{P}}])",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         }
     }
 }

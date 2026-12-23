@@ -1,8 +1,10 @@
-﻿using Microsoft.Extensions.Logging;
-using Mahfazti.Core.DTOs.Wallet;
-using Mahfazti.Core.Interfaces;
-using Mahfazti.Core.Entities;
+﻿using System.Reflection;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using Mahfazti.Core.DTOs.Wallet;
+using Mahfazti.Core.Entities;
+using Mahfazti.Core.Interfaces;
+using Microsoft.Extensions.Logging;
 
 namespace Mahfazti.Core.Services
 {
@@ -11,123 +13,237 @@ namespace Mahfazti.Core.Services
         private readonly IRepository<Category> _categoryRepository;
         private readonly ILogger<VoiceExpenseService> _logger;
 
-        private static readonly Dictionary<string, decimal> ArabicNumbers = new()
+        private sealed class VoiceKeywordLexicon
         {
-            {"واحد", 1}, {"اتنين", 2}, {"اثنين", 2}, {"تلاتة", 3}, {"ثلاثة", 3}, {"تلات", 3},
-            {"اربعة", 4}, {"أربعة", 4}, {"اربع", 4}, {"خمسة", 5}, {"خمس", 5},
-            {"ستة", 6}, {"ست", 6}, {"سبعة", 7}, {"سبع", 7}, {"تمانية", 8}, {"ثمانية", 8}, {"تمن", 8},
-            {"تسعة", 9}, {"تسع", 9}, {"عشرة", 10},
-            {"احداشر", 11}, {"اتناشر", 12}, {"تلتاشر", 13}, {"اربعتاشر", 14}, {"خمستاشر", 15},
-            {"ستاشر", 16}, {"سبعتاشر", 17}, {"تمنتاشر", 18}, {"تسعتاشر", 19},
-            {"عشرين", 20}, {"تلاتين", 30}, {"ثلاثين", 30}, {"اربعين", 40}, {"أربعين", 40},
-            {"خمسين", 50}, {"ستين", 60}, {"سبعين", 70}, {"تمانين", 80}, {"ثمانين", 80}, {"تسعين", 90},
-            {"مية", 100}, {"ميه", 100}, {"مئة", 100},
-            {"متين", 200}, {"ميتين", 200}, {"مئتين", 200},
-            {"تلتمية", 300}, {"ثلاثمائة", 300}, {"اربعمية", 400}, {"أربعمائة", 400},
-            {"خمسمية", 500}, {"خمسمائة", 500}, {"ستمية", 600}, {"ستمائة", 600},
-            {"سبعمية", 700}, {"سبعمائة", 700}, {"تمنمية", 800}, {"ثمانمائة", 800},
-            {"تسعمية", 900}, {"تسعمائة", 900},
-            {"الف", 1000}, {"ألف", 1000}, {"الاف", 1000}, {"آلاف", 1000},
-            {"الفين", 2000}, {"ألفين", 2000},
-            {"مليون", 1000000}
-        };
+            public Dictionary<string, decimal> ArabicNumbers { get; set; } = new();
+            public Dictionary<string, decimal> EnglishNumbers { get; set; } = new();
+            public Dictionary<string, string[]> CategoryNameAliases { get; set; } = new();
+            public Dictionary<string, string[]> ArabicCategoryKeywords { get; set; } = new();
+            public Dictionary<string, string[]> EnglishCategoryKeywords { get; set; } = new();
+            public string[] EnglishIncomeKeywords { get; set; } = Array.Empty<string>();
+            public string[] ArabicIncomeKeywords { get; set; } = Array.Empty<string>();
+            public string[] EnglishNoiseWords { get; set; } = Array.Empty<string>();
+            public string[] ArabicNoiseWords { get; set; } = Array.Empty<string>();
+        }
 
-        private static readonly Dictionary<string, decimal> EnglishNumbers = new(StringComparer.OrdinalIgnoreCase)
-        {
-            {"zero", 0}, {"one", 1}, {"two", 2}, {"three", 3}, {"four", 4},
-            {"five", 5}, {"six", 6}, {"seven", 7}, {"eight", 8}, {"nine", 9},
-            {"ten", 10}, {"eleven", 11}, {"twelve", 12}, {"thirteen", 13}, {"fourteen", 14},
-            {"fifteen", 15}, {"sixteen", 16}, {"seventeen", 17}, {"eighteen", 18}, {"nineteen", 19},
-            {"twenty", 20}, {"thirty", 30}, {"forty", 40}, {"fifty", 50},
-            {"sixty", 60}, {"seventy", 70}, {"eighty", 80}, {"ninety", 90},
-            {"hundred", 100}, {"thousand", 1000}, {"million", 1000000}
-        };
+        private sealed record CompiledKeywordRule(string Category, Regex Pattern, string DisplayKeyword);
 
-        private static readonly Dictionary<string, string[]> ArabicCategoryKeywords = new()
-        {
-            { "Food",          new[] { "أكل", "اكل", "طعام", "فطار", "غدا", "عشا", "مطعم", "كافيه", "قهوة", "شاي", "عصير", "ساندوتش", "فول", "طعمية", "كشري", "بيتزا", "برجر" } },
-            { "Transport",     new[] { "تاكسي", "اوبر", "كريم", "مترو", "باص", "عربية", "بنزين", "مواصلات", "توك توك", "ميكروباص" } },
-            { "Shopping",      new[] { "ملابس", "هدوم", "موبايل", "لاب توب", "جهاز", "غرض" } },
-            { "Entertainment", new[] { "سينما", "لعبة", "فرفشة", "نزهة", "تذكرة", "مول", "كافيه", "قعدة" } },
-            { "Health",        new[] { "دكتور", "دواء", "صيدلية", "مستشفى", "علاج", "كشف", "عيادة", "تحاليل" } },
-            { "Bills",         new[] { "فاتورة", "كهرباء", "مياه", "انترنت", "تليفون", "ايجار", "غاز", "نت" } },
-            { "Education",     new[] { "كورس", "كتاب", "مدرسة", "جامعة", "دروس", "كلية", "محاضرة" } },
-        };
+        private static readonly VoiceKeywordLexicon Lexicon = LoadLexicon();
+        private static readonly Dictionary<string, decimal> ArabicNumbers = Lexicon.ArabicNumbers;
+        private static readonly Dictionary<string, decimal> EnglishNumbers = new(Lexicon.EnglishNumbers, StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, string[]> CategoryNameAliases = new(Lexicon.CategoryNameAliases, StringComparer.OrdinalIgnoreCase);
 
-        private static readonly Dictionary<string, string[]> EnglishCategoryKeywords = new()
-        {
-            { "Food",          new[] { "food", "eat", "eating", "lunch", "dinner", "breakfast", "restaurant", "cafe", "coffee", "tea", "juice", "pizza", "burger", "sandwich", "meal" } },
-            { "Transport",     new[] { "taxi", "uber", "careem", "metro", "bus", "car", "petrol", "fuel", "transport", "ride", "lyft" } },
-            { "Shopping",      new[] { "shopping", "clothes", "shirt", "phone", "laptop", "device" } },
-            { "Entertainment", new[] { "cinema", "movie", "game", "fun", "trip", "ticket", "mall", "outing", "netflix", "spotify" } },
-            { "Health",        new[] { "doctor", "medicine", "pharmacy", "hospital", "clinic", "treatment", "checkup", "lab", "pills" } },
-            { "Bills",         new[] { "bill", "electricity", "water", "internet", "phone bill", "rent", "gas", "subscription" } },
-            { "Education",     new[] { "course", "book", "school", "university", "college", "lesson", "class", "tuition" } },
-        };
+        private static readonly Regex HasArabicRegex = new(@"[\u0600-\u06FF]", RegexOptions.Compiled);
+        private static readonly Regex HasEnglishRegex = new(@"[a-zA-Z]", RegexOptions.Compiled);
+        private static readonly Regex YesterdayRegex = new(@"(امبارح|أمس|امس|yesterday)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex TodayRegex = new(@"(النهارده|اليوم|today)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex NumericAmountRegex = new(@"\d+(\.\d+)?", RegexOptions.Compiled);
+        private static readonly Regex CurrencyStripRegex = new(@"(جنيه|جنية|جنيهات|جنيها|جنيهًا|قرش|دولار|يورو|ريال|pound|pounds|dollar|dollars|euro|euros|egp|usd|eur|sar|aed)\w*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex MultiSpaceRegex = new(@"\s+", RegexOptions.Compiled);
+        private static readonly Regex TashkeelRegex = new(@"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]", RegexOptions.Compiled);
+        private static readonly Regex RepeatCharRegex = new(@"(.)\1{2,}", RegexOptions.Compiled);
+        private static readonly Regex WordTokenRegex = new(@"[\p{L}]{5,}", RegexOptions.Compiled);
 
-        private static readonly string[] EnglishIncomeKeywords = new[]
-        {
-    "received", "receive",
-    "earned", "earn",
-    "got paid", "got",
-    "income",
-    "salary",
-    "bonus",
-    "wage", "wages",
-    "payment",
-    "profit",
-    "revenue",
-    "refund",
-    "reward",
-    "gift",
-    "deposit",
-    "added",
-    "credited",
-    "transferred to",
-    "paid me",
-    "sent me",
-};
+        private static readonly (string Category, string NormalizedKeyword, string DisplayKeyword)[] ArabicFuzzyCategoryTokens = BuildFuzzyCategoryTokens(Lexicon.ArabicCategoryKeywords);
+        private static readonly (string Category, string NormalizedKeyword, string DisplayKeyword)[] EnglishFuzzyCategoryTokens = BuildFuzzyCategoryTokens(Lexicon.EnglishCategoryKeywords);
+        private static readonly (string NormalizedWord, decimal Value)[] ArabicFuzzyNumbers = ArabicNumbers
+            .Where(k => NormalizeForMatching(k.Key).Length >= 5 && !k.Key.Contains(' '))
+            .Select(k => (NormalizeForMatching(k.Key), k.Value))
+            .DistinctBy(x => x.Item1)
+            .ToArray();
 
-        private static readonly string[] ArabicIncomeKeywords = new[]
-        {
-    "استلمت", "استلم",
-    "اخدت", "اخد", "أخدت",
-    "حصلت", "حصل",
-    "راتب", "مرتب",
-    "بونص", "بونوس",
-    "هدية", "هديه",
-    "دخل",
-    "ربح",
-    "عائد",
-    "مكافأة", "مكافاة",
-    "حولتلي", "حولت لي",
-    "ضافت", "ضاف",
-    "جالي", "جالى",
-    "فلوس جت", "فلوس اجت",
-    "اتحول", "اتحولت",
-    "استردت", "استرداد",
-};
+        private static readonly Regex ArabicIncomeRegex = BuildBoundaryAltRegex(Lexicon.ArabicIncomeKeywords);
+        private static readonly Regex EnglishIncomeRegex = BuildBoundaryAltRegex(Lexicon.EnglishIncomeKeywords, ignoreCase: true);
 
-        private static readonly string[] EnglishNoiseWords = new[]
-        {
-    "spent", "paid", "bought", "purchased", "spend",
-    // حروف جر
-    "for", "on", "at", "with", "from", "into",
-    // أدوات
-    "the", "a", "an", "some", "my", "our",
-    // ضمائر
-    "i", "we",
-};
+        private static readonly Regex ArabicSalaryRegex = new(@"(?<![\p{L}\p{N}])(راتب|راتبي|الراتب|غاتب|مرتب|مرتبي|المرتب|مغتب|قبض|قبضت|قبضتي|القبض|معاش|معاشي|المعاش|ماهية|ماهيه)(?![\p{L}\p{N}])", RegexOptions.Compiled);
+        private static readonly Regex ArabicBonusRegex = new(@"(?<![\p{L}\p{N}])(بونص|بونوس|بونوص|مكافأة|مكافاة|مكافاه|علاوة|علاوه|العلاوة|حافز|حوافز|عمولة|عموله|إكرامية|اكرامية|بقشيش)(?![\p{L}\p{N}])", RegexOptions.Compiled);
+        private static readonly Regex EnglishSalaryRegex = new(@"\b(salary|sallary|salery|wage|wages|paycheck|pay cheque|payday|pension|stipend|allowance)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex EnglishBonusRegex = new(@"\b(bonus|bonuss|commission|reward|cashback|cash back|reimbursement)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static readonly string[] ArabicNoiseWords = new[]
+        private static readonly CompiledKeywordRule[] ArabicCategoryRules = BuildCategoryRules(Lexicon.ArabicCategoryKeywords, ignoreCase: false);
+        private static readonly CompiledKeywordRule[] EnglishCategoryRules = BuildCategoryRules(Lexicon.EnglishCategoryKeywords, ignoreCase: true);
+
+        private static readonly (Regex Pattern, decimal Value)[] ArabicNumberPatterns = ArabicNumbers
+            .OrderByDescending(k => k.Key.Length)
+            .Select(k => (new Regex($@"(?<![\p{{L}}\p{{N}}])(?:[وب])?{Regex.Escape(k.Key)}(?![\p{{L}}\p{{N}}])", RegexOptions.Compiled), k.Value))
+            .ToArray();
+
+        private static readonly (Regex Pattern, decimal Value)[] EnglishNumberPatterns = EnglishNumbers
+            .OrderByDescending(k => k.Key.Length)
+            .Select(k => (new Regex($@"\b{Regex.Escape(k.Key)}\b", RegexOptions.IgnoreCase | RegexOptions.Compiled), k.Value))
+            .ToArray();
+
+        private static readonly Regex ArabicTitleStripRegex = BuildBoundaryAltRegex(
+            Lexicon.ArabicNoiseWords
+                .Concat(Lexicon.ArabicIncomeKeywords)
+                .Concat(ArabicNumbers.Keys)
+                .Distinct(),
+            allowArabicConjunctionPrefix: true);
+
+        private static readonly Regex EnglishTitleStripRegex = BuildBoundaryAltRegex(
+            Lexicon.EnglishNoiseWords
+                .Concat(Lexicon.EnglishIncomeKeywords)
+                .Concat(EnglishNumbers.Keys)
+                .Distinct(),
+            ignoreCase: true);
+
+        private static VoiceKeywordLexicon LoadLexicon()
         {
-    "اشتريت", "اشترت", "دفعت", "دفع", "سحبت", "سحب", "صرفت", "صرف",
-    "استلمت", "اخدت", "حصلت", "حولت",
-    "انا", "أنا", "احنا", "هو", "هي",
-    "عايز", "بقا", "دلوقتي", "كده", "يعني", "بقى", "ده", "دي",
-    "جنيه", "جنيهات", "جنيهًا", "قرش", "دولار", "يورو", "ريال",
-    "من", "في", "على", "عن", "مع", "لـ", "ب",
-};
+            var assembly = Assembly.GetExecutingAssembly();
+            const string resourceName = "Mahfazti.Core.Resources.voice_keywords.json";
+            using var stream = assembly.GetManifestResourceStream(resourceName)
+                ?? throw new InvalidOperationException($"Embedded resource '{resourceName}' not found.");
+            return JsonSerializer.Deserialize<VoiceKeywordLexicon>(stream,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                ?? throw new InvalidOperationException($"Failed to deserialize '{resourceName}'.");
+        }
+
+        private static Regex BuildBoundaryAltRegex(
+            IEnumerable<string> words,
+            bool ignoreCase = false,
+            bool allowArabicConjunctionPrefix = false)
+        {
+            var ordered = words
+                .Where(w => !string.IsNullOrWhiteSpace(w))
+                .Select(w => w.Trim().ToLowerInvariant())
+                .Distinct()
+                .OrderByDescending(w => w.Length)
+                .Select(Regex.Escape);
+            var prefix = allowArabicConjunctionPrefix ? "(?:[وب])?" : string.Empty;
+            var options = RegexOptions.Compiled | (ignoreCase ? RegexOptions.IgnoreCase : RegexOptions.None);
+            return new Regex($@"(?<![\p{{L}}\p{{N}}]){prefix}(?:{string.Join("|", ordered)})(?![\p{{L}}\p{{N}}])", options);
+        }
+
+        private static CompiledKeywordRule[] BuildCategoryRules(Dictionary<string, string[]> map, bool ignoreCase)
+        {
+            var options = RegexOptions.Compiled | (ignoreCase ? RegexOptions.IgnoreCase : RegexOptions.None);
+            var rules = new List<CompiledKeywordRule>();
+            foreach (var (category, kws) in map)
+            {
+                foreach (var kw in kws.OrderByDescending(k => k.Length))
+                {
+                    var lowerKw = kw.ToLowerInvariant();
+                    var pattern = new Regex($@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(lowerKw)}(?![\p{{L}}\p{{N}}])", options);
+                    rules.Add(new CompiledKeywordRule(category, pattern, kw));
+                }
+            }
+            return rules.ToArray();
+        }
+
+        private static (string Category, string NormalizedKeyword, string DisplayKeyword)[] BuildFuzzyCategoryTokens(
+            Dictionary<string, string[]> map)
+        {
+            var list = new List<(string, string, string)>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (category, kws) in map)
+            {
+                foreach (var kw in kws)
+                {
+                    if (kw.Contains(' ')) continue;
+                    var norm = NormalizeForMatching(kw);
+                    if (norm.Length < 5 || !seen.Add($"{category}|{norm}")) continue;
+                    list.Add((category, norm, kw));
+                }
+            }
+            return list.ToArray();
+        }
+
+        internal static string NormalizeForMatching(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input)) return string.Empty;
+            var s = TashkeelRegex.Replace(input.ToLowerInvariant(), "");
+            s = s.Replace('أ', 'ا').Replace('إ', 'ا').Replace('آ', 'ا')
+                 .Replace('ة', 'ه').Replace('ى', 'ي')
+                 .Replace('ؤ', 'ء').Replace('ئ', 'ء');
+            s = RepeatCharRegex.Replace(s, "$1");
+            return s;
+        }
+
+        private static int LevenshteinDistance(string a, string b, int maxDistance)
+        {
+            if (Math.Abs(a.Length - b.Length) > maxDistance) return maxDistance + 1;
+            var prev = new int[b.Length + 1];
+            var curr = new int[b.Length + 1];
+            for (var j = 0; j <= b.Length; j++) prev[j] = j;
+
+            for (var i = 1; i <= a.Length; i++)
+            {
+                curr[0] = i;
+                var rowMin = curr[0];
+                for (var j = 1; j <= b.Length; j++)
+                {
+                    var cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                    curr[j] = Math.Min(Math.Min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+                    if (curr[j] < rowMin) rowMin = curr[j];
+                }
+                if (rowMin > maxDistance) return maxDistance + 1;
+                (prev, curr) = (curr, prev);
+            }
+            return prev[b.Length];
+        }
+
+        private static (string CategoryEn, string? MatchedKeyword) FuzzyMatchCategory(string text, string lang)
+        {
+            var normalized = NormalizeForMatching(text);
+            var candidates = lang == "en" ? EnglishFuzzyCategoryTokens : ArabicFuzzyCategoryTokens;
+            var bestScore = int.MaxValue;
+            var isAmbiguous = false;
+            (string Category, string? Keyword) best = ("Other", null);
+
+            foreach (Match m in WordTokenRegex.Matches(normalized))
+            {
+                var token = m.Value;
+                var maxDist = token.Length >= 7 ? 2 : 1;
+                foreach (var (category, normKw, displayKw) in candidates)
+                {
+                    if (normKw[0] != token[0]) continue;
+                    var dist = LevenshteinDistance(token, normKw, maxDist);
+                    if (dist > maxDist) continue;
+                    if (dist < bestScore)
+                    {
+                        bestScore = dist;
+                        best = (category, displayKw);
+                        isAmbiguous = false;
+                    }
+                    else if (dist == bestScore && !string.Equals(category, best.Category, StringComparison.OrdinalIgnoreCase))
+                    {
+                        isAmbiguous = true;
+                    }
+                }
+            }
+            return isAmbiguous ? ("Other", null) : best;
+        }
+
+        private static decimal? FuzzyMatchArabicNumber(string text)
+        {
+            var normalized = NormalizeForMatching(text);
+            var bestScore = int.MaxValue;
+            var isAmbiguous = false;
+            decimal? bestValue = null;
+
+            foreach (Match m in WordTokenRegex.Matches(normalized))
+            {
+                var token = m.Value;
+                var maxDist = token.Length >= 7 ? 2 : 1;
+                foreach (var (normWord, value) in ArabicFuzzyNumbers)
+                {
+                    if (normWord[0] != token[0]) continue;
+                    var dist = LevenshteinDistance(token, normWord, maxDist);
+                    if (dist > maxDist) continue;
+                    if (dist < bestScore)
+                    {
+                        bestScore = dist;
+                        bestValue = value;
+                        isAmbiguous = false;
+                    }
+                    else if (dist == bestScore && value != bestValue)
+                    {
+                        isAmbiguous = true;
+                    }
+                }
+            }
+            return isAmbiguous ? null : bestValue;
+        }
 
         public VoiceExpenseService(
             IRepository<Category> categoryRepository,
@@ -145,7 +261,6 @@ namespace Mahfazti.Core.Services
                 _logger.LogInformation("Parsing voice transaction locally; language hint: {Lang}", language);
 
                 var normalizedText = text.Trim().ToLower();
-
                 var detectedLang = DetectLanguage(normalizedText, language);
                 _logger.LogInformation("Detected language: {Lang}", detectedLang);
 
@@ -165,17 +280,20 @@ namespace Mahfazti.Core.Services
                 var (categoryNameEn, matchedKeyword) = DetectCategory(normalizedText, transactionType, detectedLang);
                 var cairoToday = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,
                     TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo")).Date;
-                var transactionDate = Regex.IsMatch(normalizedText, @"(امبارح|أمس|امس|yesterday)", RegexOptions.IgnoreCase)
+                var transactionDate = YesterdayRegex.IsMatch(normalizedText)
                     ? cairoToday.AddDays(-1)
-                    : Regex.IsMatch(normalizedText, @"(النهارده|اليوم|today)", RegexOptions.IgnoreCase)
+                    : TodayRegex.IsMatch(normalizedText)
                         ? cairoToday : (DateTime?)null;
 
+                var candidateNames = CategoryNameAliases.TryGetValue(categoryNameEn, out var aliases)
+                    ? aliases
+                    : new[] { categoryNameEn.ToLowerInvariant() };
                 var category = await _categoryRepository.GetAsync(
-                    c => c.NameEn.ToLower() == categoryNameEn.ToLower(),
+                    c => c.IsActive && candidateNames.Contains(c.NameEn.ToLower()),
                     cancellationToken: cancellationToken
                 );
 
-                var note = ExtractCleanNote(normalizedText, amount.Value, matchedKeyword, detectedLang);
+                var note = ExtractCleanNote(normalizedText, detectedLang, matchedKeyword);
                 var title = BuildTitle(note, matchedKeyword, categoryNameEn, transactionType, detectedLang);
 
                 return new VoiceExpenseResultDto
@@ -194,7 +312,7 @@ namespace Mahfazti.Core.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error parsing voice text");
+                _logger.LogError(ex, "Error parsing voice text locally");
                 return new VoiceExpenseResultDto
                 {
                     IsSuccess = false,
@@ -202,12 +320,13 @@ namespace Mahfazti.Core.Services
                 };
             }
         }
+
         private string DetectLanguage(string text, string hintLanguage)
         {
-            if (Regex.IsMatch(text, @"[\u0600-\u06FF]"))
+            if (HasArabicRegex.IsMatch(text))
                 return "ar";
 
-            if (Regex.IsMatch(text, @"[a-zA-Z]"))
+            if (HasEnglishRegex.IsMatch(text))
                 return "en";
 
             return hintLanguage ?? "ar";
@@ -215,36 +334,16 @@ namespace Mahfazti.Core.Services
 
         private string DetectTransactionType(string text, string lang)
         {
-            var keywords = lang == "en" ? EnglishIncomeKeywords : ArabicIncomeKeywords;
-
-            foreach (var keyword in keywords.OrderByDescending(k => k.Length))
-            {
-                if (keyword.Contains(" "))
-                {
-                    if (text.Contains(keyword.ToLower()))
-                        return "Deposit";
-                }
-                else
-                {
-                    var pattern = lang == "en"
-                        ? $@"\b{Regex.Escape(keyword.ToLower())}\b"
-                        : Regex.Escape(keyword.ToLower());
-
-                    if (Regex.IsMatch(text, pattern))
-                        return "Deposit";
-                }
-            }
-
-            return "Withdrawal";
+            var regex = lang == "en" ? EnglishIncomeRegex : ArabicIncomeRegex;
+            return regex.IsMatch(text) ? "Deposit" : "Withdrawal";
         }
 
         internal static IReadOnlyList<decimal> ExtractArabicSpokenAmounts(string text)
         {
             var matches = new List<(int Index, int Length, string MatchText, decimal Value)>();
-            foreach (var (word, value) in ArabicNumbers.OrderByDescending(k => k.Key.Length))
+            foreach (var (pattern, value) in ArabicNumberPatterns)
             {
-                var pattern = $@"(?<![\p{{L}}\p{{N}}])(?:[وب])?{Regex.Escape(word)}(?![\p{{L}}\p{{N}}])";
-                foreach (Match m in Regex.Matches(text, pattern))
+                foreach (Match m in pattern.Matches(text))
                 {
                     if (!matches.Any(existing => m.Index < existing.Index + existing.Length &&
                                                  m.Index + m.Length > existing.Index))
@@ -284,12 +383,15 @@ namespace Mahfazti.Core.Services
         internal static IReadOnlyList<decimal> ExtractEnglishSpokenAmounts(string text)
         {
             var matches = new List<(int Index, int Length, decimal Value)>();
-            foreach (var (word, value) in EnglishNumbers)
+            foreach (var (pattern, value) in EnglishNumberPatterns)
             {
-                var pattern = $@"\b{Regex.Escape(word)}\b";
-                foreach (Match m in Regex.Matches(text, pattern, RegexOptions.IgnoreCase))
+                foreach (Match m in pattern.Matches(text))
                 {
-                    matches.Add((m.Index, m.Length, value));
+                    if (!matches.Any(existing => m.Index < existing.Index + existing.Length &&
+                                                 m.Index + m.Length > existing.Index))
+                    {
+                        matches.Add((m.Index, m.Length, value));
+                    }
                 }
             }
             if (matches.Count == 0) return Array.Empty<decimal>();
@@ -303,9 +405,8 @@ namespace Mahfazti.Core.Services
                 var prev = matches[i - 1];
                 var curr = matches[i];
                 var between = text.Substring(prev.Index + prev.Length, curr.Index - (prev.Index + prev.Length)).Trim();
-                // Compound English numbers connect with whitespace, '-', or 'and'.
                 var canJoin = between.Length == 0 || between == "-" ||
-                    string.Equals(between, "and", StringComparison.OrdinalIgnoreCase);
+                              string.Equals(between, "and", StringComparison.OrdinalIgnoreCase);
                 if (canJoin)
                 {
                     currentGroup.Add(curr.Value);
@@ -323,22 +424,23 @@ namespace Mahfazti.Core.Services
 
         private static decimal EvaluateCompoundNumberGroup(List<decimal> values)
         {
-            decimal total = 0m;
-            decimal current = 0m;
-            foreach (var value in values)
+            decimal total = 0;
+            decimal current = 0;
+            foreach (var val in values)
             {
-                if (value >= 1000m)
+                if (val == 100)
                 {
-                    total += (current == 0m ? 1m : current) * value;
-                    current = 0m;
+                    current = (current == 0 ? 1 : current) * 100;
                 }
-                else if (value == 100m)
+                else if (val >= 1000)
                 {
-                    current = (current == 0m ? 1m : current) * 100m;
+                    current = (current == 0 ? 1 : current) * val;
+                    total += current;
+                    current = 0;
                 }
                 else
                 {
-                    current += value;
+                    current += val;
                 }
             }
             return total + current;
@@ -352,7 +454,7 @@ namespace Mahfazti.Core.Services
                 .Replace('٦', '6').Replace('٧', '7').Replace('٨', '8')
                 .Replace('٩', '9');
 
-            var numericMatch = Regex.Match(normalizedDigits, @"\d+(\.\d+)?");
+            var numericMatch = NumericAmountRegex.Match(normalizedDigits);
             if (numericMatch.Success)
                 return decimal.Parse(numericMatch.Value);
 
@@ -361,7 +463,10 @@ namespace Mahfazti.Core.Services
                 return arabicSpoken[0];
 
             var englishSpoken = ExtractEnglishSpokenAmounts(text);
-            return englishSpoken.Count > 0 ? englishSpoken[0] : null;
+            if (englishSpoken.Count > 0)
+                return englishSpoken[0];
+
+            return FuzzyMatchArabicNumber(text);
         }
 
         private (string CategoryEn, string? MatchedKeyword) DetectCategory(
@@ -371,44 +476,41 @@ namespace Mahfazti.Core.Services
             {
                 if (lang == "ar")
                 {
-                    if (text.Contains("راتب") || text.Contains("مرتب")) return ("Salary", "راتب");
-                    if (text.Contains("بونص") || text.Contains("مكافأة")) return ("Bonus", "بونص");
+                    if (ArabicSalaryRegex.IsMatch(text)) return ("Salary", "راتب");
+                    if (ArabicBonusRegex.IsMatch(text)) return ("Bonus", "بونص");
                 }
                 else
                 {
-                    if (text.Contains("salary") || text.Contains("wage")) return ("Salary", "salary");
-                    if (text.Contains("bonus")) return ("Bonus", "bonus");
+                    if (EnglishSalaryRegex.IsMatch(text)) return ("Salary", "salary");
+                    if (EnglishBonusRegex.IsMatch(text)) return ("Bonus", "bonus");
                 }
                 return ("Income", null);
             }
 
-            var keywords = lang == "en" ? EnglishCategoryKeywords : ArabicCategoryKeywords;
-            foreach (var (category, kws) in keywords)
+            var rules = lang == "en" ? EnglishCategoryRules : ArabicCategoryRules;
+            foreach (var rule in rules)
             {
-                foreach (var kw in kws)
-                {
-                    if (text.Contains(kw.ToLower()))
-                        return (category, kw);
-                }
+                if (rule.Pattern.IsMatch(text))
+                    return (rule.Category, rule.DisplayKeyword);
             }
 
-            return ("Other", null);
+            return FuzzyMatchCategory(text, lang);
         }
 
-        private string? ExtractCleanNote(string text, decimal amount, string? matchedKeyword, string lang)
+        private string? ExtractCleanNote(string text, string lang, string? matchedKeyword)
         {
-            var working = text;
+            var working = NumericAmountRegex.Replace(
+                text
+                    .Replace('٠', '0').Replace('١', '1').Replace('٢', '2')
+                    .Replace('٣', '3').Replace('٤', '4').Replace('٥', '5')
+                    .Replace('٦', '6').Replace('٧', '7').Replace('٨', '8')
+                    .Replace('٩', '9'),
+                "");
+            working = CurrencyStripRegex.Replace(working, "");
 
-            working = Regex.Replace(working, @"\d+(\.\d+)?", "");
-            working = Regex.Replace(working, @"(جنيه|جنيهات|قرش|دولار|يورو|ريال|pound|dollar|euro|egp|usd|eur|sar|aed)\w*", "", RegexOptions.IgnoreCase);
-
-            var noiseWords = lang == "en" ? EnglishNoiseWords : ArabicNoiseWords;
-            foreach (var noise in noiseWords)
-            {
-                working = Regex.Replace(working, $@"\b{Regex.Escape(noise)}\b", "", RegexOptions.IgnoreCase);
-            }
-
-            working = Regex.Replace(working, @"\s+", " ").Trim();
+            var stripRegex = lang == "en" ? EnglishTitleStripRegex : ArabicTitleStripRegex;
+            working = stripRegex.Replace(working, "");
+            working = MultiSpaceRegex.Replace(working, " ").Trim();
 
             if (!string.IsNullOrWhiteSpace(working) && working.Length >= 3)
             {
@@ -448,7 +550,7 @@ namespace Mahfazti.Core.Services
             "Bills" => "فواتير",
             "Education" => "تعليم",
             "Salary" => "راتب",
-            "Bonus" => "مكافأة",
+            "Bonus" => "بونص",
             "Income" => "إيراد",
             _ => "مصروف"
         };
