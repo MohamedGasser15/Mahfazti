@@ -126,7 +126,7 @@ public sealed class AiGatewayServiceTests
             .Callback<string, string, string, bool, CancellationToken, Func<string, bool>?, string?>((_, _, _, _, _, v, _) => capturedValidator = v)
             .ReturnsAsync(new AiGatewayResult("{\"title\":\"ستاربكس\",\"amount\":80,\"type\":\"Withdrawal\",\"categoryId\":2,\"accountId\":7,\"currency\":\"egp\",\"transactionDate\":null}", "gemma", 10, 10, 99));
 
-        var cloud = await financial.ParseVoiceExpenseAsync("u1", "ستاربكس ب 80 جنيه من محفظة كاش", "ar");
+        var cloud = await financial.ParseVoiceExpenseAsync("u1", "محل مجهول ب 80 جنيه من محفظة كاش", "ar");
         Assert.Equal("cloud", cloud.ParseSource);
         Assert.Equal("طعام", cloud.CategoryName);
         Assert.Equal(7, cloud.SuggestedAccountId);

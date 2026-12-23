@@ -296,7 +296,7 @@ public sealed class AiGatewayService : IAiGateway
                     }
                 });
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(TimeSpan.FromSeconds(12));
+                timeout.CancelAfter(TimeSpan.FromSeconds(10));
                 using var response = await _http.SendAsync(request, timeout.Token);
                 if (!response.IsSuccessStatusCode)
                 {

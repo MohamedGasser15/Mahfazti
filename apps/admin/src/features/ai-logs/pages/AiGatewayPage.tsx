@@ -15,6 +15,7 @@ import {
   Route as RouteIcon,
   ShieldCheck,
   Sparkles,
+  Trash2,
   TrendingDown,
   X,
   Zap,
@@ -230,11 +231,18 @@ export const AiGatewayPage: React.FC = () => {
       setAnalytics(a.data);
       setPlans(Array.isArray(p.data?.data) ? p.data.data : []);
       setError('');
-    } catch {
+    } catch (err: unknown) {
+      const e = err as { response?: { status?: number; data?: unknown }; message?: string };
+      const detail = e?.response?.status
+        ? ` (HTTP ${e.response.status})`
+        : e?.message
+        ? ` (${e.message})`
+        : '';
       setError(
-        isAr
+        (isAr
           ? 'تعذر تحميل إعدادات بوابة الذكاء الاصطناعي. تأكد من تشغيل الـAPI وصلاحيات حسابك.'
-          : 'Could not load AI Gateway settings. Verify the API is running and check your permissions.'
+          : 'Could not load AI Gateway settings. Verify the API is running and check your permissions.') +
+          detail
       );
     } finally {
       setIsLoading(false);
@@ -255,10 +263,18 @@ export const AiGatewayPage: React.FC = () => {
       await work();
       toast.success(successMsg);
       await load();
-    } catch {
-      const msg = isAr
-        ? 'تعذر حفظ التغييرات. راجع القيم المدخلة وصلاحياتك ثم حاول مرة أخرى.'
-        : 'Could not save changes. Check the values and your permissions, then try again.';
+    } catch (err: unknown) {
+      const e = err as { response?: { status?: number; data?: unknown }; message?: string };
+      const detail = e?.response?.status
+        ? ` (HTTP ${e.response.status})`
+        : e?.message
+        ? ` (${e.message})`
+        : '';
+      const msg =
+        (isAr
+          ? 'تعذر حفظ التغييرات. راجع القيم المدخلة وصلاحياتك ثم حاول مرة أخرى.'
+          : 'Could not save changes. Check the values and your permissions, then try again.') +
+        detail;
       setError(msg);
       toast.error(msg);
     } finally {
@@ -1329,6 +1345,37 @@ export const AiGatewayPage: React.FC = () => {
                       >
                         <Power className="h-3.5 w-3.5" />
                         <span>{m.isEnabled ? (isAr ? 'تعطيل' : 'Disable') : isAr ? 'تفعيل' : 'Enable'}</span>
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        disabled={busy || config.routes.some((r) => r.modelId === m.id)}
+                        title={
+                          config.routes.some((r) => r.modelId === m.id)
+                            ? isAr
+                              ? 'مرتبط بمسار؛ عدّل أو احذف المسار أولًا'
+                              : 'Used by a route; update or remove the route first'
+                            : isAr
+                            ? 'حذف الموديل'
+                            : 'Delete model'
+                        }
+                        onClick={() => {
+                          if (
+                            !window.confirm(
+                              isAr
+                                ? `حذف الموديل ${m.providerModelId} نهائيًا؟`
+                                : `Delete model ${m.providerModelId}?`
+                            )
+                          )
+                            return;
+                          void runAction(
+                            () => apiClient.delete(`/admin/ai-gateway/models/${m.id}`),
+                            isAr ? 'تم حذف الموديل' : 'Model deleted'
+                          );
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>{isAr ? 'حذف' : 'Delete'}</span>
                       </Button>
                     </div>
                   </div>

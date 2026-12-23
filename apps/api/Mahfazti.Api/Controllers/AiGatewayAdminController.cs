@@ -160,6 +160,19 @@ public sealed class AiGatewayAdminController : ControllerBase
         return Ok(model);
     }
 
+    [HttpDelete("models/{id:int}")]
+    [Authorize(Policy = Permissions.AiGatewayModelsManage)]
+    public async Task<IActionResult> DeleteModel(int id, CancellationToken token)
+    {
+        var model = await _db.AiGatewayModels.FindAsync([id], token);
+        if (model == null) return NotFound();
+        if (await _db.AiGatewayRoutes.AnyAsync(r => r.ModelId == id, token))
+            return BadRequest("Remove or update routes using this model before deleting it.");
+        _db.AiGatewayModels.Remove(model);
+        await _db.SaveChangesAsync(token);
+        return NoContent();
+    }
+
     private static bool ValidModel(ModelInput input) =>
         System.Text.RegularExpressions.Regex.IsMatch(input.ProviderModelId ?? "", @"^[a-zA-Z0-9._-]{3,100}$") &&
         input.InputUsdPerMillion >= 0 && input.OutputUsdPerMillion >= 0;
