@@ -291,6 +291,15 @@ class CategoriesManagementScreen extends StatefulWidget {
       BuildContext sheetContext,
     )
     onSave,
+    String initialKeywords = '',
+    Future<void> Function(
+      String name,
+      int iconIndex,
+      String? groupId,
+      String keywords,
+      BuildContext sheetContext,
+    )?
+    onSaveWithKeywords,
     void Function(BuildContext sheetContext)? onDelete,
   }) async {
     final focusNode = FocusNode();
@@ -320,13 +329,19 @@ class CategoriesManagementScreen extends StatefulWidget {
             isGlass: true,
             categoryToEdit: categoryToEdit,
             initialName: initialName,
+            initialKeywords: initialKeywords,
             initialIconIndex: initialIconIndex >= 0 ? initialIconIndex : 0,
             initialIcon: initialIcon,
             expenseCount: expenseCount,
             availableGroups: availableGroups,
             initialGroupId: initialGroupId,
-            onSave: (name, iconIndex, groupId) =>
-                onSave(name, iconIndex, groupId, sheetContext),
+            onSave: (name, iconIndex, groupId, keywords) {
+              if (onSaveWithKeywords != null) {
+                return onSaveWithKeywords(name, iconIndex, groupId, keywords, sheetContext);
+              }
+              onSave(name, iconIndex, groupId, sheetContext);
+              return null;
+            },
             onDelete: onDelete != null ? () => onDelete(sheetContext) : null,
           ),
         ),
@@ -344,13 +359,19 @@ class CategoriesManagementScreen extends StatefulWidget {
           isGlass: false,
           categoryToEdit: categoryToEdit,
           initialName: initialName,
+          initialKeywords: initialKeywords,
           initialIconIndex: initialIconIndex >= 0 ? initialIconIndex : 0,
           initialIcon: initialIcon,
           expenseCount: expenseCount,
           availableGroups: availableGroups,
           initialGroupId: initialGroupId,
-          onSave: (name, iconIndex, groupId) =>
-              onSave(name, iconIndex, groupId, sheetContext),
+          onSave: (name, iconIndex, groupId, keywords) {
+            if (onSaveWithKeywords != null) {
+              return onSaveWithKeywords(name, iconIndex, groupId, keywords, sheetContext);
+            }
+            onSave(name, iconIndex, groupId, sheetContext);
+            return null;
+          },
           onDelete: onDelete != null ? () => onDelete(sheetContext) : null,
         ),
       );
@@ -966,25 +987,29 @@ class _CategoriesManagementScreenState
       isDarkMode: isDarkMode,
       categoryToEdit: categoryToEdit,
       initialName: initialName,
+      initialKeywords: categoryToEdit?.keywords ?? '',
       initialIconIndex: initialIconIndex,
       initialIcon: initialIcon,
       expenseCount: expenseCount,
       availableGroups: _groups,
       initialGroupId: initialGroupId,
-      onSave: (name, iconIndex, selectedGroupId, sheetContext) {
+      onSave: (name, iconIndex, selectedGroupId, sheetContext) {},
+      onSaveWithKeywords: (name, iconIndex, selectedGroupId, keywords, sheetContext) async {
         if (categoryToEdit != null) {
-          _submitEditCategory(
+          await _submitEditCategory(
             category: categoryToEdit,
             name: name,
             iconIndex: iconIndex,
             groupId: selectedGroupId,
+            keywords: keywords,
             bottomSheetContext: sheetContext,
           );
         } else {
-          _submitNewCategory(
+          await _submitNewCategory(
             name: name,
             iconIndex: iconIndex,
             groupId: selectedGroupId,
+            keywords: keywords,
             bottomSheetContext: sheetContext,
           );
         }
@@ -1015,6 +1040,7 @@ class _CategoriesManagementScreenState
     required int iconIndex,
     required BuildContext bottomSheetContext,
     String? groupId,
+    String keywords = '',
   }) async {
     if (_guardOfflineMutation()) return;
     final trimmedName = name.trim();
@@ -1030,6 +1056,7 @@ class _CategoriesManagementScreenState
       final created = await _categoryRepository.createCategory(
         trimmedName,
         trimmedName,
+        keywords: keywords.trim(),
       );
       if (iconIndex >= 0 && iconIndex < _availableCategoryIcons.length) {
         final icon = _availableCategoryIcons[iconIndex];
@@ -1062,6 +1089,7 @@ class _CategoriesManagementScreenState
     required int iconIndex,
     required BuildContext bottomSheetContext,
     String? groupId,
+    String keywords = '',
   }) async {
     if (_guardOfflineMutation()) return;
     final trimmedName = name.trim();
@@ -1191,6 +1219,14 @@ class _CategoriesManagementScreenState
         groupBudgetGroupId: raiseGroupTo != null ? groupId : null,
         groupBudget: raiseGroupTo,
       );
+      if (keywords.trim() != (category.keywords ?? '').trim()) {
+        await _categoryRepository.updateCategory(
+          category.id,
+          trimmedName,
+          trimmedName,
+          keywords: keywords.trim(),
+        );
+      }
       if (iconIndex >= 0 && iconIndex < _availableCategoryIcons.length) {
         final icon = _availableCategoryIcons[iconIndex];
         _categoryCustomIcons[category.id] = icon;
@@ -2968,12 +3004,13 @@ class _CategoryModalContent extends StatefulWidget {
   final bool isGlass;
   final Category? categoryToEdit;
   final String initialName;
+  final String initialKeywords;
   final int initialIconIndex;
   final IconData? initialIcon;
   final int expenseCount;
   final List<CategoryGroup> availableGroups;
   final String? initialGroupId;
-  final void Function(String name, int iconIndex, String? groupId) onSave;
+  final Future<void>? Function(String name, int iconIndex, String? groupId, String keywords) onSave;
   final VoidCallback? onDelete;
 
   const _CategoryModalContent({
@@ -2983,6 +3020,7 @@ class _CategoryModalContent extends StatefulWidget {
     this.isGlass = false,
     this.categoryToEdit,
     required this.initialName,
+    this.initialKeywords = '',
     required this.initialIconIndex,
     this.initialIcon,
     this.expenseCount = 0,
@@ -2999,9 +3037,13 @@ class _CategoryModalContent extends StatefulWidget {
 class _CategoryModalContentState extends State<_CategoryModalContent>
     with WidgetsBindingObserver {
   late final TextEditingController _nameController;
+  late final TextEditingController _keywordsController;
+  late final FocusNode _keywordsFocusNode;
+  final List<String> _tags = [];
   late int _selectedIconIndex;
   late IconData _selectedIcon;
   bool _wasKeyboardOpen = false;
+  bool _isSaving = false;
   String? _selectedGroupId;
 
   @override
@@ -3017,6 +3059,9 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
         (icons.isNotEmpty ? icons[_selectedIconIndex] : Icons.category_rounded);
     _selectedGroupId = widget.initialGroupId;
     _nameController = TextEditingController(text: widget.initialName);
+    _keywordsController = TextEditingController();
+    _keywordsFocusNode = FocusNode()..addListener(_handleKeywordsFocusChange);
+    _addTagsFromText(widget.initialKeywords, notify: false);
     if (widget.initialName.isNotEmpty) {
       _nameController.selection = TextSelection.fromPosition(
         TextPosition(offset: _nameController.text.length),
@@ -3051,7 +3096,8 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
   @override
   void didChangeMetrics() {
     super.didChangeMetrics();
-    final bottomInset = View.of(context).viewInsets.bottom;
+    if (!mounted) return;
+    final bottomInset = View.maybeOf(context)?.viewInsets.bottom ?? 0;
     final isKeyboardOpen = bottomInset > 0;
     if (_wasKeyboardOpen && !isKeyboardOpen) {
       if (widget.controller?.currentState == GlassSheetState.full) {
@@ -3067,7 +3113,77 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
     WidgetsBinding.instance.removeObserver(this);
     widget.focusNode.removeListener(_handleFocusChange);
     _nameController.dispose();
+    _keywordsController.dispose();
+    _keywordsFocusNode.removeListener(_handleKeywordsFocusChange);
+    _keywordsFocusNode.dispose();
     super.dispose();
+  }
+
+  void _handleKeywordsFocusChange() {
+    if (!mounted) return;
+    if (_keywordsFocusNode.hasFocus &&
+        widget.controller?.currentState == GlassSheetState.half) {
+      widget.controller?.snapToState(GlassSheetState.full);
+    }
+  }
+
+  static const int _maxKeywordsTotalLength = 500;
+
+  void _addTagsFromText(String raw, {bool notify = true}) {
+    final parts = raw
+        .replaceAll('،', ',')
+        .replaceAll(';', ',')
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.length >= 2);
+    var changed = false;
+    var currentLen = _tags.join(', ').length;
+    for (final part in parts) {
+      final exists = _tags.any((t) => t.toLowerCase() == part.toLowerCase());
+      final addedLen = _tags.isEmpty ? part.length : part.length + 2;
+      if (!exists && _tags.length < 30 && currentLen + addedLen <= _maxKeywordsTotalLength) {
+        _tags.add(part);
+        currentLen += addedLen;
+        changed = true;
+      }
+    }
+    if (notify) {
+      _keywordsController.clear();
+      if (changed && mounted) setState(() {});
+    }
+  }
+
+  void _removeTag(String tag) {
+    if (!mounted) return;
+    HapticFeedback.selectionClick();
+    setState(() => _tags.remove(tag));
+  }
+
+  String _serializeTags() {
+    final pending = _keywordsController.text.trim();
+    if (pending.isNotEmpty) {
+      _addTagsFromText(pending, notify: false);
+    }
+    return _tags.join(', ');
+  }
+
+  Future<void> _handleSave() async {
+    if (_isSaving) return;
+    HapticFeedback.selectionClick();
+    setState(() => _isSaving = true);
+    try {
+      final result = widget.onSave(
+        _nameController.text,
+        _selectedIconIndex,
+        _selectedGroupId,
+        _serializeTags(),
+      );
+      if (result != null) {
+        await result;
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   Future<void> _pickIcon(BuildContext btnContext) async {
@@ -3276,36 +3392,34 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
                                     glassColor: const Color(0xEB111111),
                                     frostOpacity: 0.90,
                                   ),
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              widget.onSave(
-                                _nameController.text,
-                                _selectedIconIndex,
-                                _selectedGroupId,
-                              );
-                            },
-                            child: Icon(
-                              CupertinoIcons.checkmark,
-                              size: 22,
-                              color: widget.isDarkMode
-                                  ? const Color(0xFF111111)
-                                  : Colors.white,
-                            ),
+                            onTap: _isSaving ? () {} : _handleSave,
+                            child: _isSaving
+                                ? CupertinoActivityIndicator(
+                                    radius: 9,
+                                    color: widget.isDarkMode
+                                        ? const Color(0xFF111111)
+                                        : Colors.white,
+                                  )
+                                : Icon(
+                                    CupertinoIcons.checkmark,
+                                    size: 22,
+                                    color: widget.isDarkMode
+                                        ? const Color(0xFF111111)
+                                        : Colors.white,
+                                  ),
                           )
                         : IconButton(
-                            onPressed: () {
-                              HapticFeedback.selectionClick();
-                              widget.onSave(
-                                _nameController.text,
-                                _selectedIconIndex,
-                                _selectedGroupId,
-                              );
-                            },
-                            icon: Icon(
-                              CupertinoIcons.checkmark,
-                              size: 20,
-                              color: themeColor,
-                            ),
+                            onPressed: _isSaving ? null : _handleSave,
+                            icon: _isSaving
+                                ? CupertinoActivityIndicator(
+                                    radius: 9,
+                                    color: themeColor,
+                                  )
+                                : Icon(
+                                    CupertinoIcons.checkmark,
+                                    size: 20,
+                                    color: themeColor,
+                                  ),
                           ),
                   ],
                 ),
@@ -3470,6 +3584,200 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
                 ),
               ),
             ),
+          ),
+
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                isAr ? 'كلمات مساعدة للصوت (اختياري)' : 'Voice helper tags (optional)',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: widget.isDarkMode
+                      ? const Color(0xFFD4D4D8)
+                      : const Color(0xFF71717A),
+                ),
+              ),
+              if (_tags.isNotEmpty)
+                Text(
+                  '${_tags.join(', ').length} / $_maxKeywordsTotalLength',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: _tags.join(', ').length >= _maxKeywordsTotalLength
+                        ? Colors.redAccent
+                        : (widget.isDarkMode
+                            ? const Color(0xFF71717A)
+                            : const Color(0xFFA1A1AA)),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _keywordsController,
+                  focusNode: _keywordsFocusNode,
+                  textInputAction: TextInputAction.done,
+                  keyboardAppearance: widget.isDarkMode
+                      ? Brightness.dark
+                      : Brightness.light,
+                  cursorColor: themeColor,
+                  maxLength: 40,
+                  onChanged: (value) {
+                    if (value.contains(',') || value.contains('،') || value.contains(';')) {
+                      _addTagsFromText(value);
+                    }
+                  },
+                  onSubmitted: (value) {
+                    if (value.trim().length >= 2) {
+                      HapticFeedback.lightImpact();
+                      _addTagsFromText(value);
+                      _keywordsFocusNode.requestFocus();
+                    }
+                  },
+                  style: TextStyle(
+                    color: widget.isDarkMode ? Colors.white : const Color(0xFF09090B),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  decoration: InputDecoration(
+                    counterText: '',
+                    hintText: isAr
+                        ? 'اكتب كلمة واضغط +'
+                        : 'Type a word and tap +',
+                    hintStyle: TextStyle(
+                      color: widget.isDarkMode
+                          ? const Color(0xFF71717A)
+                          : const Color(0xFFA1A1AA),
+                      fontSize: 13,
+                    ),
+                    filled: true,
+                    fillColor: widget.isDarkMode
+                        ? Colors.white.withValues(alpha: 0.07)
+                        : const Color(0xFFF4F4F5),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide(
+                        color: widget.isDarkMode
+                            ? Colors.white.withValues(alpha: 0.14)
+                            : const Color(0xFFE4E4E7),
+                        width: 1.0,
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide(
+                        color: widget.isDarkMode
+                            ? Colors.white.withValues(alpha: 0.14)
+                            : const Color(0xFFE4E4E7),
+                        width: 1.0,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: BorderSide(
+                        color: themeColor.withValues(alpha: widget.isDarkMode ? 0.70 : 0.85),
+                        width: 1.4,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              CupertinoButton(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(44, 44),
+                borderRadius: BorderRadius.circular(999),
+                color: themeColor,
+                onPressed: () {
+                  final text = _keywordsController.text.trim();
+                  if (text.length >= 2) {
+                    HapticFeedback.lightImpact();
+                    _addTagsFromText(text);
+                  } else {
+                    _keywordsFocusNode.requestFocus();
+                  }
+                },
+                child: Icon(
+                  CupertinoIcons.add,
+                  size: 20,
+                  color: widget.isDarkMode && themeColor == Colors.white
+                      ? const Color(0xFF09090B)
+                      : Colors.white,
+                ),
+              ),
+            ],
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: AlignmentDirectional.topStart,
+            child: _tags.isEmpty
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _tags
+                          .map(
+                            (tag) => Container(
+                              decoration: BoxDecoration(
+                                color: themeColor.withValues(
+                                  alpha: widget.isDarkMode ? 0.16 : 0.08,
+                                ),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: themeColor.withValues(
+                                    alpha: widget.isDarkMode ? 0.28 : 0.18,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.fromSTEB(12, 7, 2, 7),
+                                    child: Text(
+                                      tag,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: widget.isDarkMode
+                                            ? Colors.white
+                                            : const Color(0xFF18181B),
+                                      ),
+                                    ),
+                                  ),
+                                  CupertinoButton(
+                                    padding: const EdgeInsetsDirectional.fromSTEB(6, 6, 8, 6),
+                                    minimumSize: const Size(30, 30),
+                                    pressedOpacity: 0.5,
+                                    onPressed: () => _removeTag(tag),
+                                    child: Icon(
+                                      CupertinoIcons.xmark_circle_fill,
+                                      size: 18,
+                                      color: widget.isDarkMode
+                                          ? Colors.white.withValues(alpha: 0.72)
+                                          : themeColor.withValues(alpha: 0.65),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                          .toList(growable: false),
+                    ),
+                  ),
           ),
 
           // Group Selector (Only visible if the user has created at least one group)
@@ -3646,7 +3954,7 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
     }
 
     final displayText = currentGroup != null
-        ? currentGroup.name
+        ? currentGroup.localizedName(isAr)
         : (context.l10n.noGroup);
 
     if (Platform.isIOS) {
@@ -3661,7 +3969,7 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
         for (final g in widget.availableGroups)
           IosContextMenuAction(
             id: g.id,
-            title: g.name,
+            title: g.localizedName(isAr),
             iconSystemName: _sfSymbolForGroup(g),
             icon: _iconForGroup(g),
             showTrailingCheckmark: _selectedGroupId == g.id,
@@ -3762,7 +4070,7 @@ class _CategoryModalContentState extends State<_CategoryModalContent>
                     ),
                     const SizedBox(width: 10),
                     Text(
-                      g.name,
+                      g.localizedName(isAr),
                       style: TextStyle(
                         color: themeColor,
                         fontSize: 14.5,
@@ -3880,7 +4188,8 @@ class _GroupModalContentState extends State<_GroupModalContent>
   @override
   void didChangeMetrics() {
     super.didChangeMetrics();
-    final bottomInset = View.of(context).viewInsets.bottom;
+    if (!mounted) return;
+    final bottomInset = View.maybeOf(context)?.viewInsets.bottom ?? 0;
     final isKeyboardOpen = bottomInset > 0;
     if (_wasKeyboardOpen && !isKeyboardOpen) {
       if (widget.controller?.currentState == GlassSheetState.full) {

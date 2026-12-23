@@ -234,9 +234,9 @@ class CategoryRepository {
     );
   }
 
-  Future<Category> createCategory(String nameAr, String nameEn) async {
+  Future<Category> createCategory(String nameAr, String nameEn, {String? keywords}) async {
     if (_useMock) {
-      return MockBackendEngine.instance.createCategory(nameAr, nameEn);
+      return MockBackendEngine.instance.createCategory(nameAr, nameEn, keywords: keywords);
     }
 
     await _ensureOnlineForMutation();
@@ -245,6 +245,7 @@ class CategoryRepository {
       final response = await _apiService.post(ApiEndpoints.categories, {
         'nameAr': nameAr,
         'nameEn': nameEn,
+        if (keywords != null) 'keywords': keywords,
       }, requiresAuth: true);
       final created = Category.fromJson(response.data);
       final existing = await _readCurrentCachedList(scope) ?? const <Category>[];
@@ -262,9 +263,9 @@ class CategoryRepository {
     }
   }
 
-  Future<Category> updateCategory(int id, String nameAr, String nameEn) async {
+  Future<Category> updateCategory(int id, String nameAr, String nameEn, {String? keywords}) async {
     if (_useMock) {
-      return MockBackendEngine.instance.updateCategory(id, nameAr, nameEn);
+      return MockBackendEngine.instance.updateCategory(id, nameAr, nameEn, keywords: keywords);
     }
 
     await _ensureOnlineForMutation();
@@ -272,7 +273,12 @@ class CategoryRepository {
     try {
       final response = await _apiService.put(
         '${ApiEndpoints.categoryById}$id',
-        {'id': id, 'nameAr': nameAr, 'nameEn': nameEn},
+        {
+          'id': id,
+          'nameAr': nameAr,
+          'nameEn': nameEn,
+          if (keywords != null) 'keywords': keywords,
+        },
         requiresAuth: true,
       );
       final updated = Category.fromJson(response.data);

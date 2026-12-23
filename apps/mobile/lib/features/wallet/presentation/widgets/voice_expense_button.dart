@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:neo_cupertino/neo_cupertino.dart';
@@ -42,6 +43,9 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
   bool _retryingRecognition = false;
   bool _didFallbackToNetwork = false;
   DateTime? _lastStartTapAt;
+  Timer? _listenWatchdog;
+  Future<void>? _initialization;
+  bool _starting = false;
 
   late bool _isArabic;
   late String _selectedLocale;
@@ -58,9 +62,9 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 800),
-    )..repeat(reverse: true);
+    );
 
-    _initSpeech();
+    _initialization = _initSpeech();
   }
 
   @override
@@ -74,52 +78,100 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
     }
   }
 
+  void _startPulse() {
+    if (!_pulseController.isAnimating) {
+      _pulseController.repeat(reverse: true);
+    }
+  }
+
+  void _stopPulse() {
+    if (_pulseController.isAnimating) {
+      _pulseController.stop();
+    }
+    _pulseController.value = 0;
+  }
+
+  void _cancelWatchdog() {
+    _listenWatchdog?.cancel();
+    _listenWatchdog = null;
+  }
+
+  void _resetListeningState() {
+    _cancelWatchdog();
+    _stopPulse();
+    _usingOnDevice = false;
+    _retryingRecognition = false;
+    _didFallbackToNetwork = false;
+    if (mounted) {
+      setState(() => _isListening = false);
+    } else {
+      _isListening = false;
+    }
+  }
+
+  Future<void> _safeStopSpeech() async {
+    try {
+      await _speech.stop().timeout(const Duration(seconds: 2));
+    } catch (_) {}
+  }
+
+  Future<void> _safeCancelSpeech() async {
+    try {
+      await _speech.cancel().timeout(const Duration(seconds: 2));
+    } catch (_) {}
+  }
+
   Future<void> _initSpeech() async {
-    final available = await _speech.initialize(
-      onError: (error) {
-        debugPrint('Speech error: ${error.errorMsg}');
-        if (_usingOnDevice &&
-            !_didFallbackToNetwork &&
-            _recognizedText.isEmpty &&
-            _isListening &&
-            !_hasProcessed) {
-          _didFallbackToNetwork = true;
-          _retryingRecognition = true;
-          _usingOnDevice = false;
-          Future.microtask(() async {
-            try {
-              await _speech.stop();
-              if (mounted && _isListening && !_hasProcessed) {
-                await _listen(onDevice: false);
-              }
-            } catch (_) {
-              if (mounted) {
-                setState(() {
-                  _isListening = false;
-                  _usingOnDevice = false;
+    try {
+      final available = await _speech
+          .initialize(
+            onError: (error) {
+              debugPrint('Speech error: ${error.errorMsg}');
+              if (_usingOnDevice &&
+                  !_didFallbackToNetwork &&
+                  _recognizedText.isEmpty &&
+                  _isListening &&
+                  !_hasProcessed) {
+                _didFallbackToNetwork = true;
+                _retryingRecognition = true;
+                _usingOnDevice = false;
+                Future.microtask(() async {
+                  try {
+                    await _safeCancelSpeech();
+                    if (mounted && _isListening && !_hasProcessed) {
+                      await _listen(onDevice: false);
+                    }
+                  } catch (_) {
+                    _resetListeningState();
+                  } finally {
+                    _retryingRecognition = false;
+                  }
                 });
+                return;
               }
-            } finally {
-              _retryingRecognition = false;
-            }
-          });
-          return;
-        }
-        _usingOnDevice = false;
-        _retryingRecognition = false;
-        if (mounted) setState(() => _isListening = false);
-      },
-      onStatus: (status) {
-        debugPrint('Speech status: $status');
-        if (!_retryingRecognition &&
-            !_hasProcessed &&
-            (status == 'done' || status == 'notListening') &&
-            _isListening) {
-          _stopAndProcess();
-        }
-      },
-    );
-    if (mounted) setState(() => _speechInitialized = available);
+              if (_recognizedText.isNotEmpty &&
+                  _isListening &&
+                  !_hasProcessed) {
+                _stopAndProcess();
+              } else {
+                _resetListeningState();
+              }
+            },
+            onStatus: (status) {
+              debugPrint('Speech status: $status');
+              if (!_retryingRecognition &&
+                  !_hasProcessed &&
+                  (status == 'done' || status == 'notListening') &&
+                  _isListening) {
+                _stopAndProcess();
+              }
+            },
+          )
+          .timeout(const Duration(seconds: 8));
+      if (mounted) setState(() => _speechInitialized = available);
+    } catch (_) {
+      if (mounted) setState(() => _speechInitialized = false);
+    }
   }
 
   void _toggleLanguage() {
@@ -132,20 +184,47 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
 
   Future<void> _startListening() async {
     final now = DateTime.now();
-    if (_isListening || _isProcessing || _retryingRecognition) return;
+    if (_starting || _isListening || _isProcessing || _retryingRecognition) {
+      return;
+    }
     if (_lastStartTapAt != null &&
         now.difference(_lastStartTapAt!) < const Duration(milliseconds: 500)) {
       return;
     }
     _lastStartTapAt = now;
 
-    if (!_speechInitialized) await _initSpeech();
-    if (!_speechInitialized) return;
+    _starting = true;
+    try {
+      await _initialization;
+      if (!_speechInitialized && mounted) {
+        _initialization = _initSpeech();
+        await _initialization;
+      }
+    } finally {
+      _starting = false;
+    }
+    if (!mounted) return;
+    if (!_speechInitialized) {
+      widget.onResult(
+        VoiceExpenseResult(
+          isSuccess: false,
+          errorMessage: context.l10n.voiceAnalysisFailed,
+        ),
+      );
+      return;
+    }
 
     setState(() {
       _isListening = true;
       _recognizedText = '';
       _hasProcessed = false;
+    });
+    _startPulse();
+    _cancelWatchdog();
+    _listenWatchdog = Timer(const Duration(seconds: 13), () {
+      if (mounted && _isListening && !_hasProcessed) {
+        _stopAndProcess();
+      }
     });
 
     _didFallbackToNetwork = false;
@@ -161,6 +240,7 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
           _recognizedText.isEmpty) {
         _didFallbackToNetwork = true;
         _usingOnDevice = false;
+        await _safeCancelSpeech();
         await _listen(onDevice: false);
       }
     } catch (_) {
@@ -168,13 +248,13 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
         _didFallbackToNetwork = true;
         _usingOnDevice = false;
         try {
+          await _safeCancelSpeech();
           await _listen(onDevice: false);
         } catch (_) {
-          if (mounted) setState(() => _isListening = false);
+          _resetListeningState();
         }
       } else {
-        _usingOnDevice = false;
-        if (mounted) setState(() => _isListening = false);
+        _resetListeningState();
       }
     }
   }
@@ -182,6 +262,9 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
   Future<void> _listen({required bool onDevice}) async {
     await _speech.listen(
       onResult: (result) {
+        if (!mounted || !_isListening || _hasProcessed || _retryingRecognition) {
+          return;
+        }
         if (mounted) setState(() => _recognizedText = result.recognizedWords);
         if (result.finalResult && !_hasProcessed) {
           _stopAndProcess();
@@ -204,27 +287,34 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
 
     final serverErrorMsg = context.l10n.serverConnectionFailed;
     _hasProcessed = true;
+    _cancelWatchdog();
+    _stopPulse();
     _usingOnDevice = false;
     _retryingRecognition = false;
     _didFallbackToNetwork = false;
-    await _speech.stop();
 
     if (mounted) {
       setState(() {
         _isListening = false;
-        _isProcessing = true;
+        _isProcessing = _recognizedText.isNotEmpty;
       });
     }
+
+    await _safeStopSpeech();
+    if (!mounted) return;
 
     if (_recognizedText.isNotEmpty) {
       try {
         final clientRequestId =
             'voice-${DateTime.now().microsecondsSinceEpoch}-${_recognizedText.hashCode}';
-        final result = await _repo.parseVoiceText(
-          _recognizedText,
-          language: _isArabic ? 'ar' : 'en',
-          clientRequestId: clientRequestId,
-        );
+        final result = await _repo
+            .parseVoiceText(
+              _recognizedText,
+              language: _isArabic ? 'ar' : 'en',
+              clientRequestId: clientRequestId,
+            )
+            .timeout(const Duration(seconds: 15));
+        if (!mounted) return;
         widget.onResult(
           VoiceExpenseResult(
             amount: result.amount,
@@ -243,6 +333,7 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
           ),
         );
       } catch (e) {
+        if (!mounted) return;
         widget.onResult(
           VoiceExpenseResult(isSuccess: false, errorMessage: serverErrorMsg),
         );
@@ -254,8 +345,9 @@ class _VoiceExpenseButtonState extends State<VoiceExpenseButton>
 
   @override
   void dispose() {
+    _cancelWatchdog();
     _pulseController.dispose();
-    _speech.stop();
+    _safeStopSpeech();
     super.dispose();
   }
 

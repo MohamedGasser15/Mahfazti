@@ -422,7 +422,7 @@ class MockBackendEngine {
     return List<Category>.unmodifiable(_categories);
   }
 
-  Future<Category> createCategory(String nameAr, String nameEn) async {
+  Future<Category> createCategory(String nameAr, String nameEn, {String? keywords}) async {
     await _ensureInitialized();
 
     final nextId = _categories.isEmpty
@@ -432,6 +432,7 @@ class MockBackendEngine {
       id: nextId,
       nameAr: nameAr,
       nameEn: nameEn,
+      keywords: keywords,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
@@ -443,7 +444,7 @@ class MockBackendEngine {
     return newCat;
   }
 
-  Future<Category> updateCategory(int id, String nameAr, String nameEn) async {
+  Future<Category> updateCategory(int id, String nameAr, String nameEn, {String? keywords}) async {
     await _ensureInitialized();
 
     final index = _categories.indexWhere((c) => c.id == id);
@@ -455,6 +456,7 @@ class MockBackendEngine {
       id: id,
       nameAr: nameAr,
       nameEn: nameEn,
+      keywords: keywords ?? _categories[index].keywords,
       createdAt: _categories[index].createdAt,
       updatedAt: DateTime.now(),
     );

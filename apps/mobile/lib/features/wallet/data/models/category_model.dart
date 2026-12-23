@@ -5,6 +5,7 @@ class Category {
   final String icon;
   final int transactionCount;
   final bool isActive;
+  final String? keywords;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -15,6 +16,7 @@ class Category {
     this.icon = 'tag',
     this.transactionCount = 0,
     this.isActive = true,
+    this.keywords,
     this.createdAt,
     this.updatedAt,
   });
@@ -27,6 +29,7 @@ class Category {
       icon: json['icon'] as String? ?? 'tag',
       transactionCount: json['transactionCount'] as int? ?? 0,
       isActive: json['isActive'] as bool? ?? true,
+      keywords: json['keywords'] as String?,
       createdAt: json['createdAt'] != null
           ? DateTime.tryParse(json['createdAt'] as String)
           : null,
@@ -43,6 +46,7 @@ class Category {
     'icon': icon,
     'transactionCount': transactionCount,
     'isActive': isActive,
+    if (keywords != null) 'keywords': keywords,
     if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
     if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
   };
