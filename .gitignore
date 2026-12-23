@@ -13,6 +13,8 @@ Thumbs.db
 
 # Build artifacts & packages
 bin/
+# Build output produced with a literal Windows path separator on macOS
+bin\\Debug/
 obj/
 *.tmp
 .vercel
