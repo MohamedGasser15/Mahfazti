@@ -36,9 +36,9 @@ namespace Mahfazti.Core.DependencyInjection
             services.AddScoped<IRecurringIncomeService, RecurringIncomeService>();
             services.AddScoped<IVoiceExpenseService, VoiceExpenseService>();
             services.AddScoped<VoiceHistoryMatcher>();
-            services.AddHttpClient<ISemanticCategoryMatcher, CloudflareEmbeddingMatcher>(client =>
+            services.AddHttpClient<ISemanticCategoryMatcher, CloudflareChatCategoryMatcher>(client =>
             {
-                client.Timeout = TimeSpan.FromSeconds(3);
+                client.Timeout = TimeSpan.FromSeconds(4);
             });
             services.AddHttpClient<IAiFinancialService, AiFinancialService>();
             services.AddScoped<IProfileService, ProfileService>();
