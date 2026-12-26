@@ -37,6 +37,7 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
         builder.Configuration.GetConnectionString("DefaultConnection")));
 builder.Services.AddHttpClient<AiGatewayService>();
 builder.Services.AddScoped<IAiGateway>(provider => provider.GetRequiredService<AiGatewayService>());
+builder.Services.AddScoped<ICloudflareAiConfigProvider, CloudflareAiConfigProvider>();
 
 // Identity
 builder.Services.AddIdentity<ApplicationUser, ApplicationRole>(options =>

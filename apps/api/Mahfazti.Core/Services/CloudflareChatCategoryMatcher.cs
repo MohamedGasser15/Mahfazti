@@ -11,9 +11,9 @@ namespace Mahfazti.Core.Services
 {
     public class CloudflareChatCategoryMatcher : ISemanticCategoryMatcher
     {
-        private const string DefaultChatModel = "@cf/meta/llama-3.1-8b-instruct";
+        private const string DefaultChatModel = AiGatewaySetting.DefaultCloudflareChatModel;
         private const double DefaultConfidence = 0.85;
-        private const int MaxTokens = 40;
+        private const int DefaultMaxTokens = AiGatewaySetting.DefaultCloudflareMaxTokens;
         private const int MaxCategories = 40;
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(4);
 
@@ -24,15 +24,18 @@ namespace Mahfazti.Core.Services
         private readonly HttpClient _httpClient;
         private readonly IConfiguration _config;
         private readonly ILogger<CloudflareChatCategoryMatcher> _logger;
+        private readonly ICloudflareAiConfigProvider? _configProvider;
 
         public CloudflareChatCategoryMatcher(
             HttpClient httpClient,
             IConfiguration config,
-            ILogger<CloudflareChatCategoryMatcher> logger)
+            ILogger<CloudflareChatCategoryMatcher> logger,
+            ICloudflareAiConfigProvider? configProvider = null)
         {
             _httpClient = httpClient;
             _config = config;
             _logger = logger;
+            _configProvider = configProvider;
         }
 
         public async Task<SemanticCategoryMatch?> MatchAsync(
@@ -43,17 +46,32 @@ namespace Mahfazti.Core.Services
             if (string.IsNullOrWhiteSpace(text) || categories == null || categories.Count == 0)
                 return null;
 
-            if (!_config.GetValue<bool>("CloudflareAi:Enabled"))
+            CloudflareAiRuntimeConfig runtimeConfig;
+            if (_configProvider != null)
+            {
+                runtimeConfig = await _configProvider.GetRuntimeConfigAsync(cancellationToken);
+            }
+            else
+            {
+                var envModel = _config["CloudflareAi:ChatModel"]?.Trim();
+                var envMaxTokens = _config.GetValue<int?>("CloudflareAi:MaxTokens");
+                runtimeConfig = new CloudflareAiRuntimeConfig(
+                    Enabled: _config.GetValue<bool>("CloudflareAi:Enabled"),
+                    AccountId: _config["CloudflareAi:AccountId"]?.Trim() ?? string.Empty,
+                    ApiToken: _config["CloudflareAi:ApiToken"]?.Trim() ?? string.Empty,
+                    ChatModel: string.IsNullOrWhiteSpace(envModel) ? DefaultChatModel : envModel,
+                    MaxTokens: envMaxTokens is >= 16 and <= 256 ? envMaxTokens.Value : DefaultMaxTokens,
+                    UsingEnvFallback: true);
+            }
+
+            if (!runtimeConfig.Enabled ||
+                string.IsNullOrWhiteSpace(runtimeConfig.AccountId) ||
+                string.IsNullOrWhiteSpace(runtimeConfig.ApiToken))
                 return null;
 
-            var accountId = _config["CloudflareAi:AccountId"]?.Trim();
-            var apiToken = _config["CloudflareAi:ApiToken"]?.Trim();
-            if (string.IsNullOrWhiteSpace(accountId) || string.IsNullOrWhiteSpace(apiToken))
-                return null;
-
-            var model = _config["CloudflareAi:ChatModel"]?.Trim();
-            if (string.IsNullOrWhiteSpace(model))
-                model = DefaultChatModel;
+            var model = string.IsNullOrWhiteSpace(runtimeConfig.ChatModel)
+                ? DefaultChatModel
+                : runtimeConfig.ChatModel.Trim();
 
             // Prioritize user's custom categories first; send only IDs, names, and optional keywords.
             var candidates = categories
@@ -70,7 +88,13 @@ namespace Mahfazti.Core.Services
             var catList = string.Join(",", candidates.Select(FormatCategoryEntry));
             var userPrompt = $"Phrase: {text.Trim()}\nCategories: {catList}";
 
-            var rawOutput = await CallChatAsync(accountId, apiToken, model, userPrompt, cancellationToken);
+            var rawOutput = await CallChatAsync(
+                runtimeConfig.AccountId,
+                runtimeConfig.ApiToken,
+                model,
+                runtimeConfig.MaxTokens,
+                userPrompt,
+                cancellationToken);
             if (string.IsNullOrWhiteSpace(rawOutput))
                 return null;
 
@@ -85,6 +109,7 @@ namespace Mahfazti.Core.Services
             string accountId,
             string apiToken,
             string model,
+            int maxTokens,
             string userPrompt,
             CancellationToken cancellationToken)
         {
@@ -100,7 +125,7 @@ namespace Mahfazti.Core.Services
                     new { role = "user", content = userPrompt }
                 },
                 temperature = 0.0,
-                max_tokens = MaxTokens
+                max_tokens = maxTokens
             };
 
             using var request = new HttpRequestMessage(HttpMethod.Post, url)

@@ -59,7 +59,7 @@ public sealed class AiGatewayService : IAiGateway
         return Convert.ToBase64String(nonce.Concat(tag).Concat(cipher).ToArray());
     }
 
-    private string DecryptKey(string encrypted)
+    public string DecryptKey(string encrypted)
     {
         var data = Convert.FromBase64String(encrypted);
         if (data.Length < 29) throw new CryptographicException("Invalid credential");
