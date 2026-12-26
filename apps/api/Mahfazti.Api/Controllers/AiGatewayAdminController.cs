@@ -1,11 +1,13 @@
 using System.ComponentModel.DataAnnotations;
 using Mahfazti.Core.Constants;
 using Mahfazti.Core.Entities;
+using Mahfazti.Core.Interfaces;
 using Mahfazti.Infrastructure.Data;
 using Mahfazti.Infrastructure.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace Mahfazti.Api.Controllers;
 
@@ -16,24 +18,120 @@ public sealed class AiGatewayAdminController : ControllerBase
 {
     private readonly ApplicationDbContext _db;
     private readonly AiGatewayService _gateway;
+    private readonly ICloudflareAiConfigProvider _cloudflareConfig;
+    private readonly IConfiguration _config;
 
-    public AiGatewayAdminController(ApplicationDbContext db, AiGatewayService gateway)
+    public AiGatewayAdminController(
+        ApplicationDbContext db,
+        AiGatewayService gateway,
+        ICloudflareAiConfigProvider cloudflareConfig,
+        IConfiguration config)
     {
         _db = db;
         _gateway = gateway;
+        _cloudflareConfig = cloudflareConfig;
+        _config = config;
+    }
+
+    private object BuildSafeCloudflareDto(AiGatewaySetting? setting)
+    {
+        var dbHasCreds = !string.IsNullOrWhiteSpace(setting?.CloudflareAccountId) &&
+                         !string.IsNullOrWhiteSpace(setting?.CloudflareEncryptedApiToken);
+        var envEnabled = _config.GetValue<bool>("CloudflareAi:Enabled");
+        var envAccountId = _config["CloudflareAi:AccountId"]?.Trim() ?? string.Empty;
+        var envHasCreds = !string.IsNullOrWhiteSpace(envAccountId) &&
+                          !string.IsNullOrWhiteSpace(_config["CloudflareAi:ApiToken"]);
+        var envModel = _config["CloudflareAi:ChatModel"]?.Trim();
+        var envMaxTokens = _config.GetValue<int?>("CloudflareAi:MaxTokens");
+
+        return new
+        {
+            enabled = dbHasCreds ? setting!.CloudflareEnabled : (envEnabled && envHasCreds),
+            accountId = dbHasCreds ? setting!.CloudflareAccountId!.Trim() : envAccountId,
+            hasApiToken = dbHasCreds || envHasCreds,
+            chatModel = !string.IsNullOrWhiteSpace(setting?.CloudflareChatModel)
+                ? setting!.CloudflareChatModel!.Trim()
+                : (!string.IsNullOrWhiteSpace(envModel) ? envModel : AiGatewaySetting.DefaultCloudflareChatModel),
+            maxTokens = setting?.CloudflareMaxTokens is >= 16 and <= 256
+                ? setting!.CloudflareMaxTokens.Value
+                : (envMaxTokens is >= 16 and <= 256 ? envMaxTokens.Value : AiGatewaySetting.DefaultCloudflareMaxTokens),
+            usingEnvFallback = !dbHasCreds
+        };
     }
 
     [HttpGet("config")]
     [Authorize(Policy = "AiGatewayConfigView")]
-    public async Task<IActionResult> Config(CancellationToken token) => Ok(new
+    public async Task<IActionResult> Config(CancellationToken token)
     {
-        cloudEnabled = await _db.AiGatewaySettings.AsNoTracking()
-            .Where(s => s.Id == 1).Select(s => s.CloudEnabled).FirstOrDefaultAsync(token),
-        credentials = await _db.AiGatewayCredentials.AsNoTracking().Select(c => new
-        { c.Id, c.Name, c.ProjectId, c.IsEnabled, c.IsPaidVerified, c.CreatedAt }).ToListAsync(token),
-        models = await _db.AiGatewayModels.AsNoTracking().ToListAsync(token),
-        routes = await _db.AiGatewayRoutes.AsNoTracking().ToListAsync(token)
-    });
+        var setting = await _db.AiGatewaySettings.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Id == 1, token);
+
+        return Ok(new
+        {
+            cloudEnabled = setting?.CloudEnabled ?? false,
+            cloudflare = BuildSafeCloudflareDto(setting),
+            credentials = await _db.AiGatewayCredentials.AsNoTracking().Select(c => new
+            { c.Id, c.Name, c.ProjectId, c.IsEnabled, c.IsPaidVerified, c.CreatedAt }).ToListAsync(token),
+            models = await _db.AiGatewayModels.AsNoTracking().ToListAsync(token),
+            routes = await _db.AiGatewayRoutes.AsNoTracking().ToListAsync(token)
+        });
+    }
+
+    public sealed record CloudflareSettingsInput(
+        bool Enabled,
+        string? AccountId,
+        string? ApiToken,
+        string? ChatModel,
+        int? MaxTokens);
+
+    [HttpPut("cloudflare")]
+    [Authorize(Policy = Permissions.AiGatewayCredentialsManage)]
+    public async Task<IActionResult> UpdateCloudflare([FromBody] CloudflareSettingsInput input, CancellationToken token)
+    {
+        var accountId = input.AccountId?.Trim();
+        var chatModel = input.ChatModel?.Trim();
+        if (accountId?.Length > 100 || chatModel?.Length > 150 ||
+            (input.MaxTokens.HasValue && input.MaxTokens.Value is < 16 or > 256))
+            return BadRequest("Invalid Cloudflare AI configuration.");
+
+        var setting = await _db.AiGatewaySettings.FindAsync([1], token);
+        if (setting == null)
+        {
+            setting = new AiGatewaySetting { Id = 1 };
+            _db.AiGatewaySettings.Add(setting);
+        }
+
+        setting.CloudflareEnabled = input.Enabled;
+        setting.CloudflareAccountId = string.IsNullOrWhiteSpace(accountId) ? null : accountId;
+        setting.CloudflareChatModel = string.IsNullOrWhiteSpace(chatModel)
+            ? AiGatewaySetting.DefaultCloudflareChatModel
+            : chatModel;
+        setting.CloudflareMaxTokens = input.MaxTokens ?? AiGatewaySetting.DefaultCloudflareMaxTokens;
+
+        if (!string.IsNullOrWhiteSpace(input.ApiToken))
+            setting.CloudflareEncryptedApiToken = _gateway.EncryptKey(input.ApiToken.Trim());
+
+        await _db.SaveChangesAsync(token);
+        _cloudflareConfig.InvalidateCache();
+        return Ok(BuildSafeCloudflareDto(setting));
+    }
+
+    [HttpPatch("cloudflare/enabled")]
+    [Authorize(Policy = Permissions.AiGatewayCredentialsManage)]
+    public async Task<IActionResult> SetCloudflareEnabled([FromBody] ToggleInput input, CancellationToken token)
+    {
+        var setting = await _db.AiGatewaySettings.FindAsync([1], token);
+        if (setting == null)
+        {
+            setting = new AiGatewaySetting { Id = 1 };
+            _db.AiGatewaySettings.Add(setting);
+        }
+
+        setting.CloudflareEnabled = input.Enabled;
+        await _db.SaveChangesAsync(token);
+        _cloudflareConfig.InvalidateCache();
+        return Ok(new { enabled = setting.CloudflareEnabled });
+    }
 
     public sealed record CredentialInput([Required] string Name, [Required] string ProjectId,
         [Required] string ApiKey, bool IsPaidVerified);
@@ -276,6 +374,7 @@ public sealed class AiGatewayAdminController : ControllerBase
         var total = await voice.CountAsync(token);
         var local = await voice.CountAsync(x => x.Source == "local", token);
         var history = await voice.CountAsync(x => x.Source == "history", token);
+        var semantic = await voice.CountAsync(x => x.Source == "semantic", token);
         var cloud = await voice.CountAsync(x => x.Source == "cloud", token);
         var confirmed = await voice.CountAsync(x => x.ConfirmedAt != null, token);
         var corrected = await voice.CountAsync(x => x.WasCorrected == true, token);
@@ -289,11 +388,13 @@ public sealed class AiGatewayAdminController : ControllerBase
         var averageCost = sampleCount == 0 ? 0m : await successfulAttempts
             .AverageAsync(x => x.EstimatedCostUsd, token);
         var estimatedAvoided = await voice.CountAsync(x =>
-            (x.Source == "local" || x.Source == "history") && x.ConfirmedAt != null, token);
+            (x.Source == "local" || x.Source == "history" || x.Source == "semantic") && x.ConfirmedAt != null, token);
         var summary = new
         {
             totalVoiceRequests = total,
-            localParserCompletionRate = total == 0 ? 0 : 100d * (local + history) / total,
+            localParserCompletionRate = total == 0 ? 0 : 100d * (local + history + semantic) / total,
+            semanticRequests = semantic,
+            cloudflareCompletionRate = total == 0 ? 0 : 100d * semantic / total,
             historyMatchingAcceptanceRate = confirmedHistory == 0 ? 0 :
                 100d * (confirmedHistory - correctedHistory) / confirmedHistory,
             cloudFallbackRate = total == 0 ? 0 : 100d * cloud / total,
