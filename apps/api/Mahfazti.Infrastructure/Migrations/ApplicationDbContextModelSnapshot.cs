@@ -701,6 +701,23 @@ namespace Mahfazti.Infrastructure.Migrations
                     b.Property<bool>("CloudEnabled")
                         .HasColumnType("bit");
 
+                    b.Property<string>("CloudflareAccountId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("CloudflareChatModel")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<bool>("CloudflareEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("CloudflareEncryptedApiToken")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("CloudflareMaxTokens")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.ToTable("AiGatewaySettings");
