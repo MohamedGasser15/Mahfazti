@@ -82,7 +82,7 @@ public sealed class CloudflareChatCategoryMatcherTests
         Assert.NotNull(match);
         Assert.Equal(2, match!.CategoryId);
         Assert.Equal(1, handler.CallCount);
-        Assert.Contains("@cf/meta/llama-3.1-8b-instruct", handler.LastRequestUri!.ToString());
+        Assert.Contains("@cf/meta/llama-3.1-8b-instruct-fp8-fast", handler.LastRequestUri!.ToString());
 
         using var doc = JsonDocument.Parse(handler.LastRequestBody!);
         Assert.Equal(0.0, doc.RootElement.GetProperty("temperature").GetDouble());
