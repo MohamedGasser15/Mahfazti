@@ -92,6 +92,19 @@ namespace Mahfazti.Core.Services
                 };
                 await _convRepo.CreateAsync(conversation);
                 await _convRepo.SaveAsync();
+
+                var welcomeMessage = request.WelcomeMessage?.Trim();
+                if (!string.IsNullOrWhiteSpace(welcomeMessage) && welcomeMessage.Length <= 500)
+                {
+                    await _msgRepo.CreateAsync(new AiMessage
+                    {
+                        ConversationId = conversation.Id,
+                        Role = "assistant",
+                        Content = welcomeMessage,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                    await _msgRepo.SaveAsync();
+                }
             }
 
             // Save user message
