@@ -25,7 +25,7 @@ Future<String?> showAssistantNameSheet(
       context: context,
       controller: sheetController,
       useRootNavigator: true,
-      platformViewBackdrop: false,
+      platformViewBackdrop: true,
       halfSize: 0.54,
       fullSize: 0.86,
       initialState: GlassSheetState.full,
@@ -38,9 +38,7 @@ Future<String?> showAssistantNameSheet(
       dragIndicatorColor: isDark
           ? Colors.white.withValues(alpha: 0.35)
           : const Color(0x33000000),
-      barrierColor: isDark
-          ? const Color(0x80000000)
-          : const Color(0x33000000),
+      barrierColor: isDark ? const Color(0x80000000) : const Color(0x33000000),
       interactionScale: 1.0,
       stretch: 0,
       enableInteractionGlow: false,
@@ -63,10 +61,16 @@ Future<String?> showAssistantNameSheet(
       ),
       builder: (sheetContext) => Material(
         type: MaterialType.transparency,
-        child: _AssistantNameSheet(
-          isAr: isAr,
-          controller: sheetController,
-          isGlass: true,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            NeoOpaqueSurface(color: sheetColor, topRadius: 38),
+            _AssistantNameSheet(
+              isAr: isAr,
+              controller: sheetController,
+              isGlass: true,
+            ),
+          ],
         ),
       ),
     );
@@ -115,7 +119,7 @@ class _AssistantNameSheetState extends State<_AssistantNameSheet>
   String? _customName() {
     try {
       final name = SharedPrefs.assistantName;
-      return name == 'Mahfazti AI' ? null : name;
+      return name == 'محفوظ' ? null : name;
     } catch (_) {
       return null;
     }
@@ -182,7 +186,7 @@ class _AssistantNameSheetState extends State<_AssistantNameSheet>
     final value = _controller.text.trim();
     await SharedPrefs.setAssistantName(value);
     if (!mounted) return;
-    Navigator.of(context).pop(value.isEmpty ? 'Mahfazti AI' : value);
+    Navigator.of(context).pop(value.isEmpty ? 'محفوظ' : value);
   }
 
   @override
@@ -200,8 +204,9 @@ class _AssistantNameSheetState extends State<_AssistantNameSheet>
     final mediaQuery = MediaQuery.of(context);
     final viewInsets = mediaQuery.viewInsets.bottom;
     final safeBottom = mediaQuery.padding.bottom;
-    final sheetScrollController =
-        widget.isGlass ? ScrollControllerProvider.of(context)?.controller : null;
+    final sheetScrollController = widget.isGlass
+        ? ScrollControllerProvider.of(context)?.controller
+        : null;
 
     final content = SingleChildScrollView(
       controller: sheetScrollController,
@@ -316,7 +321,7 @@ class _AssistantNameSheetState extends State<_AssistantNameSheet>
             GlassTextField(
               controller: _controller,
               focusNode: _focusNode,
-              placeholder: 'Mahfazti AI',
+              placeholder: widget.isAr ? 'محفوظ' : 'Mahfouz',
               height: 52,
               useOwnLayer: true,
               quality: GlassQuality.standard,
@@ -374,8 +379,7 @@ class _AssistantNameSheetState extends State<_AssistantNameSheet>
                 maxLines: 1,
                 textAlign: TextAlign.center,
                 textCapitalization: TextCapitalization.words,
-                keyboardAppearance:
-                    isDark ? Brightness.dark : Brightness.light,
+                keyboardAppearance: isDark ? Brightness.dark : Brightness.light,
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w600,
@@ -389,7 +393,7 @@ class _AssistantNameSheetState extends State<_AssistantNameSheet>
                   focusedBorder: InputBorder.none,
                   isCollapsed: true,
                   contentPadding: const EdgeInsets.symmetric(vertical: 14),
-                  hintText: 'Mahfazti AI',
+                  hintText: widget.isAr ? 'محفوظ' : 'Mahfouz',
                   hintStyle: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w500,
