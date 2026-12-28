@@ -3,21 +3,24 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:flutter/services.dart';
-import 'package:neo_cupertino/neo_cupertino.dart';
 
 import 'package:my_wallet/core/themes/app_icons.dart';
-import 'package:my_wallet/core/widgets/app_back_button.dart';
 import 'package:my_wallet/features/wallet/data/repositories/ai_financial_repository.dart';
-import 'package:my_wallet/features/wallet/presentation/widgets/ask_background.dart';
+import 'package:neo_cupertino/neo_cupertino.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/ask_chat_models.dart';
 import 'package:my_wallet/core/utils/shared_prefs.dart';
-import 'package:my_wallet/features/wallet/presentation/screens/ask_history_screen.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/ask_history_drawer.dart';
 import 'package:my_wallet/features/wallet/presentation/widgets/ask_name_sheet.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/mahfouz_mascot.dart';
 
 /// Full-screen conversation with the assistant.
 class AskChatScreen extends StatefulWidget {
+  final bool embedded;
+  final bool animateWelcome;
   final String? firstName;
   final String? initialPrompt;
   final List<AskMessage>? initialMessages;
@@ -25,6 +28,8 @@ class AskChatScreen extends StatefulWidget {
 
   const AskChatScreen({
     super.key,
+    this.embedded = false,
+    this.animateWelcome = false,
     this.firstName,
     this.initialPrompt,
     this.initialMessages,
@@ -39,95 +44,237 @@ class _AskChatScreenState extends State<AskChatScreen> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   final ScrollController _scroll = ScrollController();
+  final GlobalKey _composerKey = GlobalKey();
+  double _composerHeight = 0;
+  bool _composerMeasureScheduled = false;
   final AiFinancialRepository _aiRepo = AiFinancialRepository();
 
   final List<AskMessage> _messages = [];
+  final TimeOfDay _welcomeTime = TimeOfDay.now();
   late String _assistantName = _readAssistantName();
   late final String _userScope = AskHistoryStore.currentUserScope;
   String? _activeConversationId;
+  String? _pendingWelcomeMessage;
+  int _conversationEpoch = 0;
+  XFile? _selectedPhoto;
 
   String _readAssistantName() {
     try {
       return SharedPrefs.assistantName;
     } catch (_) {
-      return 'Mahfazti AI';
+      return 'محفوظ';
     }
   }
 
   bool? _liked;
+  bool _showDislikeReasons = false;
+  Timer? _feedbackScrollTimer;
   bool _copied = false;
   Timer? _copiedTimer;
   bool _isTyping = false;
   bool _showFollowUps = false;
+  bool _welcomeTyping = false;
+  Timer? _welcomeTimer;
 
   Timer? _streamTimer;
   String _pendingReply = '';
   int _streamIndex = 0;
 
+  bool _historyOpen = false;
+  bool _inputFocused = false;
+  bool _isActivelyTyping = false;
+  bool _isStreamingReply = false;
+  bool _ignoreTextChange = false;
+  String _lastInputText = '';
+  Timer? _typingIdleTimer;
+  MahfouzMood? _transientMood;
+  Timer? _transientMoodTimer;
+
   bool get _isAr => Localizations.localeOf(context).languageCode == 'ar';
+  String get _displayName =>
+      !_isAr && _assistantName == 'محفوظ' ? 'Mahfouz' : _assistantName;
+
+  String _welcomeText() {
+    final greeting = widget.firstName == null
+        ? context.l10n.heyThere
+        : (_isAr ? 'أهلاً ${widget.firstName}.' : 'Hey ${widget.firstName}.');
+    return _isAr
+        ? '$greeting أنا $_displayName، مساعدك المالي. اسألني عن مصاريفك أو حساباتك.'
+        : '$greeting I’m $_displayName, your money assistant. Ask me about your spending or accounts.';
+  }
+
+  void _triggerMascotMood(MahfouzMood mood, Duration duration) {
+    if (!mounted) return;
+    if (_transientMood != null &&
+        mahfouzMoodPriority(mood) < mahfouzMoodPriority(_transientMood!)) {
+      return;
+    }
+    _transientMoodTimer?.cancel();
+    setState(() => _transientMood = mood);
+    _transientMoodTimer = Timer(duration, () {
+      if (!mounted) return;
+      setState(() => _transientMood = null);
+    });
+  }
+
+  void _onFocusChanged() {
+    final focused = _focusNode.hasFocus;
+    if (_inputFocused == focused) return;
+    if (!focused) {
+      _typingIdleTimer?.cancel();
+      if (mounted) {
+        setState(() {
+          _inputFocused = false;
+          _isActivelyTyping = false;
+        });
+      }
+      return;
+    }
+    if (mounted) {
+      setState(() => _inputFocused = true);
+    }
+  }
+
+  void _onInputTextChanged() {
+    final nextText = _controller.text;
+    if (_ignoreTextChange) {
+      _lastInputText = nextText;
+      return;
+    }
+    if (nextText == _lastInputText) return;
+    _lastInputText = nextText;
+
+    if (!_focusNode.hasFocus) return;
+
+    if (nextText.isEmpty) {
+      _typingIdleTimer?.cancel();
+      if (_isActivelyTyping && mounted) {
+        setState(() => _isActivelyTyping = false);
+      }
+      return;
+    }
+
+    if (!_isActivelyTyping && mounted) {
+      setState(() => _isActivelyTyping = true);
+    }
+    _typingIdleTimer?.cancel();
+    _typingIdleTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted && _isActivelyTyping) {
+        setState(() => _isActivelyTyping = false);
+      }
+    });
+  }
+
+  void _setControllerTextSilently(String value) {
+    _ignoreTextChange = true;
+    _controller.text = value;
+    _lastInputText = value;
+    _ignoreTextChange = false;
+  }
+
+  void _clearControllerSilently() {
+    _ignoreTextChange = true;
+    _controller.clear();
+    _lastInputText = '';
+    _ignoreTextChange = false;
+    _typingIdleTimer?.cancel();
+    _isActivelyTyping = false;
+  }
+
+  Future<void> _pickPhoto(ImageSource source) async {
+    final ar = _isAr;
+    try {
+      final image = await ImagePicker().pickImage(
+        source: source,
+        imageQuality: 85,
+      );
+      if (mounted && image != null) {
+        setState(() => _selectedPhoto = image);
+        _triggerMascotMood(
+          MahfouzMood.photoAdded,
+          const Duration(milliseconds: 850),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        _triggerMascotMood(
+          MahfouzMood.error,
+          const Duration(milliseconds: 1000),
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              ar
+                  ? 'تعذر فتح الصور أو الكاميرا.'
+                  : 'Could not open photos or camera.',
+            ),
+          ),
+        );
+      }
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _activeConversationId = widget.conversationId;
+    _focusNode.addListener(_onFocusChanged);
+    _controller.addListener(_onInputTextChanged);
+    if (widget.animateWelcome) {
+      _welcomeTyping = true;
+      _welcomeTimer = Timer(const Duration(milliseconds: 1100), () {
+        if (mounted) setState(() => _welcomeTyping = false);
+      });
+    }
 
     if (widget.initialMessages != null && widget.initialMessages!.isNotEmpty) {
       _messages.addAll(widget.initialMessages!);
+      if (widget.conversationId == null && _messages.first.isWelcome) {
+        _pendingWelcomeMessage = _messages.first.text;
+      }
       if (widget.conversationId != null &&
           widget.initialMessages!.length <= 1) {
         _loadRemoteMessages(widget.conversationId!);
       }
     } else if (widget.conversationId != null) {
       _loadRemoteMessages(widget.conversationId!);
-    } else if (widget.initialPrompt == null) {
-      // Reopen last active conversation for the current user if returning to chat
-      final active = AskHistoryStore.getActiveConversation();
-      if (active != null && active.messages.isNotEmpty) {
-        _activeConversationId = active.id;
-        _messages.addAll(active.messages);
-        if (active.id != null && active.messages.length <= 1) {
-          _loadRemoteMessages(active.id!);
-        }
-      } else {
-        AskHistoryStore.loadLocalCache(expectedUserScope: _userScope).then((_) {
-          if (!mounted ||
-              _userScope != AskHistoryStore.currentUserScope ||
-              _messages.isNotEmpty) {
-            return;
-          }
-          final loadedActive = AskHistoryStore.getActiveConversation();
-          if (loadedActive != null && loadedActive.messages.isNotEmpty) {
-            setState(() {
-              _activeConversationId = loadedActive.id;
-              _messages.addAll(loadedActive.messages);
-              if (!_messages.last.isUser) {
-                _showFollowUps = true;
-              }
-            });
-            if (loadedActive.id != null && loadedActive.messages.length <= 1) {
-              _loadRemoteMessages(loadedActive.id!);
-            }
-          }
-        });
-      }
     }
+    // Note: intentionally start a fresh new conversation on app relaunch
+    // instead of auto-reloading the last active chat. Previous chats remain
+    // accessible from the History drawer, and in-session tab switches stay
+    // preserved via AskTab's AutomaticKeepAliveClientMixin.
 
     if (widget.initialPrompt != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _controller.text = widget.initialPrompt!;
+        _setControllerTextSilently(widget.initialPrompt!);
         _send();
       });
     } else if (_messages.isNotEmpty && !_messages.last.isUser) {
       _showFollowUps = true;
     }
+
+    if (widget.animateWelcome ||
+        (widget.initialPrompt == null && _messages.isEmpty)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _triggerMascotMood(
+          MahfouzMood.greeting,
+          const Duration(milliseconds: 1750),
+        );
+      });
+    }
   }
 
   Future<void> _loadRemoteMessages(String convId) async {
+    final epoch = _conversationEpoch;
     setState(() => _isTyping = true);
     try {
       final remoteMsgs = await _aiRepo.getMessages(convId);
-      if (remoteMsgs.isNotEmpty && mounted) {
+      if (remoteMsgs.isNotEmpty &&
+          mounted &&
+          epoch == _conversationEpoch &&
+          _activeConversationId == convId) {
         setState(() {
           _messages.clear();
           for (final m in remoteMsgs) {
@@ -142,7 +289,11 @@ class _AskChatScreenState extends State<AskChatScreen> {
       }
     } catch (_) {
     } finally {
-      if (mounted) setState(() => _isTyping = false);
+      if (mounted &&
+          epoch == _conversationEpoch &&
+          _activeConversationId == convId) {
+        setState(() => _isTyping = false);
+      }
     }
   }
 
@@ -178,11 +329,32 @@ class _AskChatScreenState extends State<AskChatScreen> {
     }
     _saveToHistoryStore();
     _streamTimer?.cancel();
+    _welcomeTimer?.cancel();
     _copiedTimer?.cancel();
+    _feedbackScrollTimer?.cancel();
+    _typingIdleTimer?.cancel();
+    _transientMoodTimer?.cancel();
+    _focusNode.removeListener(_onFocusChanged);
+    _controller.removeListener(_onInputTextChanged);
     _controller.dispose();
     _focusNode.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _measureComposer() {
+    if (_composerMeasureScheduled) return;
+    _composerMeasureScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _composerMeasureScheduled = false;
+      if (!mounted) return;
+      final box = _composerKey.currentContext?.findRenderObject();
+      if (box is RenderBox &&
+          box.hasSize &&
+          (box.size.height - _composerHeight).abs() > 0.5) {
+        setState(() => _composerHeight = box.size.height);
+      }
+    });
   }
 
   void _scrollToBottom({bool animate = true}) {
@@ -203,43 +375,99 @@ class _AskChatScreenState extends State<AskChatScreen> {
 
   void _startNewChat() {
     _saveToHistoryStore();
+    _conversationEpoch++;
     _activeConversationId = null;
+    _pendingWelcomeMessage = null;
     _streamTimer?.cancel();
     HapticFeedback.selectionClick();
     setState(() {
       _messages.clear();
+      _liked = null;
+      _showDislikeReasons = false;
       _isTyping = false;
+      _isStreamingReply = false;
       _showFollowUps = false;
-      _controller.clear();
+      _clearControllerSilently();
     });
+    _triggerMascotMood(
+      MahfouzMood.greeting,
+      const Duration(milliseconds: 1700),
+    );
   }
 
   Future<void> _openNameSheet() async {
     HapticFeedback.selectionClick();
+    _focusNode.unfocus();
     final name = await showAssistantNameSheet(context, isAr: _isAr);
     if (name != null && mounted) {
       setState(() => _assistantName = name);
+      _triggerMascotMood(
+        MahfouzMood.success,
+        const Duration(milliseconds: 1100),
+      );
     }
   }
 
   Future<void> _openHistory() async {
+    if (_historyOpen) return;
     HapticFeedback.selectionClick();
-    final picked = await Navigator.of(context).push<AskConversation>(
-      MaterialPageRoute<AskConversation>(
-        builder: (_) => AskHistoryScreen(isAr: _isAr),
-      ),
-    );
-    if (picked != null && mounted) _loadConversation(picked);
+    _focusNode.unfocus();
+    _saveToHistoryStore();
+    final isAr = _isAr;
+    setState(() => _historyOpen = true);
+    Object? picked;
+    try {
+      picked = await showGeneralDialog<Object>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: isAr ? 'إغلاق المحادثات' : 'Close chats',
+        barrierColor: Colors.black.withValues(alpha: 0.45),
+        transitionDuration: const Duration(milliseconds: 260),
+        pageBuilder: (dialogContext, _, _) => Align(
+          alignment: isAr ? Alignment.centerRight : Alignment.centerLeft,
+          child: SizedBox(
+            width: math.min(MediaQuery.sizeOf(dialogContext).width * 0.82, 370),
+            height: double.infinity,
+            child: AskHistoryDrawer(isAr: isAr),
+          ),
+        ),
+        transitionBuilder: (_, animation, _, child) => SlideTransition(
+          position:
+              Tween<Offset>(
+                begin: Offset(isAr ? 1 : -1, 0),
+                end: Offset.zero,
+              ).animate(
+                CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+              ),
+          child: child,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _historyOpen = false);
+    }
+    if (!mounted) return;
+    if (picked is AskConversation) _loadConversation(picked);
+    if (picked == AskHistoryAction.newChat) _startNewChat();
   }
 
   void _loadConversation(AskConversation conversation) {
+    _conversationEpoch++;
     _activeConversationId = conversation.id;
+    _pendingWelcomeMessage =
+        conversation.id == null &&
+            conversation.messages.isNotEmpty &&
+            conversation.messages.first.isWelcome
+        ? conversation.messages.first.text
+        : null;
     _streamTimer?.cancel();
     setState(() {
       _messages
         ..clear()
         ..addAll(conversation.messages);
+      _liked = null;
+      _showDislikeReasons = false;
       _isTyping = false;
+      _isStreamingReply = false;
       _showFollowUps =
           conversation.messages.isNotEmpty &&
           !conversation.messages.last.isUser;
@@ -253,14 +481,34 @@ class _AskChatScreenState extends State<AskChatScreen> {
 
   Future<void> _send() async {
     final text = _controller.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty || _isTyping || _isStreamingReply) return;
+    final epoch = _conversationEpoch;
+    final newWelcome = _messages.isEmpty && _activeConversationId == null
+        ? _welcomeText()
+        : null;
+    if (newWelcome != null) _pendingWelcomeMessage = newWelcome;
+    final welcomeMessage = _activeConversationId == null
+        ? _pendingWelcomeMessage
+        : null;
 
     HapticFeedback.selectionClick();
     _streamTimer?.cancel();
+    if (_transientMood == MahfouzMood.greeting) {
+      _transientMoodTimer?.cancel();
+      _transientMood = null;
+    }
     setState(() {
+      if (newWelcome != null) {
+        _messages.add(
+          AskMessage(text: newWelcome, isUser: false, isWelcome: true),
+        );
+      }
       _messages.add(AskMessage(text: text, isUser: true));
-      _controller.clear();
+      _clearControllerSilently();
+      _liked = null;
+      _showDislikeReasons = false;
       _isTyping = true;
+      _isStreamingReply = false;
       _showFollowUps = false;
     });
     _scrollToBottom();
@@ -270,10 +518,12 @@ class _AskChatScreenState extends State<AskChatScreen> {
         text,
         conversationId: _activeConversationId,
         language: _isAr ? 'ar' : 'en',
+        welcomeMessage: welcomeMessage,
       );
+      if (!mounted || epoch != _conversationEpoch) return;
       _activeConversationId = response.conversationId;
+      _pendingWelcomeMessage = null;
 
-      if (!mounted) return;
       setState(() {
         _isTyping = false;
         _messages.add(const AskMessage(text: '', isUser: false));
@@ -281,10 +531,11 @@ class _AskChatScreenState extends State<AskChatScreen> {
       _scrollToBottom();
       _streamReply(response.reply);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || epoch != _conversationEpoch) return;
       final cleanMsg = e.toString().replaceAll('Exception: ', '');
       setState(() {
         _isTyping = false;
+        _isStreamingReply = false;
         _messages.add(
           AskMessage(
             text: _isAr
@@ -294,6 +545,7 @@ class _AskChatScreenState extends State<AskChatScreen> {
           ),
         );
       });
+      _triggerMascotMood(MahfouzMood.error, const Duration(milliseconds: 1100));
       _scrollToBottom();
       _saveToHistoryStore();
     }
@@ -303,6 +555,9 @@ class _AskChatScreenState extends State<AskChatScreen> {
     _streamTimer?.cancel();
     _pendingReply = text;
     _streamIndex = 0;
+    if (mounted && !_isStreamingReply) {
+      setState(() => _isStreamingReply = true);
+    }
 
     _streamTimer = Timer.periodic(const Duration(milliseconds: 16), (timer) {
       if (!mounted) {
@@ -317,8 +572,13 @@ class _AskChatScreenState extends State<AskChatScreen> {
             text: _pendingReply,
             isUser: false,
           );
+          _isStreamingReply = false;
           _showFollowUps = true;
         });
+        _triggerMascotMood(
+          MahfouzMood.success,
+          const Duration(milliseconds: 850),
+        );
         _saveToHistoryStore();
         _scrollToBottom();
         return;
@@ -494,81 +754,138 @@ class _AskChatScreenState extends State<AskChatScreen> {
     final isAr = _isAr;
     final isIOS = Platform.isIOS;
 
-    final bg = isDark ? const Color(0xFF09090B) : const Color(0xFFF8F8FA);
+    final bg = isDark ? const Color(0xFF1B1B1F) : const Color(0xFFF8F8FA);
     final textPrimary = isDark ? Colors.white : const Color(0xFF09090B);
     final textMuted = isDark
-        ? const Color(0xFFA1A1AA)
+        ? const Color(0xFFB4B4BC)
         : const Color(0xFF71717A);
     final textSecondary = isDark
         ? const Color(0xFFB4B4BC)
         : const Color(0xFF52525B);
-    final border = isDark ? const Color(0xFF27272A) : const Color(0xFFE4E4E7);
-    final card = isDark ? const Color(0xFF141418) : Colors.white;
+    final border = isDark ? const Color(0xFF3A3A40) : const Color(0xFFE4E4E7);
+    final card = isDark ? const Color(0xFF2A2A30) : Colors.white;
 
-    final keyboardInset = MediaQuery.of(context).viewInsets.bottom;
-    final bottomClearance = 20.0 + math.max<double>(keyboardInset, 16.0);
+    final media = MediaQuery.of(context);
+    // Transient iOS keyboard metrics can exceed the available Flutter viewport.
+    final keyboardInset = math.min(
+      media.viewInsets.bottom,
+      media.size.height * 0.55,
+    );
+    // Keep the composer above the floating navigation while the keyboard
+    // animates away, including intermediate non-zero inset values.
+    final restingClearance = widget.embedded
+        ? 78.0 + media.viewPadding.bottom
+        : 36.0;
+    final bottomClearance = _historyOpen
+        ? restingClearance
+        : math.max(restingClearance, keyboardInset + 12);
+    final historyComposerOffset = widget.embedded
+        ? math.max(0.0, restingClearance - media.viewPadding.bottom - 10)
+        : 0.0;
+    final listBottomPadding =
+        (_composerHeight > 0 ? _composerHeight : bottomClearance + 72) + 16;
+    _measureComposer();
 
-    final greeting = widget.firstName == null
-        ? (context.l10n.heyThere)
-        : (isAr ? 'أهلاً ${widget.firstName}.' : 'Hey ${widget.firstName}.');
+    final greeting = _welcomeText();
 
     return Scaffold(
       backgroundColor: bg,
       resizeToAvoidBottomInset: false,
       body: Stack(
         children: [
-          Positioned.fill(child: AskBackground(isDark: isDark)),
           SafeArea(
             bottom: false,
-            child: Column(
-              children: [
-                _buildHeader(
-                  isDark: isDark,
-                  isAr: isAr,
-                  isIOS: isIOS,
-                  textPrimary: textPrimary,
-                  textMuted: textMuted,
-                  border: border,
-                  card: card,
-                ),
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => _focusNode.unfocus(),
-                    child: _messages.isEmpty
-                        ? _buildEmpty(
-                            isDark: isDark,
-                            isAr: isAr,
-                            greeting: greeting,
-                            textPrimary: textPrimary,
-                            textSecondary: textSecondary,
-                            textMuted: textMuted,
-                            border: border,
-                            card: card,
-                            bottomClearance: bottomClearance,
-                          )
-                        : _buildChat(
-                            isDark: isDark,
-                            isAr: isAr,
-                            isIOS: isIOS,
-                            textPrimary: textPrimary,
-                            textMuted: textMuted,
-                            border: border,
-                            card: card,
-                            bottomClearance: bottomClearance,
-                          ),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _focusNode.unfocus(),
+              child: _messages.isEmpty
+                  ? _buildEmpty(
+                      isDark: isDark,
+                      isAr: isAr,
+                      greeting: greeting,
+                      textPrimary: textPrimary,
+                      textSecondary: textSecondary,
+                      textMuted: textMuted,
+                      border: border,
+                      card: card,
+                      bottomPadding: listBottomPadding,
+                    )
+                  : _buildChat(
+                      isDark: isDark,
+                      isAr: isAr,
+                      isIOS: isIOS,
+                      textPrimary: textPrimary,
+                      textMuted: textMuted,
+                      border: border,
+                      card: card,
+                      bottomPadding: listBottomPadding,
+                    ),
+            ),
+          ),
+          AnimatedPositioned(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            left: 0,
+            right: 0,
+            bottom: _historyOpen ? -historyComposerOffset : 0,
+            child: NotificationListener<SizeChangedLayoutNotification>(
+              onNotification: (_) {
+                _measureComposer();
+                return false;
+              },
+              child: SizeChangedLayoutNotifier(
+                child: KeyedSubtree(
+                  key: _composerKey,
+                  child: _buildComposer(
+                    isDark: isDark,
+                    isAr: isAr,
+                    isIOS: isIOS,
+                    textPrimary: textPrimary,
+                    textMuted: textMuted,
+                    border: border,
+                    bottomClearance: bottomClearance,
                   ),
                 ),
-                _buildComposer(
-                  isDark: isDark,
-                  isAr: isAr,
-                  isIOS: isIOS,
-                  textPrimary: textPrimary,
-                  textMuted: textMuted,
-                  border: border,
-                  bottomClearance: bottomClearance,
+              ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: Container(
+                height: media.padding.top + 132,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      bg,
+                      bg.withValues(alpha: 0.85),
+                      bg.withValues(alpha: 0),
+                    ],
+                    stops: const [0.22, 0.56, 1.0],
+                  ),
                 ),
-              ],
+              ),
+            ),
+          ),
+          Positioned(
+            top: media.padding.top,
+            left: 0,
+            right: 0,
+            child: _buildHeader(
+              isDark: isDark,
+              isAr: isAr,
+              isIOS: isIOS,
+              textPrimary: textPrimary,
+              textMuted: textMuted,
+              border: border,
+              card: card,
+              keyboardOpen: keyboardInset > 80,
             ),
           ),
         ],
@@ -584,121 +901,118 @@ class _AskChatScreenState extends State<AskChatScreen> {
     required Color textMuted,
     required Color border,
     required Color card,
+    required bool keyboardOpen,
   }) {
+    final mascotMood = resolveMahfouzMood(
+      isFocusedOrKeyboardOpen: _inputFocused || keyboardOpen,
+      isActivelyTyping: _isActivelyTyping,
+      isThinking: _isTyping,
+      isReplying: _isStreamingReply,
+      transientMood: _transientMood,
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (isIOS)
-            const AppGlassBackButton()
-          else
-            _HeaderButton(
-              icon: appBackIcon(isIOS: false, isRtl: isAr),
-              onTap: () => Navigator.maybePop(context),
-              border: border,
-              card: card,
-              color: textPrimary,
-            ),
-          const SizedBox(width: 8),
+          _HeaderButton(
+            icon: Icons.menu_rounded,
+            onTap: _openHistory,
+            border: border,
+            card: card,
+            color: textPrimary,
+          ),
           Expanded(
-            child: Tooltip(
-              message: context.l10n.nameYourAssistant,
-              child: GestureDetector(
-                key: const Key('chat_rename_assistant_button'),
-                behavior: HitTestBehavior.opaque,
-                onTap: _openNameSheet,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        _assistantName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.3,
-                          color: textPrimary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                    Icon(Icons.edit_rounded, size: 14, color: textMuted),
-                  ],
+            child: Column(
+              children: [
+                MahfouzMascot(
+                  mood: mascotMood,
+                  size: 84,
+                  isRtl: isAr,
+                  interactive: true,
                 ),
-              ),
+                const SizedBox(height: 2),
+                GestureDetector(
+                  key: const Key('chat_rename_assistant_button'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: isIOS ? null : _openNameSheet,
+                  child: isIOS
+                      ? LayoutBuilder(
+                          builder: (context, constraints) {
+                            final painter = TextPainter(
+                              text: TextSpan(
+                                text: _displayName,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              textDirection: Directionality.of(context),
+                              textScaler: MediaQuery.textScalerOf(context),
+                              maxLines: 1,
+                            )..layout();
+                            final width = math.min(
+                              math.max(painter.width + 40, 72.0),
+                              constraints.maxWidth,
+                            );
+                            painter.dispose();
+                            return GestureDetector(
+                              onTap: _openNameSheet,
+                              child: Semantics(
+                                button: true,
+                                label: _displayName,
+                                child: LiquidGlassContainer(
+                                  width: width,
+                                  height: 36,
+                                  shape: const LiquidGlassShape.capsule(),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    _displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: textPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        )
+                      : Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: card,
+                            borderRadius: BorderRadius.circular(30),
+                            border: Border.all(color: border),
+                          ),
+                          child: Text(
+                            _displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: textPrimary,
+                            ),
+                          ),
+                        ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 8),
-          if (isIOS)
-            GlassButton.custom(
-              height: 44,
-              shape: const LiquidRoundedRectangle(borderRadius: 22),
-              useOwnLayer: true,
-              quality: GlassQuality.premium,
-              canRequestFocus: false,
-              excludeFromSemantics: true,
-              stretch: 0.35,
-              settings: isDark
-                  ? LiquidGlassSettings.ios27Dark
-                  : LiquidGlassSettings.ios27Light,
-              onTap: () {},
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _openHistory,
-                    child: Container(
-                      height: 44,
-                      padding: const EdgeInsets.only(left: 14, right: 10),
-                      color: Colors.transparent,
-                      child: Center(
-                        child: Icon(
-                          AppIcons.clock(isIOS: true),
-                          size: 20,
-                          color: textPrimary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _startNewChat,
-                    child: Container(
-                      height: 44,
-                      padding: const EdgeInsets.only(left: 10, right: 14),
-                      color: Colors.transparent,
-                      child: Center(
-                        child: Icon(
-                          AppIcons.add(isIOS: true),
-                          size: 20,
-                          color: textPrimary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else ...[
-            _HeaderButton(
-              icon: AppIcons.clock(isIOS: false),
-              onTap: _openHistory,
-              border: border,
-              card: card,
-              color: textMuted,
-            ),
-            const SizedBox(width: 8),
-            _HeaderButton(
-              icon: AppIcons.add(isIOS: false),
-              onTap: _startNewChat,
-              border: border,
-              card: card,
-              color: textMuted,
-            ),
-          ],
+          _HeaderButton(
+            icon: Icons.edit_note_rounded,
+            onTap: _startNewChat,
+            border: border,
+            card: card,
+            color: textPrimary,
+          ),
         ],
       ),
     );
@@ -713,56 +1027,52 @@ class _AskChatScreenState extends State<AskChatScreen> {
     required Color textMuted,
     required Color border,
     required Color card,
-    required double bottomClearance,
+    required double bottomPadding,
   }) {
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(28, 0, 28, bottomClearance + 92),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: math.max(
-              0,
-              constraints.maxHeight - (bottomClearance + 92),
-            ),
+    return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
+      ),
+      padding: EdgeInsets.fromLTRB(20, 154, 20, bottomPadding),
+      children: [
+        Center(
+          child: Text(
+            '${isAr ? 'اليوم' : 'Today'} ${MaterialLocalizations.of(context).formatTimeOfDay(_welcomeTime)}',
+            style: TextStyle(color: textMuted, fontSize: 13),
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              const SizedBox(height: 104),
-              AskLogo(size: 64, isDark: isDark),
-              const SizedBox(height: 14),
-              Text(
-                _assistantName,
-                style: TextStyle(fontSize: 13, color: textMuted),
+        ),
+        const SizedBox(height: 18),
+        if (_welcomeTyping)
+          _TypingBubble(
+            isDark: isDark,
+            isIOS: Platform.isIOS,
+            border: border,
+            card: card,
+            textMuted: textMuted,
+          )
+        else
+          Align(
+            alignment: isAr ? Alignment.centerRight : Alignment.centerLeft,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF303036)
+                    : const Color(0xFFEEEEF1),
+                borderRadius: BorderRadius.circular(22),
               ),
-              const SizedBox(height: 8),
-              Text(
+              child: Text(
                 greeting,
-                textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 26,
-                  height: 1.2,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.6,
+                  fontSize: 16,
+                  height: 1.45,
                   color: textPrimary,
                 ),
               ),
-              const SizedBox(height: 12),
-              Text(
-                context.l10n.askMeAnythingAboutYourMoney,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 15.5,
-                  height: 1.5,
-                  color: textSecondary,
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+      ],
     );
   }
 
@@ -774,14 +1084,17 @@ class _AskChatScreenState extends State<AskChatScreen> {
     required Color textMuted,
     required Color border,
     required Color card,
-    required double bottomClearance,
+    required double bottomPadding,
   }) {
     final followUps = _getDynamicFollowUps(isAr);
 
     return ListView(
       controller: _scroll,
-      physics: const BouncingScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(20, 8, 20, bottomClearance + 92),
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
+      ),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: EdgeInsets.fromLTRB(20, 144, 20, bottomPadding),
       children: [
         for (final message in _messages)
           _ChatBubble(
@@ -833,7 +1146,10 @@ class _AskChatScreenState extends State<AskChatScreen> {
             ],
           ),
         ],
-        if (!_isTyping && _messages.isNotEmpty && !_messages.last.isUser) ...[
+        if (!_isTyping &&
+            !_isStreamingReply &&
+            _messages.isNotEmpty &&
+            !_messages.last.isUser) ...[
           const SizedBox(height: 14),
           Row(
             children: [
@@ -847,30 +1163,127 @@ class _AskChatScreenState extends State<AskChatScreen> {
               ),
               const SizedBox(width: 12),
               Text(
-                context.l10n.helpful,
+                _liked == null
+                    ? context.l10n.helpful
+                    : (isAr ? 'شكرًا' : 'Thanks'),
                 style: TextStyle(fontSize: 13, color: textMuted),
               ),
               const SizedBox(width: 8),
               _ActionIcon(
+                key: const Key('chat_feedback_like'),
                 icon: AppIcons.thumbUp(isIOS: isIOS),
                 active: _liked == true,
                 color: textMuted,
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  setState(() => _liked = _liked == true ? null : true);
+                  final nextLiked = _liked == true ? null : true;
+                  _feedbackScrollTimer?.cancel();
+                  setState(() {
+                    _liked = nextLiked;
+                    _showDislikeReasons = false;
+                  });
+                  if (nextLiked == true) {
+                    _triggerMascotMood(
+                      MahfouzMood.success,
+                      const Duration(milliseconds: 1100),
+                    );
+                  }
                 },
               ),
               const SizedBox(width: 4),
               _ActionIcon(
+                key: const Key('chat_feedback_dislike'),
                 icon: AppIcons.thumbDown(isIOS: isIOS),
                 active: _liked == false,
                 color: textMuted,
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  setState(() => _liked = _liked == false ? null : false);
+                  final nextLiked = _liked == false ? null : false;
+                  _feedbackScrollTimer?.cancel();
+                  setState(() {
+                    _liked = nextLiked;
+                    _showDislikeReasons = nextLiked == false;
+                  });
+                  if (_showDislikeReasons) {
+                    _feedbackScrollTimer = Timer(
+                      const Duration(milliseconds: 230),
+                      () {
+                        if (mounted && _showDislikeReasons) _scrollToBottom();
+                      },
+                    );
+                  }
                 },
               ),
             ],
+          ),
+          AnimatedSize(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: _showDislikeReasons
+                ? Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(6, 8, 6, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isAr ? 'إيه اللي مكنش مظبوط؟' : 'What went wrong?',
+                          style: TextStyle(color: textMuted, fontSize: 13),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 7,
+                          runSpacing: 7,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            for (final reason
+                                in (isAr
+                                    ? [
+                                        'أرقام غلط',
+                                        'مفهمش سؤالي',
+                                        'الرد مش مفيد',
+                                        'أسلوب الرد',
+                                        'سبب آخر',
+                                      ]
+                                    : [
+                                        'Wrong numbers',
+                                        'Missed my question',
+                                        'Not helpful',
+                                        'The tone',
+                                        'Other',
+                                      ]))
+                              _FeedbackReasonChip(
+                                label: reason,
+                                isDark: isDark,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _showDislikeReasons = false);
+                                },
+                              ),
+                            CupertinoButton(
+                              key: const Key('chat_feedback_skip'),
+                              minimumSize: const Size(44, 36),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _showDislikeReasons = false),
+                              child: Text(
+                                isAr ? 'تخطي' : 'Skip',
+                                style: TextStyle(
+                                  color: textMuted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  )
+                : const SizedBox.shrink(),
           ),
         ],
       ],
@@ -886,6 +1299,7 @@ class _AskChatScreenState extends State<AskChatScreen> {
     Clipboard.setData(ClipboardData(text: reply.text));
     HapticFeedback.selectionClick();
     setState(() => _copied = true);
+    _triggerMascotMood(MahfouzMood.success, const Duration(milliseconds: 1000));
     _copiedTimer?.cancel();
     _copiedTimer = Timer(const Duration(milliseconds: 1600), () {
       if (mounted) setState(() => _copied = false);
@@ -901,18 +1315,52 @@ class _AskChatScreenState extends State<AskChatScreen> {
     required Color border,
     required double bottomClearance,
   }) {
-    final surface = isDark ? const Color(0xFF141418) : Colors.white;
+    final surface = isDark ? const Color(0xFF2A2A30) : Colors.white;
     final borderColor = border;
 
     final inputContent = Row(
+      textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
+        NeoSingleTapContextMenu(
+          isDark: isDark,
+          actions: [
+            NeoContextMenuAction(
+              id: 'photos',
+              title: isAr ? 'الصور' : 'Photos',
+              iconSystemName: 'photo.on.rectangle',
+              icon: CupertinoIcons.photo_on_rectangle,
+            ),
+            NeoContextMenuAction(
+              id: 'camera',
+              title: isAr ? 'الكاميرا' : 'Camera',
+              iconSystemName: 'camera',
+              icon: CupertinoIcons.camera,
+            ),
+          ],
+          onSelected: (action) {
+            if (action == 'photos') _pickPhoto(ImageSource.gallery);
+            if (action == 'camera') _pickPhoto(ImageSource.camera);
+          },
+          child: Semantics(
+            label: isAr ? 'إضافة صورة' : 'Add photo',
+            button: true,
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: Icon(CupertinoIcons.add, color: textPrimary, size: 25),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.only(top: 3, bottom: 5),
             child: TextField(
+              key: const Key('ask_chat_input'),
               controller: _controller,
               focusNode: _focusNode,
+              textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
               minLines: 1,
               maxLines: 4,
               textInputAction: TextInputAction.send,
@@ -936,11 +1384,22 @@ class _AskChatScreenState extends State<AskChatScreen> {
                 disabledBorder: InputBorder.none,
                 isCollapsed: true,
                 contentPadding: EdgeInsets.zero,
-                hintText: context.l10n.sayAnything,
-                hintStyle: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w400,
-                  color: textMuted,
+                hint: SizedBox(
+                  width: double.infinity,
+                  child: Text(
+                    isAr
+                        ? 'اسأل $_displayName عن مصاريفك وحساباتك...'
+                        : 'Ask $_displayName about your spending and accounts...',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      height: 1.35,
+                      fontWeight: FontWeight.w400,
+                      color: textMuted,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -950,14 +1409,17 @@ class _AskChatScreenState extends State<AskChatScreen> {
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: _controller,
           builder: (context, value, _) {
-            final hasText = value.text.trim().isNotEmpty;
+            final hasText =
+                value.text.trim().isNotEmpty &&
+                !_isTyping &&
+                !_isStreamingReply;
             return GestureDetector(
               onTap: hasText ? _send : null,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
                 curve: Curves.easeOut,
-                width: 34,
-                height: 34,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
                   color: hasText
                       ? textPrimary
@@ -984,21 +1446,73 @@ class _AskChatScreenState extends State<AskChatScreen> {
 
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 8, 16, bottomClearance),
-      child: Container(
-        decoration: BoxDecoration(
-          color: surface,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: borderColor, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_selectedPhoto != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.file(
+                      File(_selectedPhoto!.path),
+                      width: 48,
+                      height: 48,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      isAr
+                          ? 'معاينة فقط — إرسال الصور قريبًا'
+                          : 'Preview only — image sending coming soon',
+                      style: TextStyle(fontSize: 12, color: textMuted),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () {
+                      setState(() => _selectedPhoto = null);
+                      _triggerMascotMood(
+                        MahfouzMood.photoRemoved,
+                        const Duration(milliseconds: 700),
+                      );
+                    },
+                    icon: Icon(Icons.close, color: textMuted),
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-        child: inputContent,
+          isIOS
+              ? LiquidGlassContainer(
+                  shape: const LiquidGlassShape.roundedRectangle(27),
+                  padding: const EdgeInsets.fromLTRB(5, 4, 8, 4),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: inputContent,
+                  ),
+                )
+              : Container(
+                  decoration: BoxDecoration(
+                    color: surface,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: borderColor, width: 1),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: isDark ? 0.35 : 0.08,
+                        ),
+                        blurRadius: 24,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+                  child: inputContent,
+                ),
+        ],
       ),
     );
   }
@@ -1022,6 +1536,34 @@ class _HeaderButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (Platform.isIOS) {
+      final dark = Theme.of(context).brightness == Brightness.dark;
+      final isHistory = icon == Icons.menu_rounded;
+      final label = isHistory
+          ? (Localizations.localeOf(context).languageCode == 'ar'
+                ? 'المحادثات السابقة'
+                : 'Chat history')
+          : (Localizations.localeOf(context).languageCode == 'ar'
+                ? 'محادثة جديدة'
+                : 'New chat');
+      return NeoNativeGlassButton(
+        symbol: isHistory ? 'line.3.horizontal' : 'square.and.pencil',
+        brightness: dark ? Brightness.dark : Brightness.light,
+        label: label,
+        onPressed: onTap,
+        fallback: GlassButton(
+          width: 44,
+          height: 44,
+          shape: const LiquidOval(),
+          useOwnLayer: true,
+          settings: dark
+              ? LiquidGlassSettings.ios27Dark
+              : LiquidGlassSettings.ios27Light,
+          onTap: onTap,
+          icon: Icon(icon, size: 20, color: color),
+        ),
+      );
+    }
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -1356,6 +1898,7 @@ class _ActionIcon extends StatelessWidget {
   final VoidCallback onTap;
 
   const _ActionIcon({
+    super.key,
     required this.icon,
     required this.active,
     required this.color,
@@ -1367,12 +1910,54 @@ class _ActionIcon extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(6),
+      child: Container(
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(
+          color: active ? color.withValues(alpha: 0.14) : Colors.transparent,
+          shape: BoxShape.circle,
+        ),
         child: Icon(
           icon,
           size: 18,
           color: active ? color : color.withValues(alpha: 0.75),
+        ),
+      ),
+    );
+  }
+}
+
+class _FeedbackReasonChip extends StatelessWidget {
+  const _FeedbackReasonChip({
+    required this.label,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF29292E) : const Color(0xFFEEEEF1),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              color: isDark ? const Color(0xFFE4E4E7) : const Color(0xFF3F3F46),
+            ),
+          ),
         ),
       ),
     );

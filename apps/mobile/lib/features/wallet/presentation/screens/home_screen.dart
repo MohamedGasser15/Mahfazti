@@ -1,8 +1,11 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:my_wallet/core/widgets/native_ios_tab_bar.dart';
 import 'package:my_wallet/core/extensions/context_extensions.dart';
 import 'package:my_wallet/core/utils/navigation_service.dart';
+import 'package:my_wallet/core/utils/shared_prefs.dart';
+import 'package:my_wallet/features/wallet/presentation/widgets/ask_chat_models.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/analytics_screen.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/ask_tab.dart';
 import 'package:my_wallet/features/wallet/presentation/screens/budgets_tab.dart';
@@ -17,8 +20,19 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _currentIndex = 0;
+  late bool _askIntroVisible = _readAskIntroVisible();
+  MethodChannel? _assistantButtonChannel;
   final PageController _pageController = PageController();
   final ValueNotifier<int> _openMonthlyBudgetTrigger = ValueNotifier<int>(0);
+
+  static bool _readAskIntroVisible() {
+    try {
+      final scope = AskHistoryStore.currentUserScope;
+      return !(SharedPrefs.getBoolValue('ask_intro_seen_$scope') ?? false);
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   void dispose() {
@@ -29,7 +43,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _navigateToTab(int index) {
     if (_currentIndex == index) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _currentIndex = index);
+    _assistantButtonChannel?.invokeMethod('setSelected', index == 3);
     if (_pageController.hasClients) {
       _pageController.jumpToPage(index);
     }
@@ -50,7 +66,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final l10n = context.l10n;
 
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-
     final baseTabItems = [
       NativeTabBarItem(
         icon: 'wallet.bifold',
@@ -67,20 +82,17 @@ class _HomeScreenState extends State<HomeScreen> {
         selectedIcon: 'chart.bar.xaxis',
         title: l10n.budgets,
       ),
-      NativeTabBarItem(
-        icon: 'sparkles',
-        selectedIcon: 'sparkles',
-        title: l10n.ask,
-      ),
     ];
     final displayItems = isRtl ? baseTabItems.reversed.toList() : baseTabItems;
-    final activeIndex = isRtl ? 3 - _currentIndex : _currentIndex;
+    final activeIndex = _currentIndex == 3
+        ? -1
+        : (isRtl ? 2 - _currentIndex : _currentIndex);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBody: isIOS,
       resizeToAvoidBottomInset: !isIOS,
-      bottomNavigationBar: isIOS
+      bottomNavigationBar: isIOS || (_currentIndex == 3 && _askIntroVisible)
           ? null
           : _buildAndroidNavigationBar(context, isDarkMode),
       body: Stack(
@@ -101,10 +113,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   openMonthlyBudgetTrigger: _openMonthlyBudgetTrigger,
                 ),
               ),
-              const RepaintBoundary(child: AskTab()),
+              RepaintBoundary(
+                child: AskTab(
+                  onIntroChanged: (visible) {
+                    if (mounted && _askIntroVisible != visible) {
+                      setState(() => _askIntroVisible = visible);
+                    }
+                  },
+                ),
+              ),
             ],
           ),
-          if (isIOS)
+          if (isIOS && !(_currentIndex == 3 && _askIntroVisible))
             ValueListenableBuilder<bool>(
               valueListenable: NavigationService.isModalOpenNotifier,
               builder: (context, isModalOpen, child) {
@@ -117,16 +137,70 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: IgnorePointer(ignoring: isModalOpen, child: child!),
                 );
               },
-              child: NativeIosTabBar(
-                key: ValueKey('tab_bar_${isRtl}_$isDarkMode'),
-                items: displayItems,
-                currentIndex: activeIndex,
-                isDark: isDarkMode,
-                tintColor: isDarkMode ? Colors.white : const Color(0xFF18181B),
-                onTap: (index) {
-                  final targetIndex = isRtl ? (3 - index) : index;
-                  _navigateToTab(targetIndex);
-                },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: NativeIosTabBar(
+                        key: ValueKey('tab_bar_${isRtl}_$isDarkMode'),
+                        items: displayItems,
+                        currentIndex: activeIndex,
+                        isDark: isDarkMode,
+                        tintColor: isDarkMode
+                            ? Colors.white
+                            : const Color(0xFF18181B),
+                        onTap: (index) =>
+                            _navigateToTab(isRtl ? 2 - index : index),
+                      ),
+                    ),
+                    const SizedBox(width: 1),
+                    Transform.translate(
+                      offset: Offset(isRtl ? 10 : -10, 0),
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom: MediaQuery.of(context).viewPadding.bottom > 0
+                              ? 21
+                              : 6,
+                        ),
+                        child: Semantics(
+                          button: true,
+                          selected: _currentIndex == 3,
+                          label: l10n.ask,
+                          child: SizedBox(
+                            width: 64,
+                            height: 64,
+                            child: UiKitView(
+                              key: ValueKey('assistant_button_$isDarkMode'),
+                              viewType: 'com.mahfazti/assistant_button',
+                              creationParams: {
+                                'isDark': isDarkMode,
+                                'isSelected': _currentIndex == 3,
+                              },
+                              creationParamsCodec: const StandardMessageCodec(),
+                              onPlatformViewCreated: (id) {
+                                final channel = MethodChannel(
+                                  'com.mahfazti/assistant_button/$id',
+                                );
+                                _assistantButtonChannel = channel;
+                                channel.setMethodCallHandler((call) async {
+                                  if (call.method == 'onTap' && mounted) {
+                                    HapticFeedback.selectionClick();
+                                    _navigateToTab(3);
+                                  }
+                                });
+                                channel.invokeMethod(
+                                  'setSelected',
+                                  _currentIndex == 3,
+                                );
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
         ],
