@@ -77,7 +77,7 @@ export const UserActionsMenu: React.FC<UserActionsMenuProps> = ({
         className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-all ${
           isOpen
             ? 'border-zinc-950 dark:border-white bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+            : 'border-[var(--mf-border)] bg-zinc-50 hover:bg-zinc-100 dark:bg-[#141418] dark:hover:bg-[var(--mf-hover)] text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white'
         }`}
       >
         <MoreHorizontal className="h-4 w-4" />
@@ -102,7 +102,7 @@ export const UserActionsMenu: React.FC<UserActionsMenuProps> = ({
               exit={{ opacity: 0, scale: 0.95, y: isNearBottom ? 6 : -6 }}
               transition={{ duration: 0.15, ease: 'easeOut' }}
               onClick={(e) => e.stopPropagation()}
-              className={`absolute z-40 w-52 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-1.5 shadow-xl text-zinc-900 dark:text-white ${
+              className={`absolute z-40 w-52 rounded-lg border border-[var(--mf-border)] bg-white dark:bg-[#18181b] p-1.5 shadow-xl text-[var(--mf-text-primary)] ${
                 isNearBottom ? 'bottom-full mb-2' : 'top-full mt-2'
               } ${isAr ? 'left-0' : 'right-0'}`}
             >
@@ -113,7 +113,7 @@ export const UserActionsMenu: React.FC<UserActionsMenuProps> = ({
                   onClose();
                   onViewDetails();
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[var(--mf-hover)] transition-colors"
               >
                 <Eye className="h-4 w-4 text-zinc-500 shrink-0" />
                 <span>{t.users.actionsMenu.viewDetails}</span>
@@ -127,7 +127,7 @@ export const UserActionsMenu: React.FC<UserActionsMenuProps> = ({
                     onClose();
                     onEditUser();
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[var(--mf-hover)] transition-colors"
                 >
                   <Edit2 className="h-4 w-4 text-zinc-500 shrink-0" />
                   <span>{t.users.actionsMenu.editProfile}</span>
@@ -138,7 +138,7 @@ export const UserActionsMenu: React.FC<UserActionsMenuProps> = ({
               <button
                 type="button"
                 onClick={handleCopyEmail}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[var(--mf-hover)] transition-colors"
               >
                 {copiedEmail ? (
                   <Check className="h-4 w-4 text-emerald-500 shrink-0" />
@@ -153,19 +153,19 @@ export const UserActionsMenu: React.FC<UserActionsMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsRoleSubmenuOpen(!isRoleSubmenuOpen)}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors"
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[var(--mf-hover)] transition-colors"
                 >
                   <div className="flex items-center gap-2.5">
                     <Shield className="h-4 w-4 text-zinc-500 shrink-0" />
                     <span>{t.users.actionsMenu.changeRole}</span>
                   </div>
-                  <span className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500">
+                  <span className="text-[10px] font-mono text-[var(--mf-text-muted)]">
                     {user.role}
                   </span>
                 </button>
 
                 {isRoleSubmenuOpen && (
-                  <div className="mt-1 p-1 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 space-y-0.5">
+                  <div className="mt-1 p-1 rounded-xl bg-zinc-50 dark:bg-[#141418] border border-[var(--mf-border)] space-y-0.5">
                     {(['User', 'Admin', 'SuperAdmin'] as const).map((r) => (
                       <button
                         key={r}
@@ -174,7 +174,7 @@ export const UserActionsMenu: React.FC<UserActionsMenuProps> = ({
                         className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
                           user.role === r
                             ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950'
-                            : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-zinc-800'
+                            : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-[var(--mf-hover)]'
                         }`}
                       >
                         <span>{r}</span>
@@ -186,7 +186,7 @@ export const UserActionsMenu: React.FC<UserActionsMenuProps> = ({
               </div>
 
               {/* Divider */}
-              <div className="my-1 border-t border-zinc-100 dark:border-zinc-800/80" />
+              <div className="my-1 border-t border-[var(--mf-border)]" />
 
               {/* Menu Item: Toggle Suspend / Activate */}
               <button

@@ -13,7 +13,7 @@ export const RolesCardsSkeleton: React.FC<RolesCardsSkeletonProps> = ({
       {Array.from({ length: count }).map((_, i) => (
         <Card
           key={i}
-          className="p-5 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 flex flex-col justify-between space-y-4 shadow-2xs animate-pulse"
+          className="p-5 bg-[var(--mf-surface)] border-[var(--mf-border)] flex flex-col justify-between space-y-4 shadow-2xs animate-pulse"
         >
           <div>
             {/* Top Bar: Icon & Type Badge */}
@@ -47,7 +47,7 @@ export const RolesCardsSkeleton: React.FC<RolesCardsSkeletonProps> = ({
             </div>
 
             {/* Permissions section placeholder */}
-            <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800/80">
+            <div className="mt-4 pt-3 border-t border-[var(--mf-border)]">
               <div className="h-2.5 w-24 rounded bg-zinc-200 dark:bg-zinc-800 mb-2.5" />
               <div className="flex flex-wrap gap-1.5">
                 <div className="h-5 w-20 rounded-md bg-zinc-200/70 dark:bg-zinc-800/60" />
@@ -58,7 +58,7 @@ export const RolesCardsSkeleton: React.FC<RolesCardsSkeletonProps> = ({
           </div>
 
           {/* Action buttons matching Cards */}
-          <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between gap-1.5">
+          <div className="pt-3 border-t border-[var(--mf-border)] flex items-center justify-between gap-1.5">
             <div className="h-8 flex-1 rounded-xl bg-zinc-200 dark:bg-zinc-800" />
             <div className="h-8 w-8 rounded-xl bg-zinc-200 dark:bg-zinc-800 shrink-0" />
             <div className="h-8 w-8 rounded-xl bg-zinc-200 dark:bg-zinc-800 shrink-0" />
@@ -79,10 +79,10 @@ export const RolesTableSkeleton: React.FC<RolesTableSkeletonProps> = ({
   isAr = false,
 }) => {
   return (
-    <Card className="p-0 overflow-hidden bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs min-h-[380px]">
+    <Card className="p-0 overflow-hidden bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs min-h-[380px]">
       <div className="overflow-x-auto">
         <table className="w-full text-left rtl:text-right text-xs">
-          <thead className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/50 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+          <thead className="border-b border-[var(--mf-border)] bg-[var(--mf-surface-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--mf-text-secondary)]">
             <tr>
               <th className="py-3.5 px-6">{isAr ? 'الرتبة الإدارية' : 'Role'}</th>
               <th className="py-3.5 px-6">{isAr ? 'النوع والحماية' : 'Type'}</th>
@@ -91,7 +91,7 @@ export const RolesTableSkeleton: React.FC<RolesTableSkeletonProps> = ({
               <th className="py-3.5 px-6 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-200/70 dark:divide-zinc-800/60">
+          <tbody className="divide-y divide-zinc-200/70 dark:divide-[#27272A]">
             {Array.from({ length: count }).map((_, i) => (
               <tr key={i} className="animate-pulse">
                 {/* Role Icon & Info */}

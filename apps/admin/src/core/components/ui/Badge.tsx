@@ -13,21 +13,22 @@ export const Badge: React.FC<BadgeProps> = ({
 }) => {
   const variantStyles = {
     success:
-      'border-emerald-500/40 bg-emerald-50 text-emerald-700 dark:border-emerald-500/50 dark:bg-emerald-950/80 dark:text-emerald-300 shadow-2xs',
+      'border-[#008233]/25 bg-[#00C853]/12 text-[#008233] dark:border-[#00C853]/30 dark:bg-[#00C853]/15 dark:text-[#00C853]',
     danger:
-      'border-rose-500/40 bg-rose-50 text-rose-700 dark:border-rose-500/50 dark:bg-rose-950/80 dark:text-rose-300 shadow-2xs',
+      'border-[#C62828]/25 bg-[#D32F2F]/10 text-[#C62828] dark:border-[#D32F2F]/35 dark:bg-[#D32F2F]/15 dark:text-[#EF5350]',
     warning:
-      'border-amber-500/40 bg-amber-50 text-amber-700 dark:border-amber-500/50 dark:bg-amber-500/20 dark:text-amber-300 shadow-2xs',
-    info: 'border-blue-500/40 bg-blue-50 text-blue-700 dark:border-blue-500/50 dark:bg-blue-950/80 dark:text-blue-300 shadow-2xs',
+      'border-[#735C00]/25 bg-[#FFD600]/20 text-[#735C00] dark:border-[#FFD600]/30 dark:bg-[#FFD600]/12 dark:text-[#FFD600]',
+    info:
+      'border-[#2962FF]/25 bg-[#2962FF]/10 text-[#1D4ED8] dark:border-[#2962FF]/35 dark:bg-[#2962FF]/15 dark:text-[#6690FF]',
     purple:
-      'border-purple-500/30 bg-purple-50 text-purple-700 dark:border-purple-500/50 dark:bg-purple-950/70 dark:text-purple-300 dark:shadow-[0_0_10px_rgba(168,85,247,0.15)] shadow-2xs',
+      'border-[var(--mf-border-strong)] bg-[var(--mf-surface-subtle)] text-[var(--mf-text-primary)]',
     default:
-      'border-zinc-200 bg-zinc-100 text-zinc-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 shadow-2xs',
+      'border-[var(--mf-border)] bg-[var(--mf-surface-subtle)] text-[var(--mf-text-secondary)]',
   };
 
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${variantStyles[variant]} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold leading-4 whitespace-nowrap ${variantStyles[variant]} ${className}`}
     >
       {children}
     </span>

@@ -1,11 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { Activity, CheckCircle2, Zap, Server, Database } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { developerService } from '../services/developerService';
 import type { SystemHealthMetric } from '../types';
-import { Card } from '../../../core/components/ui/Card';
+import { PageHeader } from '../../../core/components/ui/PageHeader';
+import { StatStrip } from '../../../core/components/ui/StatStrip';
 import { Badge } from '../../../core/components/ui/Badge';
+import { DataTableShell } from '../../../core/components/ui/DataTable';
+import { tableClasses } from '../../../core/components/ui/tableClasses';
+import { useLocale } from '../../../core/context/LocaleContext';
 
 export const SystemHealthPage: React.FC = () => {
+  const { isAr } = useLocale();
   const [metrics, setMetrics] = useState<SystemHealthMetric[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -17,124 +22,101 @@ export const SystemHealthPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-white flex items-center gap-2">
-            <Activity className="h-6 w-6 text-emerald-600 dark:text-emerald-500" />
-            System Health & AI Infrastructure
-          </h1>
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            Real-time status of Whisper AI voice recognition engine, database nodes, and API clusters.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="flex h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-            All Systems Operational
-          </span>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title={isAr ? 'حالة النظام والذكاء الاصطناعي' : 'System Status & AI'}
+        description={
+          isAr
+            ? 'حالة خدمات التحليل الصوتي وقواعد البيانات وعناقيد الـAPI.'
+            : 'Status of voice recognition services, database nodes, and API clusters.'
+        }
+        badge={
+          <Badge variant="success">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#00C853]" />
+            <span>{isAr ? 'جميع الأنظمة تعمل' : 'All Systems Operational'}</span>
+          </Badge>
+        }
+      />
 
-      {/* Top High-level KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-              Voice AI Recognition Latency
-            </span>
-            <Zap className="h-4 w-4 text-blue-500" />
+      <StatStrip
+        items={[
+          {
+            label: isAr ? 'زمن التعرف الصوتي' : 'Voice AI Latency',
+            value: '142 ms',
+            meta: isAr ? 'متوسط الاستجابة' : 'average response',
+          },
+          {
+            label: isAr ? 'جاهزية المنصة' : 'Platform Uptime',
+            value: '99.98%',
+            isPositive: true,
+            meta: isAr ? 'آخر 90 يومًا' : 'last 90 days',
+          },
+          {
+            label: isAr ? 'اتصالات قاعدة البيانات' : 'DB Connection Pool',
+            value: '24 / 100',
+            meta: isAr ? 'معدل طبيعي' : 'healthy throughput',
+          },
+          {
+            label: isAr ? 'العقد النشطة' : 'Monitored Nodes',
+            value: metrics.length || '—',
+            meta: isAr ? 'خدمات مراقَبة' : 'tracked services',
+          },
+        ]}
+      />
+
+      <DataTableShell
+        isLoading={isLoading}
+        loadingText={isAr ? 'جاري فحص حالة الخدمات...' : 'Inspecting service health...'}
+        isEmpty={!isLoading && metrics.length === 0}
+        emptyTitle={isAr ? 'لا توجد بيانات' : 'No health metrics'}
+        toolbar={
+          <div>
+            <h3 className="text-[18px] font-bold text-[var(--mf-text-primary)] leading-snug">
+              {isAr ? 'صحة الخدمات والعقد' : 'Services & Nodes Health'}
+            </h3>
           </div>
-          <p className="text-2xl font-extrabold text-zinc-900 dark:text-white mt-2">
-            142 <span className="text-xs font-normal text-zinc-400">ms (avg)</span>
-          </p>
-          <span className="text-[11px] text-emerald-600 font-medium">Whisper Large v3 (Fast)</span>
-        </Card>
-
-        <Card className="p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-              Platform Global Uptime
-            </span>
-            <Server className="h-4 w-4 text-emerald-500" />
-          </div>
-          <p className="text-2xl font-extrabold text-zinc-900 dark:text-white mt-2">
-            99.98%
-          </p>
-          <span className="text-[11px] text-zinc-400 font-medium">Last 90 days rolling</span>
-        </Card>
-
-        <Card className="p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-              Database Connection Pool
-            </span>
-            <Database className="h-4 w-4 text-purple-500" />
-          </div>
-          <p className="text-2xl font-extrabold text-zinc-900 dark:text-white mt-2">
-            24 / 100
-          </p>
-          <span className="text-[11px] text-emerald-600 font-medium">Healthy throughput</span>
-        </Card>
-      </div>
-
-      {/* Nodes Status Table */}
-      <Card className="overflow-hidden p-0">
-        <div className="p-4 border-b border-zinc-100 dark:border-zinc-800">
-          <h3 className="text-sm font-bold text-zinc-900 dark:text-white">Services & Nodes Health</h3>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-zinc-50/75 dark:bg-zinc-900/50 border-b border-zinc-100 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 font-semibold uppercase tracking-wider">
-              <tr>
-                <th className="px-6 py-3.5">Service Node</th>
-                <th className="px-6 py-3.5">Status</th>
-                <th className="px-6 py-3.5">Latency</th>
-                <th className="px-6 py-3.5">Uptime (30d)</th>
-                <th className="px-6 py-3.5">Workload / Metrics</th>
-                <th className="px-6 py-3.5 text-right">Checked</th>
+        }
+      >
+        <table className={tableClasses.table}>
+          <thead className={tableClasses.thead}>
+            <tr>
+              <th className={tableClasses.th}>{isAr ? 'الخدمة' : 'Service Node'}</th>
+              <th className={tableClasses.th}>{isAr ? 'الحالة' : 'Status'}</th>
+              <th className={tableClasses.thEnd}>{isAr ? 'الزمن' : 'Latency'}</th>
+              <th className={tableClasses.thEnd}>{isAr ? 'الجاهزية (30ي)' : 'Uptime (30d)'}</th>
+              <th className={tableClasses.th}>{isAr ? 'الحمل' : 'Workload'}</th>
+              <th className={tableClasses.thEnd}>{isAr ? 'آخر فحص' : 'Checked'}</th>
+            </tr>
+          </thead>
+          <tbody className={tableClasses.tbody}>
+            {metrics.map((m, idx) => (
+              <tr key={idx} className={tableClasses.tr}>
+                <td className={`${tableClasses.td} font-semibold text-[var(--mf-text-primary)]`}>
+                  {m.service}
+                </td>
+                <td className={tableClasses.td}>
+                  <Badge variant={m.status === 'Healthy' ? 'success' : 'warning'}>
+                    <CheckCircle2 className="h-3 w-3" />
+                    {m.status}
+                  </Badge>
+                </td>
+                <td className={`${tableClasses.tdEnd} font-mono text-[var(--mf-text-secondary)]`}>
+                  {m.latencyMs}ms
+                </td>
+                <td className={`${tableClasses.tdEnd} font-sans font-semibold text-[var(--mf-success-text)] tabular-nums`}>
+                  {m.uptimePercent}%
+                </td>
+                <td className={`${tableClasses.td} text-[var(--mf-text-secondary)]`}>
+                  {m.load}
+                </td>
+                <td className={`${tableClasses.tdEnd} text-[13px] text-[var(--mf-text-muted)]`}>
+                  {m.lastChecked}
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={6} className="px-6 py-8 text-center text-zinc-400">
-                    Inspecting service health...
-                  </td>
-                </tr>
-              ) : (
-                metrics.map((m, idx) => (
-                  <tr key={idx} className="hover:bg-zinc-50/50 dark:hover:bg-zinc-900/30">
-                    <td className="px-6 py-4 font-semibold text-zinc-900 dark:text-white">
-                      {m.service}
-                    </td>
-                    <td className="px-6 py-4">
-                      <Badge variant={m.status === 'Healthy' ? 'success' : 'warning'}>
-                        <CheckCircle2 className="h-3 w-3" />
-                        {m.status}
-                      </Badge>
-                    </td>
-                    <td className="px-6 py-4 font-mono text-zinc-600 dark:text-zinc-300">
-                      {m.latencyMs}ms
-                    </td>
-                    <td className="px-6 py-4 font-semibold text-emerald-600 dark:text-emerald-400">
-                      {m.uptimePercent}%
-                    </td>
-                    <td className="px-6 py-4 text-zinc-500 dark:text-zinc-400">
-                      {m.load}
-                    </td>
-                    <td className="px-6 py-4 text-right text-zinc-400">
-                      {m.lastChecked}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+            ))}
+          </tbody>
+        </table>
+      </DataTableShell>
     </div>
   );
 };

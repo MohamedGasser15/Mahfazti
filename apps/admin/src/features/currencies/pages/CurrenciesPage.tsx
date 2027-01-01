@@ -24,6 +24,8 @@ import { useLocale } from '../../../core/context/LocaleContext';
 import { Card } from '../../../core/components/ui/Card';
 import { Badge } from '../../../core/components/ui/Badge';
 import { Button } from '../../../core/components/ui/Button';
+import { PageHeader } from '../../../core/components/ui/PageHeader';
+import { tableClasses } from '../../../core/components/ui/tableClasses';
 import { formatDate } from '../../../core/utils/formatters';
 import { getCurrencyExtra } from '../utils/currencyMetadata';
 
@@ -148,39 +150,29 @@ export const CurrenciesPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-white flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 shadow-xs">
-              <Coins className="h-5 w-5" />
-            </div>
-            <span>{ct.pageTitle}</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 font-medium">
-            {ct.pageSubtitle}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5 flex-wrap">
+      <PageHeader
+        title={ct.pageTitle}
+        description={ct.pageSubtitle}
+        actions={
           <Button
             variant="outline"
             size="sm"
             onClick={handleSync}
             disabled={isSyncing || isLoading}
-            className="gap-2 shadow-2xs font-semibold bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800"
+            className="min-h-[40px] gap-2"
           >
-            <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin text-blue-600' : 'text-zinc-500'}`} />
+            <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin text-[var(--mf-accent)]' : 'text-[var(--mf-text-muted)]'}`} />
             <span>{isSyncing ? ct.syncing : ct.syncRates}</span>
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Base Currency Switcher */}
-        <Card className="p-4 border-zinc-200/90 dark:border-zinc-800/90 shadow-2xs bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent relative overflow-hidden">
+        <Card className="p-4 border-zinc-200/90 dark:border-[#27272A] shadow-2xs bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent relative overflow-hidden">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+            <span className="text-[11px] font-bold text-[var(--mf-text-secondary)] uppercase tracking-wider">
               {ct.kpi.baseCurrency}
             </span>
             <span className="flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-500/15 dark:bg-amber-500/20 px-2 py-0.5 rounded-full border border-amber-500/30">
@@ -191,7 +183,7 @@ export const CurrenciesPage: React.FC = () => {
 
           <div className="mt-2.5 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-base font-black text-zinc-950 dark:text-white flex items-center gap-1.5">
+              <div className="text-base font-black text-[var(--mf-text-primary)] flex items-center gap-1.5">
                 <span className="text-xl">{getCurrencyExtra(baseCurrency?.code || 'EGP').flag}</span>
                 <span>{baseCurrency?.code || 'EGP'}</span>
                 <span className="text-xs text-zinc-500 font-medium">
@@ -209,7 +201,7 @@ export const CurrenciesPage: React.FC = () => {
                 value={baseCurrency?.code || 'EGP'}
                 onChange={(e) => handleBaseCurrencyChange(e.target.value)}
                 disabled={isSettingBase || isLoading}
-                className="appearance-none cursor-pointer bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-900 dark:text-white rounded-xl py-1.5 ps-3 pe-8 focus:outline-hidden focus:ring-1 focus:ring-amber-500 shadow-2xs hover:border-zinc-300 dark:hover:border-zinc-600 transition"
+                className="appearance-none cursor-pointer bg-[var(--mf-surface)] border border-[var(--mf-border)] text-xs font-bold text-[var(--mf-text-primary)] rounded-xl py-1.5 ps-3 pe-8 focus:outline-hidden focus:ring-1 focus:ring-amber-500 shadow-2xs hover:border-zinc-300 dark:hover:border-zinc-600 transition"
                 title={ct.kpi.changeBaseTooltip}
               >
                 {currencies.map((c) => (
@@ -224,8 +216,8 @@ export const CurrenciesPage: React.FC = () => {
         </Card>
 
         {/* Card 2: Active Currencies */}
-        <Card className="p-4 flex items-center gap-3.5 border-zinc-200/90 dark:border-zinc-800/90 shadow-2xs bg-white dark:bg-[#121215]">
-          <div className="h-11 w-11 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold shrink-0 border border-emerald-500/20">
+        <Card className="p-4 flex items-center gap-3.5 border-zinc-200/90 dark:border-[#27272A] shadow-2xs bg-[var(--mf-surface)]">
+          <div className="h-11 w-11 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold shrink-0 border border-emerald-500/20">
             <CheckCircle2 className="h-5 w-5" />
           </div>
           <div>
@@ -239,8 +231,8 @@ export const CurrenciesPage: React.FC = () => {
         </Card>
 
         {/* Card 3: Featured Priority */}
-        <Card className="p-4 flex items-center gap-3.5 border-zinc-200/90 dark:border-zinc-800/90 shadow-2xs bg-white dark:bg-[#121215]">
-          <div className="h-11 w-11 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold shrink-0 border border-amber-500/20">
+        <Card className="p-4 flex items-center gap-3.5 border-zinc-200/90 dark:border-[#27272A] shadow-2xs bg-[var(--mf-surface)]">
+          <div className="h-11 w-11 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold shrink-0 border border-amber-500/20">
             <Star className="h-5 w-5 fill-amber-400 text-amber-500" />
           </div>
           <div>
@@ -254,8 +246,8 @@ export const CurrenciesPage: React.FC = () => {
         </Card>
 
         {/* Card 4: Last Sync */}
-        <Card className="p-4 flex items-center gap-3.5 border-zinc-200/90 dark:border-zinc-800/90 shadow-2xs bg-white dark:bg-[#121215]">
-          <div className="h-11 w-11 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shrink-0 border border-blue-500/20">
+        <Card className="p-4 flex items-center gap-3.5 border-zinc-200/90 dark:border-[#27272A] shadow-2xs bg-[var(--mf-surface)]">
+          <div className="h-11 w-11 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold shrink-0 border border-blue-500/20">
             <Clock className="h-5 w-5" />
           </div>
           <div className="min-w-0">
@@ -270,14 +262,14 @@ export const CurrenciesPage: React.FC = () => {
       </div>
 
       {/* Filter Tabs, Search Bar & View Mode Toggle */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-white dark:bg-[#121215] p-2 rounded-2xl border border-zinc-200/90 dark:border-zinc-800/90 shadow-2xs">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 bg-[var(--mf-surface)] p-2 rounded-lg border border-zinc-200/90 dark:border-[#27272A] shadow-2xs">
         {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 flex-wrap p-1 bg-zinc-100/80 dark:bg-zinc-900/90 rounded-xl border border-zinc-200/60 dark:border-zinc-800/60">
+        <div className="flex items-center gap-1.5 flex-wrap p-1 bg-zinc-100/80 dark:bg-[#141418] rounded-xl border border-zinc-200/60 dark:border-[#27272A]">
           <button
             onClick={() => setActiveFilter('active')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
               activeFilter === 'active'
-                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
+                ? 'bg-white dark:bg-zinc-800 text-[var(--mf-text-primary)] shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-950 dark:hover:text-white'
             }`}
           >
@@ -292,7 +284,7 @@ export const CurrenciesPage: React.FC = () => {
             onClick={() => setActiveFilter('arab')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
               activeFilter === 'arab'
-                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
+                ? 'bg-white dark:bg-zinc-800 text-[var(--mf-text-primary)] shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-950 dark:hover:text-white'
             }`}
           >
@@ -304,7 +296,7 @@ export const CurrenciesPage: React.FC = () => {
             onClick={() => setActiveFilter('global')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
               activeFilter === 'global'
-                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
+                ? 'bg-white dark:bg-zinc-800 text-[var(--mf-text-primary)] shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-950 dark:hover:text-white'
             }`}
           >
@@ -316,7 +308,7 @@ export const CurrenciesPage: React.FC = () => {
             onClick={() => setActiveFilter('catalog')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
               activeFilter === 'catalog'
-                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
+                ? 'bg-white dark:bg-zinc-800 text-[var(--mf-text-primary)] shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-950 dark:hover:text-white'
             }`}
           >
@@ -331,7 +323,7 @@ export const CurrenciesPage: React.FC = () => {
             onClick={() => setActiveFilter('all')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
               activeFilter === 'all'
-                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
+                ? 'bg-white dark:bg-zinc-800 text-[var(--mf-text-primary)] shadow-xs'
                 : 'text-zinc-500 hover:text-zinc-950 dark:hover:text-white'
             }`}
           >
@@ -349,7 +341,7 @@ export const CurrenciesPage: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={ct.searchPlaceholder}
-              className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl ps-9 pe-8 py-1.5 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:outline-hidden focus:ring-1 focus:ring-zinc-950 dark:focus:ring-white transition shadow-2xs"
+              className="w-full bg-zinc-50 dark:bg-[#141418] border border-[var(--mf-border)] rounded-xl ps-9 pe-8 py-1.5 text-xs text-[var(--mf-text-primary)] placeholder:text-zinc-400 focus:outline-hidden focus:ring-1 focus:ring-zinc-950 dark:focus:ring-white transition shadow-2xs"
             />
             {searchQuery && (
               <button
@@ -361,13 +353,13 @@ export const CurrenciesPage: React.FC = () => {
             )}
           </div>
 
-          <div className="flex items-center p-1 bg-zinc-100/80 dark:bg-zinc-900/90 rounded-xl border border-zinc-200/60 dark:border-zinc-800/60 shadow-2xs shrink-0">
+          <div className="flex items-center p-1 bg-zinc-100/80 dark:bg-[#141418] rounded-xl border border-zinc-200/60 dark:border-[#27272A] shadow-2xs shrink-0">
             <button
               onClick={() => setViewMode('grid')}
               title={ct.viewMode.grid}
               className={`p-1.5 rounded-lg transition cursor-pointer ${
                 viewMode === 'grid'
-                  ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
+                  ? 'bg-white dark:bg-zinc-800 text-[var(--mf-text-primary)] shadow-xs'
                   : 'text-zinc-400 hover:text-zinc-800 dark:hover:text-white'
               }`}
             >
@@ -378,7 +370,7 @@ export const CurrenciesPage: React.FC = () => {
               title={ct.viewMode.table}
               className={`p-1.5 rounded-lg transition cursor-pointer ${
                 viewMode === 'table'
-                  ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
+                  ? 'bg-white dark:bg-zinc-800 text-[var(--mf-text-primary)] shadow-xs'
                   : 'text-zinc-400 hover:text-zinc-800 dark:hover:text-white'
               }`}
             >
@@ -422,12 +414,12 @@ export const CurrenciesPage: React.FC = () => {
             return (
               <Card
                 key={currency.code}
-                className={`p-4.5 relative transition-all duration-200 border rounded-2xl flex flex-col justify-between ${
+                className={`p-4.5 relative transition-all duration-200 border rounded-lg flex flex-col justify-between ${
                   currency.isFeatured
                     ? 'border-amber-500/40 dark:border-amber-500/30 bg-gradient-to-b from-amber-500/[0.04] via-transparent to-transparent shadow-xs hover:border-amber-500/60 dark:hover:border-amber-400/50 hover:shadow-md'
                     : currency.isActive
-                    ? 'border-zinc-200/90 dark:border-zinc-800/90 bg-white dark:bg-[#121215] shadow-2xs hover:shadow-md hover:border-zinc-300 dark:hover:border-zinc-700'
-                    : 'border-zinc-200/60 dark:border-zinc-800/50 bg-zinc-50/50 dark:bg-zinc-900/20 opacity-75 hover:opacity-100'
+                    ? 'border-zinc-200/90 dark:border-[#27272A] bg-[var(--mf-surface)] shadow-2xs hover:shadow-md hover:border-zinc-300 dark:hover:border-[var(--mf-border-strong)]'
+                    : 'border-zinc-200/60 dark:border-[#27272A] bg-zinc-50/50 dark:bg-zinc-900/20 opacity-75 hover:opacity-100'
                 }`}
               >
                 {/* Top Row: Flag, Name, Star Pin & Badge */}
@@ -435,16 +427,16 @@ export const CurrenciesPage: React.FC = () => {
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className={`flex h-11 w-11 items-center justify-center rounded-2xl text-xl shadow-xs shrink-0 bg-gradient-to-br ${extra.gradient} border border-zinc-200/80 dark:border-zinc-800/80`}
+                        className={`flex h-11 w-11 items-center justify-center rounded-lg text-xl shadow-xs shrink-0 bg-gradient-to-br ${extra.gradient} border border-zinc-200/80 dark:border-[#27272A]`}
                       >
                         <span>{extra.flag}</span>
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <h3 className="font-bold text-zinc-950 dark:text-white text-sm truncate">
+                          <h3 className="font-bold text-[var(--mf-text-primary)] text-sm truncate">
                             {currency.nameEn || currency.name}
                           </h3>
-                          <span className="text-[10px] font-mono font-bold text-zinc-500 dark:text-zinc-400 px-1 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800">
+                          <span className="text-[10px] font-mono font-bold text-[var(--mf-text-secondary)] px-1 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800">
                             {currency.code}
                           </span>
                         </div>
@@ -485,7 +477,7 @@ export const CurrenciesPage: React.FC = () => {
                   </div>
 
                   {/* Financial Rate Box */}
-                  <div className="mt-4 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 p-3 border border-zinc-100 dark:border-zinc-800/80 group">
+                  <div className="mt-4 rounded-xl bg-zinc-50 dark:bg-[#141418] p-3 border border-[var(--mf-border)] group">
                     <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
                       <span>{ct.card.valuationVs} {baseCurrency?.code || 'EGP'}</span>
                       <button
@@ -504,7 +496,7 @@ export const CurrenciesPage: React.FC = () => {
                     </div>
 
                     <div className="flex items-baseline justify-between">
-                      <div className="font-mono font-black text-xl text-zinc-950 dark:text-white tracking-tight flex items-baseline gap-1.5">
+                      <div className="font-mono font-black text-xl text-[var(--mf-text-primary)] tracking-tight flex items-baseline gap-1.5">
                         <span className="text-sm font-bold text-zinc-400">1 {currency.code} =</span>
                         <span className="text-blue-600 dark:text-blue-400 font-extrabold text-2xl">
                           {formatRate(relativeRate)}
@@ -518,7 +510,7 @@ export const CurrenciesPage: React.FC = () => {
                 </div>
 
                 {/* Card Footer: Metadata & Quick Action Switch */}
-                <div className="flex items-center justify-between pt-3 mt-3 text-[11px] text-zinc-400 border-t border-zinc-100 dark:border-zinc-800/80">
+                <div className="flex items-center justify-between pt-3 mt-3 text-[11px] text-zinc-400 border-t border-[var(--mf-border)]">
                   <div className="flex items-center gap-1.5 truncate">
                     <span className="text-zinc-500 font-medium">
                       {ct.card.updated} {formatDate(currency.lastUpdated)}
@@ -530,7 +522,7 @@ export const CurrenciesPage: React.FC = () => {
                     disabled={isToggling}
                     className={`flex items-center gap-1.5 font-bold text-xs cursor-pointer px-3 py-1.5 rounded-xl transition ${
                       currency.isActive
-                        ? 'bg-zinc-100 hover:bg-rose-50 text-zinc-700 hover:text-rose-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 border border-zinc-200 dark:border-zinc-700 hover:border-rose-300'
+                        ? 'bg-zinc-100 hover:bg-rose-50 text-zinc-700 hover:text-rose-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 border border-[var(--mf-border)] hover:border-rose-300'
                         : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs'
                     }`}
                   >
@@ -553,22 +545,22 @@ export const CurrenciesPage: React.FC = () => {
         </div>
       ) : (
         /* TABLE VIEW */
-        <Card className="overflow-hidden border-zinc-200/90 dark:border-zinc-800/90 shadow-2xs rounded-2xl">
+        <div className="rounded-xl border border-[var(--mf-border)] bg-[var(--mf-surface)] overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-start text-xs">
-              <thead className="bg-zinc-50/80 dark:bg-zinc-900/80 border-b border-zinc-200/80 dark:border-zinc-800/80 text-zinc-400 font-bold uppercase text-[10px] tracking-wider">
+            <table className={tableClasses.table}>
+              <thead className={tableClasses.thead}>
                 <tr>
-                  <th className="py-3 px-4 text-start">{ct.table.currency}</th>
-                  <th className="py-3 px-4 text-start">{ct.table.symbol}</th>
-                  <th className="py-3 px-4 text-start">
+                  <th className={tableClasses.th}>{ct.table.currency}</th>
+                  <th className={tableClasses.th}>{ct.table.symbol}</th>
+                  <th className={tableClasses.thEnd}>
                     {ct.table.rateVs} {baseCurrency?.code || 'EGP'}
                   </th>
-                  <th className="py-3 px-4 text-start">{ct.table.status}</th>
-                  <th className="py-3 px-4 text-start">{ct.table.lastUpdated}</th>
-                  <th className="py-3 px-4 text-end">{ct.table.actions}</th>
+                  <th className={tableClasses.th}>{ct.table.status}</th>
+                  <th className={tableClasses.th}>{ct.table.lastUpdated}</th>
+                  <th className={tableClasses.thEnd}>{ct.table.actions}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+              <tbody className={tableClasses.tbody}>
                 {filteredCurrencies.map((currency) => {
                   const baseRateEgp = baseCurrency?.exchangeRateToEgp || 1.0;
                   const currencyRateEgp = currency.exchangeRateToEgp || 1.0;
@@ -579,67 +571,67 @@ export const CurrenciesPage: React.FC = () => {
                   return (
                     <tr
                       key={currency.code}
-                      className={`hover:bg-zinc-50/70 dark:hover:bg-zinc-900/40 transition ${
-                        currency.isFeatured ? 'bg-amber-500/[0.02]' : ''
+                      className={`${tableClasses.tr} ${
+                        currency.isFeatured ? 'bg-amber-500/[0.03]' : ''
                       }`}
                     >
-                      <td className="py-3 px-4">
+                      <td className={tableClasses.td}>
                         <div className="flex items-center gap-2.5">
                           <span className="text-lg">{extra.flag}</span>
                           <div>
-                            <div className="font-bold text-zinc-950 dark:text-white flex items-center gap-1.5">
+                            <div className="font-semibold text-[var(--mf-text-primary)] flex items-center gap-1.5">
                               <span>{currency.nameEn}</span>
-                              <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 font-bold px-1 py-0.2 rounded-md bg-zinc-100 dark:bg-zinc-800">
+                              <span className="text-[11px] font-mono text-[var(--mf-text-secondary)] font-semibold px-1.5 py-0.5 rounded bg-[var(--mf-surface-subtle)] border border-[var(--mf-border)]">
                                 {currency.code}
                               </span>
                             </div>
-                            <div className="text-[11px] text-zinc-400 font-arabic">
+                            <div className="text-xs text-[var(--mf-text-secondary)] font-arabic">
                               {currency.nameAr}
                             </div>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4 font-mono font-bold text-zinc-900 dark:text-white">
+                      <td className={`${tableClasses.td} font-semibold text-[var(--mf-text-primary)] tabular-nums`}>
                         {currency.symbol}
                       </td>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2 font-mono font-bold text-sm text-zinc-900 dark:text-white">
-                          <span className="text-blue-600 dark:text-blue-400 font-extrabold">
+                      <td className={tableClasses.tdEnd}>
+                        <div className="flex items-center justify-end gap-2 font-semibold text-sm text-[var(--mf-text-primary)] tabular-nums">
+                          <span className="text-[var(--mf-accent)] font-bold">
                             {formatRate(relativeRate)}
                           </span>
-                          <span className="text-xs text-zinc-400 font-normal">
+                          <span className="text-xs text-[var(--mf-text-muted)] font-normal">
                             {baseCurrency?.code || 'EGP'}
                           </span>
                           <button
                             onClick={() => handleCopyRate(currency.code, relativeRate)}
                             title={ct.actions.copyRate}
-                            className="text-zinc-400 hover:text-zinc-800 dark:hover:text-white cursor-pointer"
+                            className="text-[var(--mf-text-muted)] hover:text-[var(--mf-text-primary)] cursor-pointer"
                           >
-                            {isCopied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                            {isCopied ? <Check className="h-3.5 w-3.5 text-[var(--mf-success-text)]" /> : <Copy className="h-3.5 w-3.5" />}
                           </button>
                         </div>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className={tableClasses.td}>
                         <Badge
                           variant={currency.isActive ? 'success' : 'default'}
-                          className="text-[10px]"
+                          className="text-[11px]"
                         >
                           {currency.isActive ? ct.status.active : ct.status.hidden}
                         </Badge>
                       </td>
-                      <td className="py-3 px-4 text-zinc-400 text-[11px] font-mono">
+                      <td className={`${tableClasses.td} text-[var(--mf-text-secondary)] text-xs tabular-nums`}>
                         {formatDate(currency.lastUpdated)}
                       </td>
-                      <td className="py-3 px-4 text-end">
+                      <td className={tableClasses.tdEnd}>
                         <div className="flex items-center justify-end gap-2">
                           <button
                             onClick={() => toggleFeatured(currency.code)}
                             disabled={isTogglingFeatured}
                             title={ct.actions.toggleFeatured}
-                            className={`p-1.5 rounded-xl transition cursor-pointer ${
+                            className={`p-1.5 rounded-lg transition cursor-pointer ${
                               currency.isFeatured
                                 ? 'text-amber-500 fill-amber-400 bg-amber-500/15 border border-amber-500/30'
-                                : 'text-zinc-300 dark:text-zinc-600 hover:text-amber-500 hover:bg-amber-500/10'
+                                : 'text-[var(--mf-text-muted)] hover:text-amber-500 hover:bg-amber-500/10'
                             }`}
                           >
                             <Star
@@ -651,20 +643,20 @@ export const CurrenciesPage: React.FC = () => {
                           <button
                             onClick={() => toggleActive(currency.code)}
                             disabled={isToggling}
-                            className={`flex items-center gap-1 font-bold text-xs cursor-pointer px-2.5 py-1 rounded-xl transition ${
+                            className={`flex items-center gap-1.5 font-semibold text-xs cursor-pointer px-2.5 py-1.5 rounded-lg transition ${
                               currency.isActive
-                                ? 'bg-zinc-100 hover:bg-rose-50 text-zinc-700 hover:text-rose-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 border border-zinc-200 dark:border-zinc-700'
-                                : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs'
+                                ? 'bg-[var(--mf-surface-subtle)] hover:bg-rose-50 text-[var(--mf-text-secondary)] hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 border border-[var(--mf-border)]'
+                                : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                             }`}
                           >
                             {currency.isActive ? (
                               <>
-                                <EyeOff className="h-3 w-3" />
+                                <EyeOff className="h-3.5 w-3.5" />
                                 <span>{ct.actions.hideFromApp}</span>
                               </>
                             ) : (
                               <>
-                                <Eye className="h-3 w-3" />
+                                <Eye className="h-3.5 w-3.5" />
                                 <span>{ct.actions.enableAndShow}</span>
                               </>
                             )}
@@ -677,7 +669,7 @@ export const CurrenciesPage: React.FC = () => {
               </tbody>
             </table>
           </div>
-        </Card>
+        </div>
       )}
     </div>
   );

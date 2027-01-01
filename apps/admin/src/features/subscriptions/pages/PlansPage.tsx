@@ -4,6 +4,8 @@ import { Reorder } from 'framer-motion';
 import { useSubscriptions } from '../hooks/useSubscriptions';
 import { Card } from '../../../core/components/ui/Card';
 import { Badge } from '../../../core/components/ui/Badge';
+import { Button } from '../../../core/components/ui/Button';
+import { PageHeader } from '../../../core/components/ui/PageHeader';
 import { formatCurrency } from '../../../core/utils/formatters';
 import { PlanModal } from '../components/PlanModal';
 import { DeleteConfirmModal } from '../../../core/components/ui/DeleteConfirmModal';
@@ -36,9 +38,17 @@ export const PlansPage: React.FC = () => {
     if (plans && plans.length > 0) {
       // Sort initially by displayOrder (if set) or price
       const sorted = [...plans].sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0) || a.priceEgp - b.priceEgp);
-      setOrderedPlans(sorted);
+      setOrderedPlans((prev) => {
+        if (
+          prev.length === sorted.length &&
+          prev.every((p, idx) => p.id === sorted[idx].id && p.priceEgp === sorted[idx].priceEgp && p.displayOrder === sorted[idx].displayOrder && p.isActive === sorted[idx].isActive && p.isPopular === sorted[idx].isPopular)
+        ) {
+          return prev;
+        }
+        return sorted;
+      });
     } else {
-      setOrderedPlans([]);
+      setOrderedPlans((prev) => (prev.length === 0 ? prev : []));
     }
   }, [plans]);
 
@@ -128,51 +138,52 @@ export const PlansPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-950 dark:text-white flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white shadow-md">
-              <Shield className="h-5 w-5" />
-            </div>
-            <span>{i18n.pageTitle}</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 font-medium">
-            {i18n.pageSubtitle}
-          </p>
-        </div>
+      <PageHeader
+        title={i18n.pageTitle}
+        description={i18n.pageSubtitle}
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleSortByCheapest}
+              disabled={isReorderingPlans || orderedPlans.length <= 1}
+              className="min-h-[40px]"
+              title={i18n.sortByPrice}
+            >
+              {isReorderingPlans ? (
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--mf-accent)]" />
+              ) : (
+                <ArrowUpDown className="h-4 w-4 text-[var(--mf-accent)]" />
+              )}
+              <span>{i18n.sortByPrice}</span>
+            </Button>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            onClick={handleSortByCheapest}
-            disabled={isReorderingPlans || orderedPlans.length <= 1}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 shadow-2xs transition cursor-pointer disabled:opacity-50"
-            title={i18n.sortByPrice}
-          >
-            {isReorderingPlans ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
-            ) : (
-              <ArrowUpDown className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-            )}
-            <span>{i18n.sortByPrice}</span>
-          </button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => refetchPlans()}
+              className="min-h-[40px]"
+            >
+              <RefreshCw className={`h-4 w-4 ${isLoadingPlans ? 'animate-spin' : ''}`} />
+              <span>{i18n.refresh}</span>
+            </Button>
 
-          <button
-            onClick={() => refetchPlans()}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-700 shadow-2xs transition cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isLoadingPlans ? 'animate-spin' : ''}`} />
-            <span>{i18n.refresh}</span>
-          </button>
-
-          <button
-            onClick={handleOpenCreate}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md hover:shadow-lg transition cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{i18n.newPlan}</span>
-          </button>
-        </div>
-      </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={handleOpenCreate}
+              className="min-h-[40px]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{i18n.newPlan}</span>
+            </Button>
+          </>
+        }
+      />
 
       {/* Drag & Drop Instructions Banner */}
       {orderedPlans.length > 1 && (
@@ -252,12 +263,12 @@ export const PlansPage: React.FC = () => {
                 }}
               >
                 <Card
-                  className={`relative flex flex-col justify-between p-6 rounded-2xl transition-all duration-300 border h-full ${
+                  className={`relative flex flex-col justify-between p-6 rounded-lg transition-all duration-300 border h-full ${
                     isMiddle
                       ? 'border-blue-500/90 dark:border-blue-400/90 bg-gradient-to-b from-blue-500/[0.08] to-blue-500/[0.01] shadow-2xl ring-2 ring-blue-500/40 dark:ring-blue-400/40 md:py-8'
                       : plan.isPopular
                       ? 'border-blue-500/60 dark:border-blue-500/50 bg-gradient-to-b from-blue-500/[0.04] to-transparent shadow-lg ring-1 ring-blue-500/20'
-                      : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121215] shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700'
+                      : 'border-[var(--mf-border)] bg-[var(--mf-surface)] shadow-xs hover:border-zinc-300 dark:hover:border-[var(--mf-border-strong)]'
                   } ${!plan.isActive ? 'opacity-65' : ''}`}
                 >
                   <div>
@@ -265,7 +276,7 @@ export const PlansPage: React.FC = () => {
                     <div className="flex items-center justify-between mb-3.5">
                       <div className="flex items-center gap-2">
                         <div
-                          className="p-1 rounded-md text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition"
+                          className="p-1 rounded-md text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[var(--mf-hover)] transition"
                           title={isAr ? 'اسحب لإعادة الترتيب' : 'Drag to reorder'}
                         >
                           <GripVertical className="h-4 w-4" />
@@ -284,12 +295,12 @@ export const PlansPage: React.FC = () => {
                     </div>
 
                     {/* Plan Name */}
-                    <h3 className={`text-lg font-black text-zinc-950 dark:text-white ${isAr ? 'font-arabic' : ''}`}>
+                    <h3 className={`text-lg font-black text-[var(--mf-text-primary)] ${isAr ? 'font-arabic' : ''}`}>
                       {title}
                     </h3>
 
                     {/* Description */}
-                    <p className={`mt-2 text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed min-h-[36px] ${isAr ? 'font-arabic' : ''}`}>
+                    <p className={`mt-2 text-xs text-[var(--mf-text-secondary)] leading-relaxed min-h-[36px] ${isAr ? 'font-arabic' : ''}`}>
                       {desc || (
                         <span className="text-zinc-400 italic">
                           {i18n.card.noDescription}
@@ -298,9 +309,9 @@ export const PlansPage: React.FC = () => {
                     </p>
 
                     {/* Price */}
-                    <div className="mt-4 mb-5 pb-4 border-b border-zinc-100 dark:border-zinc-800">
-                      <div className="flex items-baseline gap-1 font-mono">
-                        <span className="text-3xl font-black text-zinc-950 dark:text-white">
+                    <div className="mt-4 mb-5 pb-4 border-b border-[var(--mf-border)]">
+                      <div className="flex items-baseline gap-1 tabular-nums">
+                        <span className="text-3xl font-bold tracking-tight text-[var(--mf-text-primary)]">
                           {plan.priceEgp === 0
                             ? i18n.card.free
                             : formatCurrency(plan.priceEgp, 'EGP', isAr)}
@@ -314,7 +325,7 @@ export const PlansPage: React.FC = () => {
                     </div>
 
                     {/* Entitlements / Limits Summary */}
-                    <div className="mb-4 grid grid-cols-2 gap-2 text-[11px] bg-zinc-50 dark:bg-zinc-900/60 p-2.5 rounded-xl border border-zinc-100 dark:border-zinc-800/80">
+                    <div className="mb-4 grid grid-cols-2 gap-2 text-[11px] bg-zinc-50 dark:bg-[#141418] p-2.5 rounded-xl border border-[var(--mf-border)]">
                       <div>
                         <span className="text-zinc-400 block">{i18n.card.wallets}</span>
                         <span className="font-bold text-zinc-800 dark:text-zinc-200">
@@ -352,7 +363,7 @@ export const PlansPage: React.FC = () => {
                   </div>
 
                   {/* Card Footer with Action Buttons */}
-                  <div className="mt-8 pt-4 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
+                  <div className="mt-8 pt-4 border-t border-[var(--mf-border)] flex items-center justify-between">
                     <span
                       className={`inline-flex items-center gap-1.5 text-xs font-bold ${
                         plan.isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'
@@ -369,7 +380,7 @@ export const PlansPage: React.FC = () => {
                           e.stopPropagation();
                           handleOpenEdit(plan);
                         }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 transition cursor-pointer shadow-2xs"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-100 border border-[var(--mf-border)] transition cursor-pointer shadow-2xs"
                         title={i18n.card.edit}
                       >
                         <Edit2 className="h-3.5 w-3.5 text-zinc-600 dark:text-zinc-300" />

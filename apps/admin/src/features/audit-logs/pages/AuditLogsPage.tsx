@@ -24,6 +24,7 @@ import { useAuditLogs } from '../hooks/useAuditLogs';
 import { Card } from '../../../core/components/ui/Card';
 import { Badge } from '../../../core/components/ui/Badge';
 import { Button } from '../../../core/components/ui/Button';
+import { PageHeader } from '../../../core/components/ui/PageHeader';
 import { formatDate } from '../../../core/utils/formatters';
 import type { AuditLogEntry } from '../types';
 import { AuditLogsSkeleton } from '../components/AuditLogsSkeleton';
@@ -114,39 +115,25 @@ export const AuditLogsPage: React.FC = () => {
   return (
     <div className="space-y-6 pb-12">
       {/* 1. Executive Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 shadow-md">
-              <Shield className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-zinc-950 dark:text-white">
-                {t.auditLogs.pageTitle}
-              </h1>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                {t.auditLogs.pageSubtitle}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+      <PageHeader
+        title={t.auditLogs.pageTitle}
+        description={t.auditLogs.pageSubtitle}
+        actions={
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={refetch}
             disabled={isLoading || isRefreshing}
-            className="font-bold border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300"
+            className="min-h-[40px]"
           >
             <RotateCcw
-              className={`h-4 w-4 me-1.5 ${isRefreshing || isLoading ? 'animate-spin' : ''}`}
+              className={`h-4 w-4 ${isRefreshing || isLoading ? 'animate-spin' : ''}`}
             />
             <span>{t.auditLogs.refresh}</span>
           </Button>
-        </div>
-      </div>
+        }
+      />
 
       {/* 2. Top KPI Metrics Summary Cards */}
       <AuditLogsKpiCards
@@ -159,7 +146,7 @@ export const AuditLogsPage: React.FC = () => {
       <div className="space-y-3">
         {/* Status / Category Tabs Bar & View Mode Toggle */}
         <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1">
-          <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-zinc-200/50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800">
+          <div className="flex items-center gap-1.5 p-1 rounded-lg bg-zinc-200/50 dark:bg-[#141418] border border-zinc-200/80 dark:border-[#27272A]">
             {[
               { id: 'all', label: t.auditLogs.tabs.all, count: categoryCounts?.all ?? stats.totalLogs },
               {
@@ -192,7 +179,7 @@ export const AuditLogsPage: React.FC = () => {
                   className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                     isActive
                       ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'
+                      : 'text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-[var(--mf-hover)]'
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -201,7 +188,7 @@ export const AuditLogsPage: React.FC = () => {
                       className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
                         isActive
                           ? 'bg-zinc-800 dark:bg-zinc-200 text-zinc-100 dark:text-zinc-900'
-                          : 'bg-zinc-300/60 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
+                          : 'bg-zinc-300/60 dark:bg-zinc-800 text-[var(--mf-text-secondary)]'
                       }`}
                     >
                       {tab.count}
@@ -213,7 +200,7 @@ export const AuditLogsPage: React.FC = () => {
           </div>
 
           {/* View Mode Toggle (Table / Cards Grid) */}
-          <div className="flex items-center gap-1 p-1 rounded-2xl bg-zinc-200/50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shrink-0">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-zinc-200/50 dark:bg-[#141418] border border-zinc-200/80 dark:border-[#27272A] shrink-0">
             <button
               type="button"
               onClick={() => setViewMode('table')}
@@ -221,7 +208,7 @@ export const AuditLogsPage: React.FC = () => {
               className={`p-1.5 rounded-xl text-xs transition-all cursor-pointer ${
                 viewMode === 'table'
                   ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                  : 'text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white'
               }`}
             >
               <LayoutList className="h-4 w-4" />
@@ -233,7 +220,7 @@ export const AuditLogsPage: React.FC = () => {
               className={`p-1.5 rounded-xl text-xs transition-all cursor-pointer ${
                 viewMode === 'cards'
                   ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                  : 'text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white'
               }`}
             >
               <LayoutGrid className="h-4 w-4" />
@@ -242,15 +229,15 @@ export const AuditLogsPage: React.FC = () => {
         </div>
 
         {/* Search & Status Filter Bar */}
-        <Card className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs">
+        <Card className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs">
           <div className="relative flex-1 w-full">
-            <Search className="absolute top-1/2 start-3.5 -translate-y-1/2 h-4 w-4 text-zinc-400 dark:text-zinc-500" />
+            <Search className="absolute top-1/2 start-3.5 -translate-y-1/2 h-4 w-4 text-[var(--mf-text-muted)]" />
             <input
               type="text"
               placeholder={t.auditLogs.searchPlaceholder}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/80 py-2 ps-10 pe-9 text-xs font-semibold text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 focus:border-zinc-950 dark:focus:border-white focus:outline-none transition-colors"
+              className="w-full rounded-xl border border-[var(--mf-border)] bg-zinc-50 dark:bg-[#141418] py-2 ps-10 pe-9 text-xs font-semibold text-[var(--mf-text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 focus:border-zinc-950 dark:focus:border-white focus:outline-none transition-colors"
             />
             {searchTerm && (
               <button
@@ -268,7 +255,7 @@ export const AuditLogsPage: React.FC = () => {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="w-full appearance-none rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/80 py-2 ps-3 pe-8 text-xs font-semibold text-zinc-800 dark:text-zinc-200 focus:border-zinc-950 dark:focus:border-white focus:outline-none transition-colors cursor-pointer"
+                className="w-full appearance-none rounded-xl border border-[var(--mf-border)] bg-zinc-50 dark:bg-[#141418] py-2 ps-3 pe-8 text-xs font-semibold text-zinc-800 dark:text-zinc-200 focus:border-zinc-950 dark:focus:border-white focus:outline-none transition-colors cursor-pointer"
               >
                 <option value="all">{t.auditLogs.allStatuses}</option>
                 <option value="Success">{t.auditLogs.statuses.success}</option>
@@ -285,14 +272,14 @@ export const AuditLogsPage: React.FC = () => {
       {isLoading ? (
         <AuditLogsSkeleton count={pageSize} viewMode={viewMode} />
       ) : logs.length === 0 ? (
-        <Card className="p-12 text-center bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800 space-y-3">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 dark:bg-zinc-800 text-zinc-400">
+        <Card className="p-12 text-center bg-[var(--mf-surface)] border-[var(--mf-border)] space-y-3">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-400">
             <Shield className="h-6 w-6" />
           </div>
-          <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+          <h3 className="text-sm font-bold text-[var(--mf-text-primary)]">
             {t.auditLogs.emptyState.title}
           </h3>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto">
+          <p className="text-xs text-[var(--mf-text-secondary)] max-w-sm mx-auto">
             {t.auditLogs.emptyState.description}
           </p>
           {(searchTerm || categoryFilter !== 'all' || statusFilter !== 'all') && (
@@ -317,11 +304,11 @@ export const AuditLogsPage: React.FC = () => {
           {logs.map((entry) => (
             <Card
               key={entry.id}
-              className="p-4 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800 flex flex-col justify-between space-y-4 shadow-2xs hover:border-zinc-300 dark:hover:border-zinc-700 transition"
+              className="p-4 bg-[var(--mf-surface)] border-[var(--mf-border)] flex flex-col justify-between space-y-4 shadow-2xs hover:border-zinc-300 dark:hover:border-[var(--mf-border-strong)] transition"
             >
               {/* Top: Icon + Status & Category Badges */}
               <div className="flex items-start justify-between gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
                   <Layers className="h-5 w-5" />
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -343,11 +330,11 @@ export const AuditLogsPage: React.FC = () => {
 
               {/* Action Title + Target Resource */}
               <div className="space-y-1.5 pt-1">
-                <h4 className="font-bold text-sm text-zinc-950 dark:text-white leading-snug">
+                <h4 className="font-bold text-sm text-[var(--mf-text-primary)] leading-snug">
                   {formatAuditAction(entry.action, isAr)}
                 </h4>
                 <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-xs text-zinc-600 dark:text-zinc-400 truncate max-w-[200px]">
+                  <span className="font-mono text-xs text-[var(--mf-text-secondary)] truncate max-w-[200px]">
                     {entry.targetResource}
                   </span>
                   <button
@@ -366,10 +353,10 @@ export const AuditLogsPage: React.FC = () => {
               </div>
 
               {/* Admin & IP */}
-              <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80 space-y-0.5 text-xs">
-                <div className="flex items-center justify-between text-zinc-900 dark:text-zinc-100 font-semibold">
+              <div className="pt-2 border-t border-[var(--mf-border)] space-y-0.5 text-xs">
+                <div className="flex items-center justify-between text-[var(--mf-text-primary)] font-semibold">
                   <span className="truncate">{formatAdminName(entry.adminName, isAr)}</span>
-                  <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 shrink-0">
+                  <span className="font-mono text-[11px] text-[var(--mf-text-secondary)] shrink-0">
                     {entry.ipAddress || '127.0.0.1'}
                   </span>
                 </div>
@@ -377,7 +364,7 @@ export const AuditLogsPage: React.FC = () => {
               </div>
 
               {/* Footer: Date & Details Modal Trigger */}
-              <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
+              <div className="pt-3 border-t border-[var(--mf-border)] flex items-center justify-between">
                 <span className="text-zinc-400 text-[11px]">
                   {formatDate(entry.createdAt, isAr ? 'ar-EG' : 'en-US')}
                 </span>
@@ -408,14 +395,14 @@ export const AuditLogsPage: React.FC = () => {
 
       {/* 5. Pagination Toolbar */}
       {!isLoading && totalCount > 0 && (
-        <Card className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center sm:text-start">
+        <Card className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs">
+          <p className="text-xs text-[var(--mf-text-secondary)] text-center sm:text-start">
             {t.auditLogs.pagination.showing}{' '}
-            <strong className="text-zinc-900 dark:text-white font-mono">{startRecord}</strong>{' '}
+            <strong className="text-[var(--mf-text-primary)] font-mono">{startRecord}</strong>{' '}
             {t.auditLogs.pagination.to}{' '}
-            <strong className="text-zinc-900 dark:text-white font-mono">{endRecord}</strong>{' '}
+            <strong className="text-[var(--mf-text-primary)] font-mono">{endRecord}</strong>{' '}
             {t.auditLogs.pagination.of}{' '}
-            <strong className="text-zinc-900 dark:text-white font-mono">{totalCount}</strong>{' '}
+            <strong className="text-[var(--mf-text-primary)] font-mono">{totalCount}</strong>{' '}
             {t.auditLogs.pagination.events}
           </p>
 
@@ -448,7 +435,7 @@ export const AuditLogsPage: React.FC = () => {
                         className={`h-8 w-8 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                           currentPage === p
                             ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                            : 'border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                            : 'border border-[var(--mf-border)] text-[var(--mf-text-secondary)] hover:bg-zinc-100 dark:hover:bg-[var(--mf-hover)]'
                         }`}
                       >
                         {p}

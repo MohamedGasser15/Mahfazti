@@ -1,7 +1,7 @@
 import React from 'react';
 import { Key, Shield, ShieldCheck, Users, Edit2, Trash2, Check } from 'lucide-react';
-import { Card } from '../../../core/components/ui/Card';
 import { Badge } from '../../../core/components/ui/Badge';
+import { tableClasses } from '../../../core/components/ui/tableClasses';
 import type { RoleDefinition } from '../types';
 
 interface RolesTableProps {
@@ -20,19 +20,19 @@ export const RolesTable: React.FC<RolesTableProps> = ({
   isAr,
 }) => {
   return (
-    <Card className="p-0 overflow-hidden bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs min-h-[360px]">
+    <div className="rounded-xl border border-[var(--mf-border)] bg-[var(--mf-surface)] overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full text-left rtl:text-right text-xs">
-          <thead className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/50 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+        <table className={tableClasses.table}>
+          <thead className={tableClasses.thead}>
             <tr>
-              <th className="py-3.5 px-6">{isAr ? 'الرتبة والدور' : 'Role Name'}</th>
-              <th className="py-3.5 px-6">{isAr ? 'النوع والحماية' : 'System Status'}</th>
-              <th className="py-3.5 px-6">{isAr ? 'الصلاحيات الممنوحة' : 'Granted Capabilities'}</th>
-              <th className="py-3.5 px-6 text-center">{isAr ? 'المستخدمين المعينين' : 'Assigned Users'}</th>
-              <th className="py-3.5 px-6 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
+              <th className={tableClasses.th}>{isAr ? 'الرتبة والدور' : 'Role Name'}</th>
+              <th className={tableClasses.th}>{isAr ? 'النوع والحماية' : 'System Status'}</th>
+              <th className={tableClasses.th}>{isAr ? 'الصلاحيات الممنوحة' : 'Granted Capabilities'}</th>
+              <th className="py-3.5 px-4 2xl:px-5 text-center font-semibold whitespace-nowrap">{isAr ? 'المستخدمين المعينين' : 'Assigned Users'}</th>
+              <th className="py-3.5 px-4 2xl:px-5 text-center font-semibold whitespace-nowrap">{isAr ? 'الإجراءات' : 'Actions'}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-200/70 dark:divide-zinc-800/60 text-zinc-700 dark:text-zinc-300">
+          <tbody className={tableClasses.tbody}>
             {roles.map((role) => {
               const permsCount = role.permissions?.length || 0;
               const displayPerms = (role.permissions || []).slice(0, 3);
@@ -41,7 +41,7 @@ export const RolesTable: React.FC<RolesTableProps> = ({
               return (
                 <tr
                   key={role.id}
-                  className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors"
+                  className={tableClasses.tr}
                 >
                   {/* Role Name & Icon */}
                   <td className="py-3.5 px-6">
@@ -50,7 +50,7 @@ export const RolesTable: React.FC<RolesTableProps> = ({
                         <Key className="h-4 w-4 text-blue-400" />
                       </div>
                       <div>
-                        <div className="font-bold text-zinc-950 dark:text-white flex items-center gap-1.5">
+                        <div className="font-bold text-[var(--mf-text-primary)] flex items-center gap-1.5">
                           <span>{role.name}</span>
                           {role.isSystem && (
                             <span title="System Protected">
@@ -58,7 +58,7 @@ export const RolesTable: React.FC<RolesTableProps> = ({
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-1 max-w-xs mt-0.5">
+                        <p className="text-[11px] text-[var(--mf-text-secondary)] line-clamp-1 max-w-xs mt-0.5">
                           {role.description || (isAr ? 'لا يوجد وصف مخصص' : 'No description provided')}
                         </p>
                       </div>
@@ -126,7 +126,7 @@ export const RolesTable: React.FC<RolesTableProps> = ({
                         type="button"
                         onClick={() => onManagePermissions(role)}
                         title={isAr ? 'إدارة الصلاحيات والـ Claims' : 'Manage Capabilities & Claims'}
-                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 hover:bg-blue-50 dark:bg-zinc-900 dark:hover:bg-blue-950/40 text-blue-600 dark:text-blue-400 hover:text-blue-700 transition-colors"
+                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--mf-border)] bg-zinc-50 hover:bg-blue-50 dark:bg-[#141418] dark:hover:bg-blue-950/40 text-blue-600 dark:text-blue-400 hover:text-blue-700 transition-colors"
                       >
                         <ShieldCheck className="h-4 w-4" />
                       </button>
@@ -136,7 +136,7 @@ export const RolesTable: React.FC<RolesTableProps> = ({
                         type="button"
                         onClick={() => onEdit(role)}
                         title={isAr ? 'تعديل بيانات الرتبة' : 'Edit Role Info'}
-                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors"
+                        className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--mf-border)] bg-zinc-50 hover:bg-zinc-100 dark:bg-[#141418] dark:hover:bg-[var(--mf-hover)] text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white transition-colors"
                       >
                         <Edit2 className="h-4 w-4" />
                       </button>
@@ -156,8 +156,8 @@ export const RolesTable: React.FC<RolesTableProps> = ({
                         }
                         className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-colors ${
                           role.isSystem
-                            ? 'border-zinc-200/50 dark:border-zinc-800/50 opacity-30 cursor-not-allowed text-zinc-400'
-                            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 hover:bg-rose-50 dark:bg-zinc-900 dark:hover:bg-rose-950/40 text-zinc-600 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400'
+                            ? 'border-zinc-200/50 dark:border-[#27272A] opacity-30 cursor-not-allowed text-zinc-400'
+                            : 'border-[var(--mf-border)] bg-zinc-50 hover:bg-rose-50 dark:bg-[#141418] dark:hover:bg-rose-950/40 text-zinc-600 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400'
                         }`}
                       >
                         <Trash2 className="h-4 w-4" />
@@ -170,6 +170,6 @@ export const RolesTable: React.FC<RolesTableProps> = ({
           </tbody>
         </table>
       </div>
-    </Card>
+    </div>
   );
 };

@@ -8,8 +8,8 @@ import {
   AlertTriangle,
   XCircle,
 } from 'lucide-react';
-import { Card } from '../../../core/components/ui/Card';
 import { Badge } from '../../../core/components/ui/Badge';
+import { tableClasses } from '../../../core/components/ui/tableClasses';
 import { formatDate } from '../../../core/utils/formatters';
 import type { AuditLogEntry } from '../types';
 import {
@@ -72,26 +72,26 @@ export const AuditLogsTable: React.FC<AuditLogsTableProps> = ({
   };
 
   return (
-    <Card className="p-0 overflow-hidden bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs min-h-[380px]">
+    <div className="rounded-xl border border-[var(--mf-border)] bg-[var(--mf-surface)] overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full text-left rtl:text-right text-xs">
-          <thead className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/50 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+        <table className={tableClasses.table}>
+          <thead className={tableClasses.thead}>
             <tr>
-              <th className="py-3.5 px-6">{t.auditLogs.table.action}</th>
-              <th className="py-3.5 px-6">{t.auditLogs.table.targetResource}</th>
-              <th className="py-3.5 px-6">{t.auditLogs.table.category}</th>
-              <th className="py-3.5 px-6">{t.auditLogs.table.admin}</th>
-              <th className="py-3.5 px-6">{t.auditLogs.table.ipAddress}</th>
-              <th className="py-3.5 px-6">{t.auditLogs.table.status}</th>
-              <th className="py-3.5 px-6">{t.auditLogs.table.timestamp}</th>
-              <th className="py-3.5 px-6 text-center">{t.auditLogs.table.details}</th>
+              <th className={tableClasses.th}>{t.auditLogs.table.action}</th>
+              <th className={tableClasses.th}>{t.auditLogs.table.targetResource}</th>
+              <th className={tableClasses.th}>{t.auditLogs.table.category}</th>
+              <th className={tableClasses.th}>{t.auditLogs.table.admin}</th>
+              <th className={tableClasses.th}>{t.auditLogs.table.ipAddress}</th>
+              <th className={tableClasses.th}>{t.auditLogs.table.status}</th>
+              <th className={tableClasses.th}>{t.auditLogs.table.timestamp}</th>
+              <th className="py-3.5 px-4 2xl:px-5 text-center font-semibold whitespace-nowrap">{t.auditLogs.table.details}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-200/70 dark:divide-zinc-800/60 text-zinc-700 dark:text-zinc-300">
+          <tbody className={tableClasses.tbody}>
             {logs.map((entry) => (
               <tr
                 key={entry.id}
-                className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors"
+                className={tableClasses.tr}
               >
                 {/* Action / Event */}
                 <td className="py-3.5 px-6">
@@ -99,7 +99,7 @@ export const AuditLogsTable: React.FC<AuditLogsTableProps> = ({
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
                       <Layers className="h-4 w-4" />
                     </div>
-                    <span className="font-bold text-zinc-950 dark:text-white">
+                    <span className="font-bold text-[var(--mf-text-primary)]">
                       {formatAuditAction(entry.action, isAr)}
                     </span>
                   </div>
@@ -108,7 +108,7 @@ export const AuditLogsTable: React.FC<AuditLogsTableProps> = ({
                 {/* Target Resource with copy */}
                 <td className="py-3.5 px-6">
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-zinc-600 dark:text-zinc-400 truncate max-w-[170px]">
+                    <span className="font-mono text-[var(--mf-text-secondary)] truncate max-w-[170px]">
                       {entry.targetResource}
                     </span>
                     <button
@@ -139,7 +139,7 @@ export const AuditLogsTable: React.FC<AuditLogsTableProps> = ({
                 {/* Admin info */}
                 <td className="py-3.5 px-6">
                   <div>
-                    <p className="font-bold text-zinc-950 dark:text-white">
+                    <p className="font-bold text-[var(--mf-text-primary)]">
                       {formatAdminName(entry.adminName, isAr)}
                     </p>
                     <p className="text-[11px] text-zinc-400 font-mono">
@@ -149,7 +149,7 @@ export const AuditLogsTable: React.FC<AuditLogsTableProps> = ({
                 </td>
 
                 {/* IP Address */}
-                <td className="py-3.5 px-6 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                <td className="py-3.5 px-6 font-mono text-[11px] text-[var(--mf-text-secondary)]">
                   {entry.ipAddress || '127.0.0.1'}
                 </td>
 
@@ -165,7 +165,7 @@ export const AuditLogsTable: React.FC<AuditLogsTableProps> = ({
                 </td>
 
                 {/* Timestamp */}
-                <td className="py-3.5 px-6 text-zinc-500 dark:text-zinc-400 text-[11px] whitespace-nowrap">
+                <td className="py-3.5 px-6 text-[var(--mf-text-secondary)] text-[11px] whitespace-nowrap">
                   {formatDate(entry.createdAt, isAr ? 'ar-EG' : 'en-US')}
                 </td>
 
@@ -175,7 +175,7 @@ export const AuditLogsTable: React.FC<AuditLogsTableProps> = ({
                     type="button"
                     onClick={() => onSelectLog(entry)}
                     title={t.auditLogs.table.viewDetails}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white mx-auto transition-colors cursor-pointer"
+                    className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--mf-border)] bg-zinc-50 hover:bg-zinc-100 dark:bg-[#141418] dark:hover:bg-[var(--mf-hover)] text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white mx-auto transition-colors cursor-pointer"
                   >
                     <Eye className="h-4 w-4" />
                   </button>
@@ -185,6 +185,6 @@ export const AuditLogsTable: React.FC<AuditLogsTableProps> = ({
           </tbody>
         </table>
       </div>
-    </Card>
+    </div>
   );
 };

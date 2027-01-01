@@ -44,7 +44,7 @@ export const UsersBulkBar: React.FC<UsersBulkBarProps> = ({
           transition={{ duration: 0.2 }}
           className="fixed bottom-6 inset-x-0 z-40 flex justify-center px-4 pointer-events-none"
         >
-          <div className="pointer-events-auto flex items-center gap-3 px-5 py-3 rounded-2xl bg-zinc-950 dark:bg-zinc-900 border border-zinc-800 shadow-2xl text-white">
+          <div className="pointer-events-auto flex items-center gap-3 px-5 py-3 rounded-lg bg-zinc-950 dark:bg-[#141418] border border-zinc-800 shadow-2xl text-white">
             <span className="text-xs font-bold">
               {isAr
                 ? `تم تحديد (${selectedIds.length}) ${t.users.bulk.selectedCount}`

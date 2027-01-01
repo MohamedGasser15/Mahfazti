@@ -1,9 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState } from 'react';
 import {
-  X,
-  Plus,
-  Edit2,
   Check,
   TrendingDown,
   TrendingUp,
@@ -11,6 +7,7 @@ import {
 import { useLocale } from '../../../core/context/LocaleContext';
 import { Badge } from '../../../core/components/ui/Badge';
 import { Button } from '../../../core/components/ui/Button';
+import { ModalShell } from '../../../core/components/ui/ModalShell';
 import type { CategoryItem } from '../types';
 import { AVAILABLE_ICONS, renderCategoryIcon } from '../utils/categoryIcons';
 
@@ -56,16 +53,6 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
     category ? category.icon || 'tag' : 'tag'
   );
   const [formErrors, setFormErrors] = useState<{ nameEn?: string; nameAr?: string }>({});
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
 
   const handleEnglishKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.key.length > 1) return;
@@ -149,85 +136,68 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
     });
   };
 
-  if (!isOpen) return null;
-
   return (
-    <AnimatePresence>
-      <motion.div
-        key="category-form-modal-backdrop"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.2, ease: 'easeOut' }}
-        onClick={onClose}
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
-      >
-        <motion.div
-          key="category-form-modal-content"
-          initial={{ opacity: 0, scale: 0.95, y: 14 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-          onClick={(e) => e.stopPropagation()}
-          className="relative w-full max-w-3xl rounded-3xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#121215] shadow-2xl overflow-hidden text-zinc-900 dark:text-white max-h-[92vh] flex flex-col"
-        >
-          {/* Header */}
-          <div className="px-6 py-4.5 sm:px-7 sm:py-5 border-b border-zinc-200/90 dark:border-zinc-800/80 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div
-                className={`h-11 w-11 rounded-2xl flex items-center justify-center shadow-xs border ${
-                  mode === 'create'
-                    ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950 dark:border-white'
-                    : 'bg-zinc-100 text-zinc-900 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-100 dark:border-zinc-700'
-                }`}
-              >
-                {mode === 'create' ? (
-                  <Plus className="h-5 w-5" />
-                ) : (
-                  <Edit2 className="h-5 w-5" />
-                )}
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base sm:text-lg font-bold text-zinc-950 dark:text-white">
-                    {mode === 'create'
-                      ? isAr
-                        ? 'إضافة تصنيف مالي جديد'
-                        : 'New System Category'
-                      : isAr
-                      ? 'تعديل بيانات التصنيف'
-                      : 'Edit Category'}
-                  </h2>
-                  {category && (
-                    <span className="text-xs font-mono font-bold text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 px-2 py-0.5 rounded-md">
-                      #{category.id}
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 font-medium">
-                  {mode === 'create'
-                    ? isAr
-                      ? 'أدخل بيانات التصنيف باللغتين وحدد النوع المالي والأيقونة'
-                      : 'Enter bilingual names, select financial flow, and pick an icon'
-                    : isAr
-                    ? 'تحديث بيانات ومظهر التصنيف المالي الحالي'
-                    : 'Update name, financial flow, and icon for this category'}
-                </p>
-              </div>
-            </div>
-
-            <button
+    <ModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidthClass="max-w-3xl"
+      closeLabel={isAr ? 'إغلاق' : 'Close'}
+      title={
+        mode === 'create'
+          ? isAr
+            ? 'إضافة تصنيف مالي جديد'
+            : 'New System Category'
+          : `${isAr ? 'تعديل بيانات التصنيف' : 'Edit Category'}${category ? ` #${category.id}` : ''}`
+      }
+      description={
+        mode === 'create'
+          ? isAr
+            ? 'أدخل بيانات التصنيف باللغتين وحدد النوع المالي والأيقونة'
+            : 'Enter bilingual names, select financial flow, and pick an icon'
+          : isAr
+          ? 'تحديث بيانات ومظهر التصنيف المالي الحالي'
+          : 'Update name, financial flow, and icon for this category'
+      }
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-[var(--mf-text-secondary)] font-medium">
+            {isAr ? '* الحقول المؤشرة إلزامية' : '* Required fields'}
+          </span>
+          <div className="flex items-center gap-2.5">
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={onClose}
-              className="rounded-xl p-2 text-zinc-400 hover:text-zinc-800 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+              disabled={isSubmitting}
             >
-              <X className="h-4 w-4" />
-            </button>
+              {isAr ? 'إلغاء' : 'Cancel'}
+            </Button>
+            <Button
+              type="submit"
+              form="category-form-modal"
+              size="sm"
+              isLoading={isSubmitting}
+              className="gap-1.5"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>
+                {mode === 'create'
+                  ? isAr
+                    ? 'إضافة التصنيف'
+                    : 'Create Category'
+                  : isAr
+                  ? 'حفظ التعديلات'
+                  : 'Save Changes'}
+              </span>
+            </Button>
           </div>
-
-          {/* Form Content - 2 Columns Grid */}
-          <form onSubmit={handleSubmit} className="flex flex-col flex-1 overflow-hidden">
-            <div className="p-6 sm:p-7 overflow-y-auto max-h-[calc(90vh-140px)]">
+        </div>
+      }
+    >
+      {/* Form Content - 2 Columns Grid */}
+      <form id="category-form-modal" onSubmit={handleSubmit}>
+        <div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
                 {/* Column 1: Basic Information & Type */}
                 <div className="space-y-4.5">
@@ -249,7 +219,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                         formErrors.nameEn
                           ? 'border-rose-500'
                           : 'border-zinc-300 dark:border-zinc-700 focus:border-zinc-950 dark:focus:border-white'
-                      } bg-zinc-50/80 dark:bg-zinc-950 focus:bg-white dark:focus:bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-hidden focus:ring-1 focus:ring-zinc-950 dark:focus:ring-white transition shadow-2xs`}
+                      } bg-[var(--mf-surface-subtle)] focus:bg-white dark:focus:bg-zinc-950 px-3.5 py-2.5 text-xs text-[var(--mf-text-primary)] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-hidden focus:ring-1 focus:ring-zinc-950 dark:focus:ring-white transition shadow-2xs`}
                     />
                     {formErrors.nameEn && (
                       <p className="text-[11px] text-rose-500 dark:text-rose-400 mt-1 font-semibold">
@@ -275,7 +245,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                         formErrors.nameAr
                           ? 'border-rose-500'
                           : 'border-zinc-300 dark:border-zinc-700 focus:border-zinc-950 dark:focus:border-white'
-                      } bg-zinc-50/80 dark:bg-zinc-950 focus:bg-white dark:focus:bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-900 dark:text-white placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-hidden focus:ring-1 focus:ring-zinc-950 dark:focus:ring-white transition shadow-2xs`}
+                      } bg-[var(--mf-surface-subtle)] focus:bg-white dark:focus:bg-zinc-950 px-3.5 py-2.5 text-xs text-[var(--mf-text-primary)] placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-hidden focus:ring-1 focus:ring-zinc-950 dark:focus:ring-white transition shadow-2xs`}
                     />
                     {formErrors.nameAr && (
                       <p className="text-[11px] text-rose-500 dark:text-rose-400 mt-1 font-semibold">
@@ -295,10 +265,10 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setFormType('Expense')}
-                        className={`p-3 rounded-2xl border transition flex items-center justify-between text-start cursor-pointer shadow-2xs ${
+                        className={`p-3 rounded-lg border transition flex items-center justify-between text-start cursor-pointer shadow-2xs ${
                           formType === 'Expense'
                             ? 'bg-rose-50/90 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800 ring-2 ring-rose-500/20'
-                            : 'bg-white dark:bg-zinc-900/40 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-850 hover:border-zinc-300 dark:hover:border-zinc-700'
+                            : 'bg-white dark:bg-[#0D0D10] border-[var(--mf-border)] hover:bg-zinc-50 dark:hover:bg-zinc-850 hover:border-zinc-300 dark:hover:border-[var(--mf-border-strong)]'
                         }`}
                       >
                         <div className="flex items-center gap-2.5">
@@ -306,7 +276,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                             className={`h-8 w-8 rounded-xl flex items-center justify-center ${
                               formType === 'Expense'
                                 ? 'bg-rose-500 text-white shadow-xs'
-                                : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                                : 'bg-zinc-100 dark:bg-zinc-800 text-[var(--mf-text-secondary)]'
                             }`}
                           >
                             <TrendingDown className="h-4 w-4" />
@@ -325,7 +295,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                               className={`text-[10px] ${
                                 formType === 'Expense'
                                   ? 'text-rose-600/80 dark:text-rose-300/70'
-                                  : 'text-zinc-500 dark:text-zinc-400'
+                                  : 'text-[var(--mf-text-secondary)]'
                               }`}
                             >
                               {isAr ? 'نفقات ومدفوعات' : 'Outflow / Cost'}
@@ -341,10 +311,10 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setFormType('Income')}
-                        className={`p-3 rounded-2xl border transition flex items-center justify-between text-start cursor-pointer shadow-2xs ${
+                        className={`p-3 rounded-lg border transition flex items-center justify-between text-start cursor-pointer shadow-2xs ${
                           formType === 'Income'
                             ? 'bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 ring-2 ring-emerald-500/20'
-                            : 'bg-white dark:bg-zinc-900/40 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-850 hover:border-zinc-300 dark:hover:border-zinc-700'
+                            : 'bg-white dark:bg-[#0D0D10] border-[var(--mf-border)] hover:bg-zinc-50 dark:hover:bg-zinc-850 hover:border-zinc-300 dark:hover:border-[var(--mf-border-strong)]'
                         }`}
                       >
                         <div className="flex items-center gap-2.5">
@@ -352,7 +322,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                             className={`h-8 w-8 rounded-xl flex items-center justify-center ${
                               formType === 'Income'
                                 ? 'bg-emerald-500 text-white shadow-xs'
-                                : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                                : 'bg-zinc-100 dark:bg-zinc-800 text-[var(--mf-text-secondary)]'
                             }`}
                           >
                             <TrendingUp className="h-4 w-4" />
@@ -371,7 +341,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                               className={`text-[10px] ${
                                 formType === 'Income'
                                   ? 'text-emerald-600/80 dark:text-emerald-300/70'
-                                  : 'text-zinc-500 dark:text-zinc-400'
+                                  : 'text-[var(--mf-text-secondary)]'
                               }`}
                             >
                               {isAr ? 'أرباح وإيرادات' : 'Inflow / Earning'}
@@ -394,12 +364,12 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                       <label className="block text-xs font-bold text-zinc-800 dark:text-zinc-200">
                         {isAr ? 'أيقونة التصنيف' : 'Category Icon'}
                       </label>
-                      <span className="text-[10px] text-zinc-500 dark:text-zinc-400 font-mono">
+                      <span className="text-[10px] text-[var(--mf-text-secondary)] font-mono">
                         {AVAILABLE_ICONS.length} {isAr ? 'أيقونة متاحة' : 'icons'}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-4 sm:grid-cols-5 gap-1.5 p-2 rounded-2xl bg-zinc-50/90 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 max-h-40 overflow-y-auto">
+                    <div className="grid grid-cols-4 sm:grid-cols-5 gap-1.5 p-2 rounded-lg bg-zinc-50/90 dark:bg-[#0D0D10] border border-[var(--mf-border)] max-h-40 overflow-y-auto">
                       {AVAILABLE_ICONS.map((item) => {
                         const isSelected = formIcon === item.id;
                         return (
@@ -411,7 +381,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                             className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl transition cursor-pointer ${
                               isSelected
                                 ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-xs ring-2 ring-zinc-950 dark:ring-white ring-offset-1 ring-offset-white dark:ring-offset-zinc-900 font-bold'
-                                : 'text-zinc-600 dark:text-zinc-400 hover:bg-white dark:hover:bg-zinc-800 hover:text-zinc-950 dark:hover:text-white border border-transparent hover:border-zinc-200 dark:hover:border-zinc-700 shadow-2xs'
+                                : 'text-[var(--mf-text-secondary)] hover:bg-white dark:hover:bg-[var(--mf-hover)] hover:text-zinc-950 dark:hover:text-white border border-transparent hover:border-zinc-200 dark:hover:border-[var(--mf-border-strong)] shadow-2xs'
                             }`}
                           >
                             {renderCategoryIcon(item.id, 'h-4 w-4')}
@@ -438,15 +408,15 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                       </Badge>
                     </div>
 
-                    <div className="p-4 rounded-2xl border-2 border-dashed border-zinc-200 dark:border-zinc-800 bg-zinc-50/90 dark:bg-zinc-900/40 flex items-center gap-3.5">
-                      <div className="h-11 w-11 rounded-2xl bg-zinc-950 dark:bg-zinc-100 text-white dark:text-zinc-950 flex items-center justify-center font-bold shadow-xs shrink-0">
+                    <div className="p-4 rounded-lg border-2 border-dashed border-[var(--mf-border)] bg-zinc-50/90 dark:bg-[#0D0D10] flex items-center gap-3.5">
+                      <div className="h-11 w-11 rounded-lg bg-zinc-950 dark:bg-zinc-100 text-white dark:text-zinc-950 flex items-center justify-center font-bold shadow-xs shrink-0">
                         {renderCategoryIcon(formIcon, 'h-5 w-5')}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-zinc-950 dark:text-white truncate">
+                        <div className="text-xs font-bold text-[var(--mf-text-primary)] truncate">
                           {formNameEn || (isAr ? 'اسم التصنيف بالإنجليزي' : 'Category Name (En)')}
                         </div>
-                        <div className="text-[11px] text-zinc-600 dark:text-zinc-400 font-semibold font-arabic truncate mt-0.5">
+                        <div className="text-[11px] text-[var(--mf-text-secondary)] font-semibold font-arabic truncate mt-0.5">
                           {formNameAr || (isAr ? 'اسم التصنيف بالعربي' : 'Category Name (Ar)')}
                         </div>
                       </div>
@@ -458,45 +428,7 @@ export const CategoryFormModal: React.FC<CategoryFormModalProps> = ({
                 </div>
               </div>
             </div>
-
-            {/* Footer */}
-            <div className="px-6 py-4 sm:px-7 bg-zinc-50 dark:bg-zinc-900/60 border-t border-zinc-200/90 dark:border-zinc-800/80 flex items-center justify-between gap-3 mt-auto">
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-medium">
-                {isAr ? '* الحقول المؤشرة إلزامية' : '* Required fields'}
-              </span>
-
-              <div className="flex items-center gap-2.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={onClose}
-                  disabled={isSubmitting}
-                >
-                  {isAr ? 'إلغاء' : 'Cancel'}
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  isLoading={isSubmitting}
-                  className="gap-1.5"
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  <span>
-                    {mode === 'create'
-                      ? isAr
-                        ? 'إضافة التصنيف'
-                        : 'Create Category'
-                      : isAr
-                      ? 'حفظ التعديلات'
-                      : 'Save Changes'}
-                  </span>
-                </Button>
-              </div>
-            </div>
-          </form>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+        </form>
+    </ModalShell>
   );
 };

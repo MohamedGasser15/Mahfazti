@@ -1,64 +1,103 @@
 import React from 'react';
-import { ArrowUpRight, ArrowDownRight } from 'lucide-react';
-import { Card } from '../../../core/components/ui/Card';
-import { Badge } from '../../../core/components/ui/Badge';
+import { Link } from 'react-router-dom';
+import { ArrowUpRight, ArrowDownRight, ExternalLink } from 'lucide-react';
+import { DataTableShell } from '../../../core/components/ui/DataTable';
+import { tableClasses } from '../../../core/components/ui/tableClasses';
 import { formatCurrency } from '../../../core/utils/formatters';
+import { useLocale } from '../../../core/context/LocaleContext';
 import type { QuickTransaction } from '../types';
 
 export const RecentTransactionsTable: React.FC<{ transactions: QuickTransaction[] }> = ({
   transactions,
 }) => {
-  return (
-    <Card className="p-5">
-      <div className="mb-4">
-        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Recent Global Transactions</h3>
-        <p className="text-xs text-slate-500 dark:text-slate-400">Latest activity registered across Mahfazti accounts</p>
-      </div>
+  const { isAr } = useLocale();
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 dark:border-slate-800 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            <tr>
-              <th className="py-3 px-4">User</th>
-              <th className="py-3 px-4">Category</th>
-              <th className="py-3 px-4">Type</th>
-              <th className="py-3 px-4">Amount</th>
-              <th className="py-3 px-4 text-right">Time</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-slate-700 dark:text-slate-300">
-            {transactions.map((tx) => (
-              <tr key={tx.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition">
-                <td className="py-3.5 px-4">
-                  <div>
-                    <div className="font-semibold text-slate-900 dark:text-slate-200">{tx.userName}</div>
-                    <div className="text-xs text-slate-500">{tx.userEmail}</div>
-                  </div>
+  return (
+    <DataTableShell
+      isEmpty={transactions.length === 0}
+      emptyTitle={isAr ? 'لا توجد معاملات حديثة' : 'No recent transactions'}
+      toolbar={
+        <>
+          <div>
+            <h3 className="text-[18px] font-bold text-[var(--mf-text-primary)] leading-snug">
+              {isAr ? 'أحدث المعاملات العامة' : 'Recent Global Transactions'}
+            </h3>
+            <p className="mt-0.5 text-[13px] text-[var(--mf-text-secondary)]">
+              {isAr
+                ? 'آخر الحركات المسجلة عبر جميع المستخدمين والمحافظ.'
+                : 'The latest transactions across all users and wallets.'}
+            </p>
+          </div>
+          <Link
+            to="/transactions"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--mf-border)] bg-transparent px-3.5 py-2 text-[13px] font-medium text-[var(--mf-text-primary)] hover:bg-[var(--mf-hover)] transition-colors whitespace-nowrap shrink-0"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span>{isAr ? 'عرض كل المعاملات' : 'View all transactions'}</span>
+          </Link>
+        </>
+      }
+    >
+      <table className={tableClasses.table}>
+        <thead className={tableClasses.thead}>
+          <tr>
+            <th className={tableClasses.th}>{isAr ? 'رقم العملية' : 'Transaction ID'}</th>
+            <th className={tableClasses.th}>{isAr ? 'المستخدم' : 'User'}</th>
+            <th className={tableClasses.th}>{isAr ? 'التصنيف' : 'Category'}</th>
+            <th className={tableClasses.th}>{isAr ? 'النوع' : 'Type'}</th>
+            <th className={tableClasses.thEnd}>{isAr ? 'المبلغ' : 'Amount'}</th>
+            <th className={tableClasses.thEnd}>{isAr ? 'الوقت' : 'Time'}</th>
+          </tr>
+        </thead>
+        <tbody className={tableClasses.tbody}>
+          {transactions.map((tx) => {
+            const isIncome = tx.type === 'Income';
+            return (
+              <tr key={tx.id} className={tableClasses.tr}>
+                <td className={`${tableClasses.td} font-mono text-xs text-zinc-500 dark:text-zinc-400`}>
+                  {tx.id}
                 </td>
-                <td className="py-3.5 px-4">
-                  <span className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-300">
-                    {tx.category}
+                <td className={tableClasses.td}>
+                  <span className="font-semibold text-black dark:text-white">{tx.userName}</span>
+                </td>
+                <td className={`${tableClasses.td} text-zinc-600 dark:text-zinc-300`}>
+                  {tx.category}
+                </td>
+                <td className={tableClasses.td}>
+                  <span
+                    className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                      isIncome
+                        ? 'text-[#008A38] dark:text-[#00C853]'
+                        : 'text-[#D32F2F] dark:text-[#EF5350]'
+                    }`}
+                  >
+                    {isIncome ? (
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    ) : (
+                      <ArrowDownRight className="h-3.5 w-3.5" />
+                    )}
+                    <span>{isAr ? (isIncome ? 'دخل' : 'مصروف') : tx.type}</span>
                   </span>
                 </td>
-                <td className="py-3.5 px-4">
-                  <Badge variant={tx.type === 'Income' ? 'success' : 'danger'}>
-                    {tx.type === 'Income' ? (
-                      <ArrowUpRight className="h-3 w-3" />
-                    ) : (
-                      <ArrowDownRight className="h-3 w-3" />
-                    )}
-                    {tx.type}
-                  </Badge>
+                <td
+                  className={`${tableClasses.tdEnd} font-sans font-bold tabular-nums ${
+                    isIncome
+                      ? 'text-[var(--mf-success-text)]'
+                      : 'text-[var(--mf-text-primary)]'
+                  }`}
+                >
+                  <span dir="ltr" className="inline-block">
+                    {isIncome ? `+${formatCurrency(tx.amount)}` : `−${formatCurrency(tx.amount)}`}
+                  </span>
                 </td>
-                <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-slate-100">
-                  {tx.type === 'Income' ? '+' : '-'} {formatCurrency(tx.amount)}
+                <td className={`${tableClasses.tdEnd} text-[13px] text-zinc-600 dark:text-zinc-300/80`}>
+                  <span dir="ltr" className="inline-block">{tx.timeAgo}</span>
                 </td>
-                <td className="py-3.5 px-4 text-right text-xs text-slate-400 dark:text-slate-500">{tx.timeAgo}</td>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+            );
+          })}
+        </tbody>
+      </table>
+    </DataTableShell>
   );
 };

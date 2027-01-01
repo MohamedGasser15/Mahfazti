@@ -4,17 +4,16 @@ import {
   BarChart3,
   Bot,
   CheckCircle2,
+  Cloud,
   Cpu,
   Edit2,
   Gauge,
   KeyRound,
-  Layers,
   Power,
   RefreshCw,
   RotateCcw,
   Route as RouteIcon,
   ShieldCheck,
-  Sparkles,
   Trash2,
   TrendingDown,
   X,
@@ -26,6 +25,8 @@ import { useLocale } from '../../../core/context/LocaleContext';
 import { Badge } from '../../../core/components/ui/Badge';
 import { Button } from '../../../core/components/ui/Button';
 import { Card } from '../../../core/components/ui/Card';
+import { PageHeader } from '../../../core/components/ui/PageHeader';
+import { tableClasses } from '../../../core/components/ui/tableClasses';
 import type { PricingPlan } from '../../subscriptions/types';
 
 type Credential = {
@@ -75,8 +76,18 @@ type RouteConfig = {
   maxOutputTokens: number;
 };
 
+type CloudflareConfig = {
+  enabled: boolean;
+  accountId: string;
+  hasApiToken: boolean;
+  chatModel: string;
+  maxTokens: number;
+  usingEnvFallback: boolean;
+};
+
 type Config = {
   cloudEnabled: boolean;
+  cloudflare?: CloudflareConfig;
   credentials: Credential[];
   models: Model[];
   routes: RouteConfig[];
@@ -106,6 +117,8 @@ type AttemptMetric = {
 type Summary = {
   totalVoiceRequests: number;
   localParserCompletionRate: number;
+  semanticRequests?: number;
+  cloudflareCompletionRate?: number;
   historyMatchingAcceptanceRate: number;
   cloudFallbackRate: number;
   userCorrectionRate: number;
@@ -159,10 +172,10 @@ const emptyRoute = (): RouteConfig => ({
 });
 
 const fieldClass =
-  'w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/80 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-400 focus:border-zinc-900 dark:focus:border-zinc-300 focus:outline-none transition';
+  'w-full rounded-lg border border-[var(--mf-border)] bg-white dark:bg-[#0D0D10] px-3 py-2 text-sm text-[var(--mf-text-primary)] placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-400 dark:focus:border-zinc-600 focus:outline-none transition-colors';
 
 const labelClass =
-  'block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1.5';
+  'block text-[11px] font-medium text-[var(--mf-text-secondary)] mb-1.5';
 
 export const AiGatewayPage: React.FC = () => {
   const { isAr } = useLocale();
@@ -184,6 +197,13 @@ export const AiGatewayPage: React.FC = () => {
   const [credential, setCredential] = useState(emptyCredential);
   const [model, setModel] = useState(emptyModel);
   const [route, setRoute] = useState<RouteConfig>(emptyRoute);
+  const [cloudflareForm, setCloudflareForm] = useState({
+    enabled: false,
+    accountId: '',
+    apiToken: '',
+    chatModel: '@cf/meta/llama-3.1-8b-instruct-fp8-fast',
+    maxTokens: 40,
+  });
   const [plans, setPlans] = useState<PricingPlan[]>([]);
   const [showAdvancedRoute, setShowAdvancedRoute] = useState(false);
   const [fetchCredentialId, setFetchCredentialId] = useState<number>(0);
@@ -228,6 +248,15 @@ export const AiGatewayPage: React.FC = () => {
         apiClient.get<{ data?: PricingPlan[] }>('/plans').catch(() => ({ data: { data: [] } })),
       ]);
       setConfig(c.data);
+      if (c.data.cloudflare) {
+        setCloudflareForm({
+          enabled: c.data.cloudflare.enabled,
+          accountId: c.data.cloudflare.accountId || '',
+          apiToken: '',
+          chatModel: c.data.cloudflare.chatModel || '@cf/meta/llama-3.1-8b-instruct-fp8-fast',
+          maxTokens: c.data.cloudflare.maxTokens || 40,
+        });
+      }
       setAnalytics(a.data);
       setPlans(Array.isArray(p.data?.data) ? p.data.data : []);
       setError('');
@@ -355,6 +384,8 @@ export const AiGatewayPage: React.FC = () => {
         return 'محلي';
       case 'history':
         return 'السجل';
+      case 'semantic':
+        return 'Cloudflare (دلالي)';
       case 'cloud':
         return 'سحابي';
       default:
@@ -434,25 +465,15 @@ export const AiGatewayPage: React.FC = () => {
   return (
     <div className="min-w-0 overflow-x-hidden space-y-4 sm:space-y-6 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Page Header */}
-      <div className="flex flex-col gap-3 sm:gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-sm">
-            <Sparkles className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-white">
-              {isAr ? 'بوابة الذكاء الاصطناعي' : 'AI Gateway'}
-            </h1>
-            <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
-              {isAr
-                ? 'إدارة المزودين والمفاتيح المشفرة والموديلات والحدود وتحليلات الاستخدام المجمعة بدون عرض أي نصوص مالية.'
-                : 'Manage encrypted provider keys, models, plan routes, quotas, and aggregate usage with zero financial text stored or displayed.'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={config.cloudEnabled ? 'success' : 'warning'} className="px-3 py-1.5">
+      <PageHeader
+        title={isAr ? 'بوابة الذكاء الاصطناعي' : 'AI Gateway'}
+        description={
+          isAr
+            ? 'إدارة المفاتيح المشفرة والموديلات والحدود وتحليلات الاستخدام بدون أي نصوص مالية.'
+            : 'Manage encrypted keys, models, routes, quotas, and aggregate usage with zero financial text.'
+        }
+        badge={
+          <Badge variant={config.cloudEnabled ? 'success' : 'warning'} className="px-3 py-1">
             <span
               className={`h-2 w-2 rounded-full ${
                 config.cloudEnabled ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
@@ -466,57 +487,62 @@ export const AiGatewayPage: React.FC = () => {
               ? 'السحابة متوقفة (آمن)'
               : 'Cloud AI Disabled'}
           </Badge>
+        }
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-h-[40px]"
+              onClick={() => void load()}
+              disabled={isLoading || busy}
+            >
+              <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>{isAr ? 'تحديث' : 'Refresh'}</span>
+            </Button>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void load()}
-            disabled={isLoading || busy}
-          >
-            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>{isAr ? 'تحديث' : 'Refresh'}</span>
-          </Button>
-
-          <Button
-            variant={config.cloudEnabled ? 'danger' : 'primary'}
-            size="sm"
-            disabled={busy}
-            isLoading={busy}
-            onClick={() =>
-              void runAction(
-                () =>
-                  apiClient.patch('/admin/ai-gateway/cloud-enabled', {
-                    enabled: !config.cloudEnabled,
-                  }),
-                !config.cloudEnabled
+            <Button
+              variant={config.cloudEnabled ? 'danger' : 'primary'}
+              size="sm"
+              className="min-h-[40px]"
+              disabled={busy}
+              isLoading={busy}
+              onClick={() =>
+                void runAction(
+                  () =>
+                    apiClient.patch('/admin/ai-gateway/cloud-enabled', {
+                      enabled: !config.cloudEnabled,
+                    }),
+                  !config.cloudEnabled
+                    ? isAr
+                      ? 'تم تفعيل Cloud AI'
+                      : 'Cloud AI enabled'
+                    : isAr
+                    ? 'تم إيقاف Cloud AI'
+                    : 'Cloud AI disabled'
+                )
+              }
+            >
+              <Power className="h-4 w-4" />
+              <span>
+                {config.cloudEnabled
                   ? isAr
-                    ? 'تم تفعيل Cloud AI'
-                    : 'Cloud AI enabled'
+                    ? 'إيقاف Cloud AI'
+                    : 'Disable Cloud AI'
                   : isAr
-                  ? 'تم إيقاف Cloud AI'
-                  : 'Cloud AI disabled'
-              )
-            }
-          >
-            <Power className="h-4 w-4" />
-            <span>
-              {config.cloudEnabled
-                ? isAr
-                  ? 'إيقاف Cloud AI'
-                  : 'Disable Cloud AI'
-                : isAr
-                ? 'تفعيل Cloud AI'
-                : 'Enable Cloud AI'}
-            </span>
-          </Button>
-        </div>
-      </div>
+                  ? 'تفعيل Cloud AI'
+                  : 'Enable Cloud AI'}
+              </span>
+            </Button>
+          </>
+        }
+      />
 
       {/* Error Alert */}
       {error && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
+          className="flex items-center justify-between gap-3 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/50 px-4 py-3 text-sm text-rose-700 dark:text-rose-300"
         >
           <span>{error}</span>
           <button
@@ -531,40 +557,29 @@ export const AiGatewayPage: React.FC = () => {
       )}
 
       {/* Privacy / Safety Notice Banner */}
-      <Card className="p-4 sm:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
-            <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400 mt-0.5" />
-            <div>
-              <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
-                {isAr
-                  ? 'وضع الخصوصية والأمان نشط'
-                  : 'Privacy & Safe Fallback Controls'}
-              </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                {isAr
-                  ? 'Cloud AI متوقف افتراضيًا ويستمر التحليل الصوتي المحلي ومطابقة السجل في العمل. جميع المفاتيح مشفرة بـAES-GCM على الخادم ولا تُرجع أبدًا للواجهة.'
-                  : 'Cloud AI starts disabled while local voice parsing and history matching keep working. All API keys are AES-GCM encrypted server-side and never returned to the client.'}
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs text-zinc-500 dark:text-zinc-400">
-            <span className="inline-flex items-center gap-1.5">
-              <KeyRound className="h-3.5 w-3.5" />
-              {config.credentials.filter((c) => c.isEnabled).length} / {config.credentials.length}{' '}
-              {isAr ? 'مفاتيح مفعلة' : 'active keys'}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Layers className="h-3.5 w-3.5" />
-              {config.routes.filter((r) => r.isEnabled).length} / {config.routes.length}{' '}
-              {isAr ? 'مسارات مفعلة' : 'active routes'}
-            </span>
-          </div>
+      <div className="flex flex-col gap-2.5 rounded-lg border border-[var(--mf-border)] bg-zinc-50/60 dark:bg-zinc-900/30 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <p className="text-xs text-[var(--mf-text-secondary)]">
+            {isAr
+              ? 'جميع المفاتيح مشفرة بـAES-GCM على الخادم ولا تُعرض أبدًا للواجهة.'
+              : 'All API keys are AES-GCM encrypted server-side and never returned to the client.'}
+          </p>
         </div>
-      </Card>
+        <div className="flex flex-wrap items-center gap-4 text-[11px] font-medium text-[var(--mf-text-secondary)] tabular-nums shrink-0">
+          <span>
+            {config.credentials.filter((c) => c.isEnabled).length}/{config.credentials.length}{' '}
+            {isAr ? 'مفاتيح مفعلة' : 'active keys'}
+          </span>
+          <span>
+            {config.routes.filter((r) => r.isEnabled).length}/{config.routes.length}{' '}
+            {isAr ? 'مسارات مفعلة' : 'active routes'}
+          </span>
+        </div>
+      </div>
 
       {/* Navigation Tabs */}
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+      <div className="-mx-1 flex gap-1 overflow-x-auto border-b border-[var(--mf-border)] px-1">
         {tabs.map((tab) => {
           const active = activeTab === tab.key;
           return (
@@ -572,24 +587,21 @@ export const AiGatewayPage: React.FC = () => {
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
-              className={`inline-flex shrink-0 items-center gap-1.5 sm:gap-2 rounded-2xl border px-3 py-2 text-xs sm:px-4 sm:py-2.5 sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${
+              className={`relative inline-flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-xs sm:text-[13px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 active
-                  ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900 shadow-sm'
-                  : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:bg-zinc-800'
+                  ? 'text-[var(--mf-text-primary)]'
+                  : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
               }`}
             >
               {tab.icon}
               <span>{tab.label}</span>
               {typeof tab.count === 'number' && (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                    active
-                      ? 'bg-white/20 text-white dark:bg-zinc-900/15 dark:text-zinc-900'
-                      : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
-                  }`}
-                >
+                <span className="rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium text-[var(--mf-text-secondary)] tabular-nums">
                   {tab.count}
                 </span>
+              )}
+              {active && (
+                <span className="absolute inset-x-0 bottom-0 h-[1.5px] bg-zinc-900 dark:bg-zinc-100" />
               )}
             </button>
           );
@@ -598,79 +610,71 @@ export const AiGatewayPage: React.FC = () => {
 
       {/* ================= TAB: OVERVIEW & ANALYTICS ================= */}
       {activeTab === 'overview' && (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {/* KPI Cards */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <Card className="p-5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                  {isAr ? 'إجمالي طلبات الصوت (30 يوم)' : 'Voice Requests (30d)'}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Card className="p-4">
+              <div className="flex items-center justify-between text-[var(--mf-text-secondary)]">
+                <span className="text-[11px] font-medium">
+                  {isAr ? 'طلبات الصوت (30 يوم)' : 'Voice Requests (30d)'}
                 </span>
-                <div className="rounded-xl bg-blue-50 p-2 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
-                  <Activity className="h-4 w-4" />
-                </div>
+                <Activity className="h-3.5 w-3.5" />
               </div>
-              <p className="mt-3 text-2xl font-extrabold text-zinc-900 dark:text-white">
+              <p className="mt-2.5 text-2xl font-semibold tracking-tight text-[var(--mf-text-primary)] tabular-nums">
                 {summary ? summary.totalVoiceRequests.toLocaleString() : '—'}
               </p>
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-500 tabular-nums">
                 {isAr
-                  ? `طلبات تم تفاديها سحابيًا: ${summary?.estimatedAiRequestsAvoided ?? 0}`
+                  ? `تم تفاديها سحابيًا: ${summary?.estimatedAiRequestsAvoided ?? 0}`
                   : `Avoided cloud calls: ${summary?.estimatedAiRequestsAvoided ?? 0}`}
               </p>
             </Card>
 
-            <Card className="p-5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+            <Card className="p-4">
+              <div className="flex items-center justify-between text-[var(--mf-text-secondary)]">
+                <span className="text-[11px] font-medium">
                   {isAr ? 'إنجاز التحليل المحلي' : 'Local Completion Rate'}
                 </span>
-                <div className="rounded-xl bg-emerald-50 p-2 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
-                  <CheckCircle2 className="h-4 w-4" />
-                </div>
+                <CheckCircle2 className="h-3.5 w-3.5" />
               </div>
-              <p className="mt-3 text-2xl font-extrabold text-zinc-900 dark:text-white">
+              <p className="mt-2.5 text-2xl font-semibold tracking-tight text-[var(--mf-text-primary)] tabular-nums">
                 {summary ? `${summary.localParserCompletionRate.toFixed(1)}%` : '—'}
               </p>
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-500 tabular-nums">
                 {isAr
-                  ? `قبول السجل: ${summary ? summary.historyMatchingAcceptanceRate.toFixed(1) : '0.0'}%`
-                  : `History acceptance: ${summary ? summary.historyMatchingAcceptanceRate.toFixed(1) : '0.0'}%`}
+                  ? `Cloudflare: ${summary?.semanticRequests ?? 0} (${summary ? (summary.cloudflareCompletionRate ?? 0).toFixed(1) : '0.0'}%) · السجل: ${summary ? summary.historyMatchingAcceptanceRate.toFixed(1) : '0.0'}%`
+                  : `Cloudflare: ${summary?.semanticRequests ?? 0} (${summary ? (summary.cloudflareCompletionRate ?? 0).toFixed(1) : '0.0'}%) · History: ${summary ? summary.historyMatchingAcceptanceRate.toFixed(1) : '0.0'}%`}
               </p>
             </Card>
 
-            <Card className="p-5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+            <Card className="p-4">
+              <div className="flex items-center justify-between text-[var(--mf-text-secondary)]">
+                <span className="text-[11px] font-medium">
                   {isAr ? 'نسبة اللجوء للسحابة' : 'Cloud Fallback Rate'}
                 </span>
-                <div className="rounded-xl bg-amber-50 p-2 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
-                  <Zap className="h-4 w-4" />
-                </div>
+                <Zap className="h-3.5 w-3.5" />
               </div>
-              <p className="mt-3 text-2xl font-extrabold text-zinc-900 dark:text-white">
+              <p className="mt-2.5 text-2xl font-semibold tracking-tight text-[var(--mf-text-primary)] tabular-nums">
                 {summary ? `${summary.cloudFallbackRate.toFixed(1)}%` : '—'}
               </p>
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-500 tabular-nums">
                 {isAr
-                  ? `نسبة تصحيح المستخدم: ${summary ? summary.userCorrectionRate.toFixed(1) : '0.0'}%`
-                  : `User correction rate: ${summary ? summary.userCorrectionRate.toFixed(1) : '0.0'}%`}
+                  ? `تصحيح المستخدم: ${summary ? summary.userCorrectionRate.toFixed(1) : '0.0'}%`
+                  : `User correction: ${summary ? summary.userCorrectionRate.toFixed(1) : '0.0'}%`}
               </p>
             </Card>
 
-            <Card className="p-5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+            <Card className="p-4">
+              <div className="flex items-center justify-between text-[var(--mf-text-secondary)]">
+                <span className="text-[11px] font-medium">
                   {isAr ? 'التوفير التقديري (USD)' : 'Estimated Savings (USD)'}
                 </span>
-                <div className="rounded-xl bg-purple-50 p-2 text-purple-600 dark:bg-purple-950/60 dark:text-purple-400">
-                  <TrendingDown className="h-4 w-4" />
-                </div>
+                <TrendingDown className="h-3.5 w-3.5" />
               </div>
-              <p className="mt-3 text-2xl font-extrabold text-zinc-900 dark:text-white">
+              <p className="mt-2.5 text-2xl font-semibold tracking-tight text-[var(--mf-text-primary)] tabular-nums">
                 {summary ? `$${summary.estimatedCostSavedUsd.toFixed(4)}` : '—'}
               </p>
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-500 tabular-nums">
                 {isAr
                   ? `توكنز موفرة: ${Math.round(summary?.estimatedTokensSaved ?? 0).toLocaleString()} (عينات: ${summary?.savingsBaselineAttempts ?? 0})`
                   : `Tokens saved: ${Math.round(summary?.estimatedTokensSaved ?? 0).toLocaleString()} (samples: ${summary?.savingsBaselineAttempts ?? 0})`}
@@ -678,34 +682,191 @@ export const AiGatewayPage: React.FC = () => {
             </Card>
           </div>
 
+          {/* Cloudflare Workers AI Card */}
+          <Card className="p-0 overflow-hidden">
+            <div className="flex flex-col gap-3 border-b border-[var(--mf-border)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--mf-border)] bg-zinc-50 dark:bg-[#141418] text-zinc-700 dark:text-zinc-300">
+                  <Cloud className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold text-[var(--mf-text-primary)]">
+                      Cloudflare Workers AI
+                    </h3>
+                    <Badge variant={config.cloudflare?.enabled ? 'success' : 'warning'}>
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          config.cloudflare?.enabled ? 'bg-emerald-500' : 'bg-amber-500'
+                        }`}
+                      />
+                      {config.cloudflare?.enabled
+                        ? isAr ? 'مفعّل' : 'Enabled'
+                        : isAr ? 'متوقف' : 'Disabled'}
+                    </Badge>
+                    {config.cloudflare?.usingEnvFallback && (
+                      <Badge variant="info">
+                        {isAr ? 'يعمل من env' : 'Using env fallback'}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-[var(--mf-text-secondary)]">
+                    {isAr
+                      ? 'مصنّف دلالي سريع ومجاني يعمل قبل Gemini. التوكن مشفّر ولا يُعرض بعد الحفظ.'
+                      : 'Fast semantic classifier invoked before Gemini. Token is encrypted and never returned.'}
+                  </p>
+                </div>
+              </div>
+
+              <Button
+                variant={config.cloudflare?.enabled ? 'danger' : 'primary'}
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void runAction(
+                    () =>
+                      apiClient.patch('/admin/ai-gateway/cloudflare/enabled', {
+                        enabled: !(config.cloudflare?.enabled ?? false),
+                      }),
+                    !(config.cloudflare?.enabled ?? false)
+                      ? isAr ? 'تم تفعيل Cloudflare Workers AI' : 'Cloudflare Workers AI enabled'
+                      : isAr ? 'تم إيقاف Cloudflare Workers AI' : 'Cloudflare Workers AI disabled'
+                  )
+                }
+              >
+                <Power className="h-3.5 w-3.5" />
+                <span>
+                  {config.cloudflare?.enabled
+                    ? isAr ? 'إيقاف Cloudflare' : 'Disable Cloudflare'
+                    : isAr ? 'تفعيل Cloudflare' : 'Enable Cloudflare'}
+                </span>
+              </Button>
+            </div>
+
+            <form
+              className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runAction(async () => {
+                  await apiClient.put('/admin/ai-gateway/cloudflare', {
+                    enabled: cloudflareForm.enabled,
+                    accountId: cloudflareForm.accountId.trim() || null,
+                    apiToken: cloudflareForm.apiToken.trim() || null,
+                    chatModel: cloudflareForm.chatModel.trim() || '@cf/meta/llama-3.1-8b-instruct-fp8-fast',
+                    maxTokens: Number(cloudflareForm.maxTokens) || 40,
+                  });
+                  setCloudflareForm((f) => ({ ...f, apiToken: '' }));
+                }, isAr ? 'تم حفظ إعدادات Cloudflare Workers AI' : 'Cloudflare Workers AI settings saved');
+              }}
+            >
+              <div>
+                <label className={labelClass}>{isAr ? 'Account ID' : 'Account ID'}</label>
+                <input
+                  className={fieldClass}
+                  type="text"
+                  autoComplete="off"
+                  placeholder="Cloudflare Account ID"
+                  value={cloudflareForm.accountId}
+                  onChange={(e) => setCloudflareForm((f) => ({ ...f, accountId: e.target.value }))}
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>
+                  {isAr ? 'API Token (اختياري عند التعديل)' : 'API Token (optional on edit)'}
+                </label>
+                <input
+                  className={fieldClass}
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={
+                    config.cloudflare?.hasApiToken
+                      ? isAr ? 'اتركه فارغًا للاحتفاظ بالتوكن الحالي' : 'Leave blank to keep saved token'
+                      : 'cfut_...'
+                  }
+                  value={cloudflareForm.apiToken}
+                  onChange={(e) => setCloudflareForm((f) => ({ ...f, apiToken: e.target.value }))}
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>{isAr ? 'Chat Model' : 'Chat Model'}</label>
+                <input
+                  className={fieldClass}
+                  type="text"
+                  autoComplete="off"
+                  placeholder="@cf/meta/llama-3.1-8b-instruct-fp8-fast"
+                  value={cloudflareForm.chatModel}
+                  onChange={(e) => setCloudflareForm((f) => ({ ...f, chatModel: e.target.value }))}
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>{isAr ? 'Max Tokens' : 'Max Tokens'}</label>
+                <input
+                  className={fieldClass}
+                  type="number"
+                  min={16}
+                  max={256}
+                  value={cloudflareForm.maxTokens}
+                  onChange={(e) =>
+                    setCloudflareForm((f) => ({ ...f, maxTokens: Number(e.target.value) || 40 }))
+                  }
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2 lg:col-span-4 border-t border-[var(--mf-border)] pt-3.5">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--mf-text-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="h-3.5 w-3.5 rounded border-zinc-300 dark:border-zinc-700 accent-zinc-900 dark:accent-zinc-100"
+                    checked={cloudflareForm.enabled}
+                    onChange={(e) =>
+                      setCloudflareForm((f) => ({ ...f, enabled: e.target.checked }))
+                    }
+                  />
+                  <span>
+                    {isAr
+                      ? 'تفعيل التصنيف الدلالي عبر Cloudflare Workers AI'
+                      : 'Enable semantic classification via Cloudflare Workers AI'}
+                  </span>
+                </label>
+
+                <Button type="submit" size="sm" disabled={busy} isLoading={busy}>
+                  <span>{isAr ? 'حفظ الإعدادات' : 'Save Settings'}</span>
+                </Button>
+              </div>
+            </form>
+          </Card>
+
           {/* Requests Breakdown Table */}
           <Card className="overflow-hidden p-0">
-            <div className="flex flex-col gap-1 border-b border-zinc-100 dark:border-zinc-800 p-5">
-              <h3 className="text-sm font-bold text-zinc-900 dark:text-white">
-                {isAr
-                  ? 'طلبات المستخدمين (آخر 30 يومًا)'
-                  : 'User Requests Breakdown (Last 30 Days)'}
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                {isAr
-                  ? 'يُحسب طلب المستخدم مرة واحدة بغض النظر عن عدد محاولات المزود.'
-                  : 'Each user request is counted once regardless of how many provider attempts occur.'}
-              </p>
+            <div className="flex items-center justify-between border-b border-[var(--mf-border)] px-5 py-3.5">
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--mf-text-primary)]">
+                  {isAr ? 'طلبات المستخدمين (آخر 30 يومًا)' : 'User Requests (30d)'}
+                </h3>
+                <p className="text-[11px] text-[var(--mf-text-secondary)]">
+                  {isAr
+                    ? 'يُحسب طلب المستخدم مرة واحدة بغض النظر عن عدد محاولات المزود.'
+                    : 'Each user request is counted once regardless of provider attempts.'}
+                </p>
+              </div>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-start text-sm">
-                <thead className="bg-zinc-50/75 dark:bg-zinc-900/50 border-b border-zinc-100 dark:border-zinc-800 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+              <table className={tableClasses.table}>
+                <thead className={tableClasses.thead}>
                   <tr>
-                    <th className="px-5 py-3 text-start">{isAr ? 'الميزة / الخطة' : 'Feature / Plan'}</th>
-                    <th className="px-5 py-3 text-start">{isAr ? 'المصدر' : 'Source'}</th>
-                    <th className="px-5 py-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
-                    <th className="px-5 py-3 text-end">{isAr ? 'الطلبات' : 'Requests'}</th>
+                    <th className="px-4 py-2.5 text-start font-medium">{isAr ? 'الميزة / الخطة' : 'Feature / Plan'}</th>
+                    <th className="px-4 py-2.5 text-start font-medium">{isAr ? 'المصدر' : 'Source'}</th>
+                    <th className="px-4 py-2.5 text-start font-medium">{isAr ? 'الحالة' : 'Status'}</th>
+                    <th className="px-4 py-2.5 text-end font-medium">{isAr ? 'الطلبات' : 'Requests'}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                <tbody className={tableClasses.tbody}>
                   {analytics.requests.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="px-5 py-8 text-center text-sm text-zinc-400">
+                      <td colSpan={4} className="px-4 py-8 text-center text-xs text-[var(--mf-text-muted)]">
                         {isLoading
                           ? isAr
                             ? 'جاري تحميل البيانات...'
@@ -717,20 +878,28 @@ export const AiGatewayPage: React.FC = () => {
                     </tr>
                   ) : (
                     analytics.requests.map((r, i) => (
-                      <tr key={i} className="hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40">
-                        <td className="px-5 py-3.5 font-medium text-zinc-900 dark:text-white whitespace-nowrap">
+                      <tr key={i} className="hover:bg-zinc-50/70 dark:hover:bg-[var(--mf-hover)] transition-colors">
+                        <td className="px-4 py-2.5 text-[13px] font-medium text-[var(--mf-text-primary)] whitespace-nowrap">
                           {featureLabel(r.feature)}{' '}
-                          <span className="text-zinc-400 font-normal">/ {r.planId}</span>
+                          <span className="text-[var(--mf-text-muted)] font-normal">/ {r.planId}</span>
                         </td>
-                        <td className="px-5 py-3.5">
-                          <Badge variant={r.source === 'cloud' ? 'info' : 'default'}>
+                        <td className="px-4 py-2.5">
+                          <Badge
+                            variant={
+                              r.source === 'cloud'
+                                ? 'info'
+                                : r.source === 'semantic'
+                                ? 'purple'
+                                : 'default'
+                            }
+                          >
                             {sourceLabel(r.source)}
                           </Badge>
                         </td>
-                        <td className="px-5 py-3.5">
+                        <td className="px-4 py-2.5">
                           <Badge variant={statusBadgeVariant(r.status)}>{r.status}</Badge>
                         </td>
-                        <td className="px-5 py-3.5 text-end font-mono font-semibold text-zinc-900 dark:text-white">
+                        <td className="px-4 py-2.5 text-end font-mono text-[13px] font-medium text-[var(--mf-text-primary)] tabular-nums">
                           {r.count.toLocaleString()}
                         </td>
                       </tr>
@@ -743,34 +912,34 @@ export const AiGatewayPage: React.FC = () => {
 
           {/* Provider Attempts Table */}
           <Card className="overflow-hidden p-0">
-            <div className="flex flex-col gap-1 border-b border-zinc-100 dark:border-zinc-800 p-5">
-              <h3 className="text-sm font-bold text-zinc-900 dark:text-white">
-                {isAr
-                  ? 'محاولات المزودين (Provider Attempts)'
-                  : 'Provider Attempts Breakdown'}
-              </h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                {isAr
-                  ? 'التكاليف تقديرية بناءً على الأسعار المحددة لكل موديل، وليست فاتورة فعلية.'
-                  : 'Costs are estimates computed from configured model pricing, not billed invoices.'}
-              </p>
+            <div className="flex items-center justify-between border-b border-[var(--mf-border)] px-5 py-3.5">
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--mf-text-primary)]">
+                  {isAr ? 'محاولات المزودين' : 'Provider Attempts'}
+                </h3>
+                <p className="text-[11px] text-[var(--mf-text-secondary)]">
+                  {isAr
+                    ? 'التكاليف تقديرية بناءً على الأسعار المحددة لكل موديل، وليست فاتورة فعلية.'
+                    : 'Costs are estimates computed from model pricing, not billed invoices.'}
+                </p>
+              </div>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-start text-sm">
-                <thead className="bg-zinc-50/75 dark:bg-zinc-900/50 border-b border-zinc-100 dark:border-zinc-800 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+              <table className={tableClasses.table}>
+                <thead className={tableClasses.thead}>
                   <tr>
-                    <th className="px-5 py-3 text-start">{isAr ? 'الموديل / المشروع' : 'Model / Project'}</th>
-                    <th className="px-5 py-3 text-start">{isAr ? 'الحالة / السبب' : 'Status / Fallback'}</th>
-                    <th className="px-5 py-3 text-end">{isAr ? 'المحاولات' : 'Attempts'}</th>
-                    <th className="px-5 py-3 text-end">{isAr ? 'توكنز (دخول/خروج)' : 'Tokens (In/Out)'}</th>
-                    <th className="px-5 py-3 text-end">{isAr ? 'الزمن' : 'Latency'}</th>
-                    <th className="px-5 py-3 text-end">{isAr ? 'التكلفة التقديرية' : 'Est. USD'}</th>
+                    <th className="px-4 py-2.5 text-start font-medium">{isAr ? 'الموديل / المشروع' : 'Model / Project'}</th>
+                    <th className="px-4 py-2.5 text-start font-medium">{isAr ? 'الحالة / السبب' : 'Status / Fallback'}</th>
+                    <th className="px-4 py-2.5 text-end font-medium">{isAr ? 'المحاولات' : 'Attempts'}</th>
+                    <th className="px-4 py-2.5 text-end font-medium">{isAr ? 'توكنز (دخول/خروج)' : 'Tokens (In/Out)'}</th>
+                    <th className="px-4 py-2.5 text-end font-medium">{isAr ? 'الزمن' : 'Latency'}</th>
+                    <th className="px-4 py-2.5 text-end font-medium">{isAr ? 'التكلفة التقديرية' : 'Est. USD'}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                <tbody className={tableClasses.tbody}>
                   {analytics.attempts.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-5 py-8 text-center text-sm text-zinc-400">
+                      <td colSpan={6} className="px-4 py-8 text-center text-xs text-[var(--mf-text-muted)]">
                         {isLoading
                           ? isAr
                             ? 'جاري تحميل البيانات...'
@@ -782,33 +951,33 @@ export const AiGatewayPage: React.FC = () => {
                     </tr>
                   ) : (
                     analytics.attempts.map((a, i) => (
-                      <tr key={i} className="hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40">
-                        <td className="px-5 py-3.5 whitespace-nowrap">
-                          <div className="font-semibold text-zinc-900 dark:text-white">{a.modelId}</div>
-                          <div className="text-xs text-zinc-400">
+                      <tr key={i} className="hover:bg-zinc-50/70 dark:hover:bg-[var(--mf-hover)] transition-colors">
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          <div className="text-[13px] font-medium text-[var(--mf-text-primary)]">{a.modelId}</div>
+                          <div className="text-[11px] text-[var(--mf-text-muted)] font-mono">
                             {a.projectId} · #{a.credentialId}
                           </div>
                         </td>
-                        <td className="px-5 py-3.5 whitespace-nowrap">
+                        <td className="px-4 py-2.5 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
                             <Badge variant={statusBadgeVariant(a.status)}>{a.status}</Badge>
                             {a.fallbackReason && (
-                              <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                              <span className="text-[11px] text-[var(--mf-text-secondary)]">
                                 {a.fallbackReason}
                               </span>
                             )}
                           </div>
                         </td>
-                        <td className="px-5 py-3.5 text-end font-mono font-semibold">
+                        <td className="px-4 py-2.5 text-end font-mono text-[13px] font-medium tabular-nums">
                           {a.count.toLocaleString()}
                         </td>
-                        <td className="px-5 py-3.5 text-end font-mono text-xs text-zinc-600 dark:text-zinc-300">
+                        <td className="px-4 py-2.5 text-end font-mono text-xs text-[var(--mf-text-secondary)] tabular-nums">
                           {a.inputTokens.toLocaleString()} / {a.outputTokens.toLocaleString()}
                         </td>
-                        <td className="px-5 py-3.5 text-end font-mono text-xs text-zinc-600 dark:text-zinc-300">
+                        <td className="px-4 py-2.5 text-end font-mono text-xs text-[var(--mf-text-secondary)] tabular-nums">
                           {Math.round(a.averageLatencyMs)} ms
                         </td>
-                        <td className="px-5 py-3.5 text-end font-mono font-semibold text-zinc-900 dark:text-white">
+                        <td className="px-4 py-2.5 text-end font-mono text-[13px] font-medium text-[var(--mf-text-primary)] tabular-nums">
                           ${a.estimatedCostUsd.toFixed(4)}
                         </td>
                       </tr>
@@ -825,12 +994,12 @@ export const AiGatewayPage: React.FC = () => {
       {activeTab === 'credentials' && (
         <div className="space-y-6">
           <Card className="p-5 sm:p-6">
-            <div className="mb-4 flex items-center gap-3 border-b border-zinc-100 dark:border-zinc-800 pb-4">
+            <div className="mb-4 flex items-center gap-3 border-b border-[var(--mf-border)] pb-4">
               <div className="rounded-xl bg-zinc-100 p-2 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
                 <KeyRound className="h-4 w-4" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-zinc-900 dark:text-white">
+                <h2 className="text-base font-bold text-[var(--mf-text-primary)]">
                   {credential.id
                     ? isAr
                       ? 'تعديل / تدوير مفتاح API'
@@ -839,7 +1008,7 @@ export const AiGatewayPage: React.FC = () => {
                     ? 'إضافة مفتاح مشروع جديد'
                     : 'Add Project Credential'}
                 </h2>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="text-xs text-[var(--mf-text-secondary)]">
                   {isAr
                     ? 'المفاتيح تُشفر على الخادم ولا تُعرض مجددًا. تحقق من Cloud Billing قبل تفعيل خيار Paid Verified.'
                     : 'Keys are encrypted on the server and never returned. Verify Cloud Billing before marking a project Paid.'}
@@ -960,8 +1129,8 @@ export const AiGatewayPage: React.FC = () => {
           </Card>
 
           <Card className="p-0 overflow-hidden">
-            <div className="border-b border-zinc-100 dark:border-zinc-800 p-5">
-              <h3 className="text-sm font-bold text-zinc-900 dark:text-white">
+            <div className="border-b border-[var(--mf-border)] p-5">
+              <h3 className="text-sm font-bold text-[var(--mf-text-primary)]">
                 {isAr ? 'المفاتيح المحفوظة' : 'Saved Credentials'}
               </h3>
             </div>
@@ -970,15 +1139,15 @@ export const AiGatewayPage: React.FC = () => {
                 {isAr ? 'لا توجد مفاتيح مضافة بعد.' : 'No credentials added yet.'}
               </div>
             ) : (
-              <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              <div className="divide-y divide-[var(--mf-border)]">
                 {config.credentials.map((c) => (
                   <div
                     key={c.id}
-                    className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40"
+                    className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between hover:bg-zinc-50/60 dark:hover:bg-[var(--mf-hover)]"
                   >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-zinc-900 dark:text-white">{c.name}</span>
+                        <span className="font-semibold text-[var(--mf-text-primary)]">{c.name}</span>
                         <Badge variant={c.isEnabled ? 'success' : 'default'}>
                           {c.isEnabled ? (isAr ? 'مفعل' : 'Enabled') : isAr ? 'معطل' : 'Disabled'}
                         </Badge>
@@ -986,7 +1155,7 @@ export const AiGatewayPage: React.FC = () => {
                           {c.isPaidVerified ? (isAr ? 'مدفوع مؤكد' : 'Paid Verified') : isAr ? 'غير مؤكد' : 'Unverified'}
                         </Badge>
                       </div>
-                      <p className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                      <p className="font-mono text-xs text-[var(--mf-text-secondary)]">
                         {isAr ? 'المشروع:' : 'Project:'} {c.projectId} · #{c.id}
                       </p>
                     </div>
@@ -1043,12 +1212,12 @@ export const AiGatewayPage: React.FC = () => {
       {activeTab === 'models' && (
         <div className="space-y-6">
           <Card className="p-5 sm:p-6">
-            <div className="mb-4 flex items-center gap-3 border-b border-zinc-100 dark:border-zinc-800 pb-4">
+            <div className="mb-4 flex items-center gap-3 border-b border-[var(--mf-border)] pb-4">
               <div className="rounded-xl bg-zinc-100 p-2 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
                 <Cpu className="h-4 w-4" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-zinc-900 dark:text-white">
+                <h2 className="text-base font-bold text-[var(--mf-text-primary)]">
                   {model.id
                     ? isAr
                       ? 'تعديل بيانات الموديل'
@@ -1057,7 +1226,7 @@ export const AiGatewayPage: React.FC = () => {
                     ? 'إضافة موديل جديد'
                     : 'Add Model'}
                 </h2>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="text-xs text-[var(--mf-text-secondary)]">
                   {isAr
                     ? 'أدخل معرّف الموديل الدقيق لدى المزود وتكلفة كل مليون توكن لحساب التوفير التقديري.'
                     : 'Enter the exact provider model ID and USD cost per million tokens for estimated savings.'}
@@ -1199,10 +1368,10 @@ export const AiGatewayPage: React.FC = () => {
               ) : (
                 <>
                   <div className="flex items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
-                    <span className="text-zinc-500 dark:text-zinc-400">
+                    <span className="text-[var(--mf-text-secondary)]">
                       {isAr ? 'الموديل:' : 'Model:'}
                     </span>
-                    <span className="font-mono font-semibold text-zinc-900 dark:text-white">
+                    <span className="font-mono font-semibold text-[var(--mf-text-primary)]">
                       {model.providerModelId}
                     </span>
                   </div>
@@ -1285,8 +1454,8 @@ export const AiGatewayPage: React.FC = () => {
           </Card>
 
           <Card className="p-0 overflow-hidden">
-            <div className="border-b border-zinc-100 dark:border-zinc-800 p-5">
-              <h3 className="text-sm font-bold text-zinc-900 dark:text-white">
+            <div className="border-b border-[var(--mf-border)] p-5">
+              <h3 className="text-sm font-bold text-[var(--mf-text-primary)]">
                 {isAr ? 'الموديلات المسجلة' : 'Configured Models'}
               </h3>
             </div>
@@ -1295,15 +1464,15 @@ export const AiGatewayPage: React.FC = () => {
                 {isAr ? 'لا توجد موديلات مسجلة بعد.' : 'No models configured yet.'}
               </div>
             ) : (
-              <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              <div className="divide-y divide-[var(--mf-border)]">
                 {config.models.map((m) => (
                   <div
                     key={m.id}
-                    className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40"
+                    className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between hover:bg-zinc-50/60 dark:hover:bg-[var(--mf-hover)]"
                   >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-semibold text-zinc-900 dark:text-white">
+                        <span className="font-mono font-semibold text-[var(--mf-text-primary)]">
                           {m.providerModelId}
                         </span>
                         <Badge variant={m.isEnabled ? 'success' : 'default'}>
@@ -1311,7 +1480,7 @@ export const AiGatewayPage: React.FC = () => {
                         </Badge>
                         {m.supportsJson && <Badge variant="info">JSON</Badge>}
                       </div>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      <p className="text-xs text-[var(--mf-text-secondary)]">
                         {isAr
                           ? `$${m.inputUsdPerMillion} دخول / $${m.outputUsdPerMillion} خروج لكل 1M توكن`
                           : `$${m.inputUsdPerMillion} in / $${m.outputUsdPerMillion} out per 1M tokens`}
@@ -1390,12 +1559,12 @@ export const AiGatewayPage: React.FC = () => {
       {activeTab === 'routes' && (
         <div className="space-y-6">
           <Card className="p-5 sm:p-6">
-            <div className="mb-4 flex items-center gap-3 border-b border-zinc-100 dark:border-zinc-800 pb-4">
+            <div className="mb-4 flex items-center gap-3 border-b border-[var(--mf-border)] pb-4">
               <div className="rounded-xl bg-zinc-100 p-2 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
                 <Gauge className="h-4 w-4" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-zinc-900 dark:text-white">
+                <h2 className="text-base font-bold text-[var(--mf-text-primary)]">
                   {route.id
                     ? isAr
                       ? 'تعديل المسار والحدود'
@@ -1404,7 +1573,7 @@ export const AiGatewayPage: React.FC = () => {
                     ? 'إضافة مسار خطة جديد'
                     : 'Add Plan Route'}
                 </h2>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="text-xs text-[var(--mf-text-secondary)]">
                   {isAr
                     ? 'اربط كل خطة وميزة بمفتاح وموديل وحدود منفصلة. يُمنع مشاركة نفس مشروع Google بين plan-free والخطط المدفوعة.'
                     : 'Bind each plan and feature to a credential, model, and limits. Sharing a Google project between plan-free and paid plans is blocked.'}
@@ -1531,7 +1700,7 @@ export const AiGatewayPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowAdvancedRoute((v) => !v)}
-                    className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/70 px-3.5 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-xl border border-[var(--mf-border)] bg-zinc-50 dark:bg-zinc-800/70 px-3.5 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-[var(--mf-hover)] transition cursor-pointer"
                   >
                     <Gauge className="h-3.5 w-3.5" />
                     <span>
@@ -1544,7 +1713,7 @@ export const AiGatewayPage: React.FC = () => {
                         : 'Edit limits & quotas (Advanced)'}
                     </span>
                   </button>
-                  <span dir="ltr" className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                  <span dir="ltr" className="font-mono text-xs text-[var(--mf-text-secondary)]">
                     {route.userDailyLimit}/d · {route.userMonthlyLimit}/m · ${route.globalDailyBudgetUsd}/d · RPM {route.rpm} · RPD {route.rpd}
                   </span>
                 </div>
@@ -1594,7 +1763,7 @@ export const AiGatewayPage: React.FC = () => {
                 })()}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-zinc-100 dark:border-zinc-800 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--mf-border)] pt-4">
                 <label className="inline-flex items-center gap-2 text-sm font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1635,14 +1804,14 @@ export const AiGatewayPage: React.FC = () => {
           </Card>
 
           <Card className="p-0 overflow-hidden">
-            <div className="border-b border-zinc-100 dark:border-zinc-800 p-4 sm:p-5">
-              <h3 className="text-sm font-bold text-zinc-900 dark:text-white">
+            <div className="border-b border-[var(--mf-border)] p-4 sm:p-5">
+              <h3 className="text-sm font-bold text-[var(--mf-text-primary)]">
                 {isAr ? 'المسارات الحالية' : 'Configured Routes'}
               </h3>
             </div>
 
             {/* Mobile stacked cards */}
-            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 md:hidden">
+            <div className="divide-y divide-[var(--mf-border)] md:hidden">
               {config.routes.length === 0 ? (
                 <div className="p-6 text-center text-sm text-zinc-400">
                   {isAr ? 'لا توجد مسارات مضافة بعد.' : 'No routes configured yet.'}
@@ -1659,10 +1828,10 @@ export const AiGatewayPage: React.FC = () => {
                     <div key={r.id} className="space-y-2.5 p-4">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="font-semibold text-zinc-900 dark:text-white truncate">
+                          <div className="font-semibold text-[var(--mf-text-primary)] truncate">
                             {r.planId} · {featureLabel(r.feature)}
                           </div>
-                          <div className="font-mono text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                          <div className="font-mono text-xs text-[var(--mf-text-secondary)] truncate">
                             {modelName}
                           </div>
                           <div className="text-xs text-zinc-400 truncate">{credName}</div>
@@ -1672,7 +1841,7 @@ export const AiGatewayPage: React.FC = () => {
                         </Badge>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--mf-text-secondary)]">
                           <Badge variant={roleBadgeVariant(r.role)}>
                             {roleLabel(r.role)} #{r.priority}
                           </Badge>
@@ -1697,8 +1866,8 @@ export const AiGatewayPage: React.FC = () => {
 
             {/* Desktop table */}
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-start text-sm">
-                <thead className="bg-zinc-50/75 dark:bg-zinc-900/50 border-b border-zinc-100 dark:border-zinc-800 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+              <table className={tableClasses.table}>
+                <thead className={tableClasses.thead}>
                   <tr>
                     <th className="px-5 py-3 text-start">{isAr ? 'الخطة / الميزة' : 'Plan / Feature'}</th>
                     <th className="px-5 py-3 text-start">{isAr ? 'الدور / الأولوية' : 'Role / Priority'}</th>
@@ -1708,7 +1877,7 @@ export const AiGatewayPage: React.FC = () => {
                     <th className="px-5 py-3 text-end">{isAr ? 'إجراء' : 'Action'}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                <tbody className={tableClasses.tbody}>
                   {config.routes.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="px-5 py-8 text-center text-sm text-zinc-400">
@@ -1724,9 +1893,9 @@ export const AiGatewayPage: React.FC = () => {
                         config.credentials.find((c) => c.id === r.credentialId)?.name ??
                         `#${r.credentialId}`;
                       return (
-                        <tr key={r.id} className="hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40">
+                        <tr key={r.id} className="hover:bg-zinc-50/60 dark:hover:bg-[var(--mf-hover)]">
                           <td className="px-5 py-3.5 whitespace-nowrap">
-                            <div className="font-semibold text-zinc-900 dark:text-white">{r.planId}</div>
+                            <div className="font-semibold text-[var(--mf-text-primary)]">{r.planId}</div>
                             <div className="text-xs text-zinc-400">{featureLabel(r.feature)}</div>
                           </td>
                           <td className="px-5 py-3.5 whitespace-nowrap">
@@ -1735,7 +1904,7 @@ export const AiGatewayPage: React.FC = () => {
                             </Badge>
                           </td>
                           <td className="px-5 py-3.5 whitespace-nowrap">
-                            <div className="font-mono text-xs font-semibold text-zinc-900 dark:text-white">
+                            <div className="font-mono text-xs font-semibold text-[var(--mf-text-primary)]">
                               {modelName}
                             </div>
                             <div className="text-xs text-zinc-400">{credName}</div>

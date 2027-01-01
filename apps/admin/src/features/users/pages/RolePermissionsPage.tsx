@@ -26,6 +26,7 @@ import { useRolePermissions } from '../hooks/useRolePermissions';
 import { Card } from '../../../core/components/ui/Card';
 import { Badge } from '../../../core/components/ui/Badge';
 import { Button } from '../../../core/components/ui/Button';
+import { PageHeader } from '../../../core/components/ui/PageHeader';
 import { RolePermissionsSkeleton } from '../components/RolePermissionsSkeleton';
 import type { RoleDefinition, PermissionGroup } from '../types';
 
@@ -201,74 +202,76 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
   return (
     <div className="space-y-6 pb-16">
       {/* 1. Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => navigate('/roles')}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121215] text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition shadow-2xs cursor-pointer"
-            title={pI18n.backToRoles}
-          >
-            {isAr ? <ArrowRight className="h-5 w-5" /> : <ArrowLeft className="h-5 w-5" />}
-          </button>
-
-          <div>
-            <div className="flex items-center flex-wrap gap-2">
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-zinc-950 dark:text-white">
-                {isAr ? `صلاحيات: ${role.name}` : `Permissions: ${role.name}`}
-              </h1>
-              <Badge variant={role.isSystem ? 'success' : 'purple'} className="text-xs font-semibold">
-                {role.isSystem ? pI18n.systemRoleBadge : pI18n.customRoleBadge}
-              </Badge>
-              {isSuperAdmin && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                  {isAr ? 'صلاحيات كاملة غير قابلة للتعديل' : 'Full Immutable Access'}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              {role.description || (isAr ? 'تخصيص مصفوفة الصلاحيات وتفويض المهام الإدارية' : 'Configure granular capability matrix')}
-            </p>
+      <PageHeader
+        title={isAr ? `صلاحيات: ${role.name}` : `Permissions: ${role.name}`}
+        description={
+          role.description ||
+          (isAr
+            ? 'تخصيص مصفوفة الصلاحيات وتفويض المهام الإدارية'
+            : 'Configure granular capability matrix')
+        }
+        badge={
+          <div className="flex items-center flex-wrap gap-2">
+            <Badge variant={role.isSystem ? 'success' : 'purple'} className="text-xs font-semibold">
+              {role.isSystem ? pI18n.systemRoleBadge : pI18n.customRoleBadge}
+            </Badge>
+            {isSuperAdmin && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                {isAr ? 'صلاحيات كاملة غير قابلة للتعديل' : 'Full Immutable Access'}
+              </span>
+            )}
           </div>
-        </div>
-
-        {/* Top Header Actions */}
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          {isDirty && !isSuperAdmin && (
+        }
+        actions={
+          <>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={resetChanges}
-              disabled={isSubmitting}
-              className="font-bold border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300"
+              onClick={() => navigate('/roles')}
+              className="min-h-[40px]"
+              title={pI18n.backToRoles}
             >
-              <RotateCcw className="h-4 w-4 me-1.5" />
-              <span>{pI18n.resetChanges}</span>
+              {isAr ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
+              <span>{pI18n.backToRoles}</span>
             </Button>
-          )}
 
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            onClick={handleSave}
-            isLoading={isSubmitting}
-            disabled={isSuperAdmin || !isDirty}
-            className="font-bold shadow-xs"
-          >
-            <Check className="h-4 w-4 me-1.5" />
-            <span>{isSubmitting ? pI18n.saving : pI18n.saveChanges}</span>
-          </Button>
-        </div>
-      </div>
+            {isDirty && !isSuperAdmin && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={resetChanges}
+                disabled={isSubmitting}
+                className="min-h-[40px]"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>{pI18n.resetChanges}</span>
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={handleSave}
+              isLoading={isSubmitting}
+              disabled={isSuperAdmin || !isDirty}
+              className="min-h-[40px]"
+            >
+              <Check className="h-4 w-4" />
+              <span>{isSubmitting ? pI18n.saving : pI18n.saveChanges}</span>
+            </Button>
+          </>
+        }
+      />
 
       {/* 2. Top KPI Metrics Summary (4 Cards) */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {/* Card 1: Total Platform Capabilities */}
-        <Card className="p-4 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs hover:shadow-xs transition-shadow">
+        <Card className="p-4 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs hover:shadow-xs transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400">
+            <span className="text-xs font-bold text-[var(--mf-text-secondary)]">
               {pI18n.allClaims}
             </span>
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-950/50">
@@ -276,7 +279,7 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
             </div>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-zinc-950 dark:text-white font-mono">
+            <span className="text-2xl font-black text-[var(--mf-text-primary)] font-mono">
               {totalPermissionsCount}
             </span>
             <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
@@ -286,9 +289,9 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
         </Card>
 
         {/* Card 2: Active Granted Claims */}
-        <Card className="p-4 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs hover:shadow-xs transition-shadow">
+        <Card className="p-4 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs hover:shadow-xs transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400">
+            <span className="text-xs font-bold text-[var(--mf-text-secondary)]">
               {pI18n.grantedClaims}
             </span>
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/50">
@@ -296,7 +299,7 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
             </div>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-zinc-950 dark:text-white font-mono">
+            <span className="text-2xl font-black text-[var(--mf-text-primary)] font-mono">
               {selectedCount}
             </span>
             <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
@@ -306,9 +309,9 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
         </Card>
 
         {/* Card 3: Unassigned / Denied Capabilities */}
-        <Card className="p-4 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs hover:shadow-xs transition-shadow">
+        <Card className="p-4 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs hover:shadow-xs transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400">
+            <span className="text-xs font-bold text-[var(--mf-text-secondary)]">
               {pI18n.deniedClaims}
             </span>
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-50 dark:bg-purple-950/50">
@@ -316,7 +319,7 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
             </div>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-zinc-950 dark:text-white font-mono">
+            <span className="text-2xl font-black text-[var(--mf-text-primary)] font-mono">
               {totalPermissionsCount - selectedCount}
             </span>
             <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-400">
@@ -326,9 +329,9 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
         </Card>
 
         {/* Card 4: Role Assignment Scope */}
-        <Card className="p-4 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs hover:shadow-xs transition-shadow">
+        <Card className="p-4 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs hover:shadow-xs transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400">
+            <span className="text-xs font-bold text-[var(--mf-text-secondary)]">
               {t.roles.table.assignedUsers}
             </span>
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-100 dark:bg-zinc-800">
@@ -336,7 +339,7 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
             </div>
           </div>
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-zinc-950 dark:text-white font-mono">
+            <span className="text-2xl font-black text-[var(--mf-text-primary)] font-mono">
               {role.usersCount || 0}
             </span>
             <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400">
@@ -350,7 +353,7 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
       <div className="space-y-3">
         {/* Status Tabs Bar */}
         <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1">
-          <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-zinc-200/50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800">
+          <div className="flex items-center gap-1.5 p-1 rounded-lg bg-zinc-200/50 dark:bg-[#141418] border border-zinc-200/80 dark:border-[#27272A]">
             {[
               { id: 'all', label: pI18n.allClaims, count: totalPermissionsCount },
               { id: 'granted', label: pI18n.grantedClaims, count: selectedCount },
@@ -365,7 +368,7 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
                   className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                     isActive
                       ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'
+                      : 'text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-[var(--mf-hover)]'
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -373,7 +376,7 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
                     className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
                       isActive
                         ? 'bg-zinc-800 dark:bg-zinc-200 text-zinc-100 dark:text-zinc-900'
-                        : 'bg-zinc-300/60 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
+                        : 'bg-zinc-300/60 dark:bg-zinc-800 text-[var(--mf-text-secondary)]'
                     }`}
                   >
                     {tab.count}
@@ -391,7 +394,7 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
                 variant="outline"
                 size="sm"
                 onClick={selectAllPermissions}
-                className="text-xs font-bold text-emerald-600 dark:text-emerald-400 border-zinc-200 dark:border-zinc-800"
+                className="text-xs font-bold text-emerald-600 dark:text-emerald-400 border-[var(--mf-border)]"
               >
                 {pI18n.selectAll}
               </Button>
@@ -400,7 +403,7 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
                 variant="outline"
                 size="sm"
                 onClick={clearAllPermissions}
-                className="text-xs font-bold text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 border-zinc-200 dark:border-zinc-800"
+                className="text-xs font-bold text-zinc-500 hover:text-rose-600 dark:hover:text-rose-400 border-[var(--mf-border)]"
               >
                 {pI18n.clearAll}
               </Button>
@@ -409,7 +412,7 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
         </div>
 
         {/* Search Input Card */}
-        <Card className="flex items-center gap-3 p-3 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs">
+        <Card className="flex items-center gap-3 p-3 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs">
           <div className="relative flex-1 w-full">
             <Search className="absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-zinc-400" />
             <input
@@ -417,7 +420,7 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder={pI18n.searchPlaceholder}
-              className="w-full rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900 py-2 ps-10 pe-9 text-xs font-semibold text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-white transition"
+              className="w-full rounded-xl border border-zinc-200/80 dark:border-[#27272A] bg-zinc-50/50 dark:bg-[#141418] py-2 ps-10 pe-9 text-xs font-semibold text-[var(--mf-text-primary)] placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-white transition"
             />
             {searchTerm && (
               <button
@@ -434,9 +437,9 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
 
       {/* 4. Responsive Grid of Module Cards */}
       {filteredGroups.length === 0 ? (
-        <div className="p-12 text-center rounded-3xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xs space-y-3">
+        <div className="p-12 text-center rounded-lg border border-dashed border-[var(--mf-border)] bg-white/60 dark:bg-[#141418]  space-y-3">
           <Sparkles className="h-10 w-10 text-zinc-300 dark:text-zinc-600 mx-auto" />
-          <h3 className="text-base font-bold text-zinc-900 dark:text-white">
+          <h3 className="text-base font-bold text-[var(--mf-text-primary)]">
             {pI18n.emptySearchTitle}
           </h3>
           <p className="text-xs text-zinc-500 max-w-sm mx-auto">
@@ -468,19 +471,19 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
             return (
               <Card
                 key={group.groupKey}
-                className="p-0 overflow-hidden bg-white dark:bg-[#121215] border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl shadow-2xs hover:shadow-xs transition-all flex flex-col"
+                className="p-0 overflow-hidden bg-[var(--mf-surface)] border-zinc-200/80 dark:border-[#27272A] rounded-lg shadow-2xs hover:shadow-xs transition-all flex flex-col"
               >
                 {/* Module Header */}
-                <div className="p-4 border-b border-zinc-100 dark:border-zinc-800/80 bg-zinc-50/50 dark:bg-zinc-900/40 flex items-center justify-between gap-3">
+                <div className="p-4 border-b border-[var(--mf-border)] bg-zinc-50/50 dark:bg-[#0D0D10] flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${meta.iconBg} shrink-0`}>
                       <ModuleIcon className={`h-5 w-5 ${meta.iconColor}`} />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-xs sm:text-sm font-bold text-zinc-950 dark:text-white truncate">
+                      <h3 className="text-xs sm:text-sm font-bold text-[var(--mf-text-primary)] truncate">
                         {isAr ? group.groupNameAr : group.groupNameEn}
                       </h3>
-                      <span className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500 block mt-0.5">
+                      <span className="text-[11px] font-mono text-[var(--mf-text-muted)] block mt-0.5">
                         {selectedInGroup} / {totalInGroup} {isAr ? 'مفعلة' : 'active'}
                       </span>
                     </div>
@@ -532,8 +535,8 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
                         onClick={() => togglePermission(perm.code)}
                         className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl transition-colors cursor-pointer select-none ${
                           isChecked
-                            ? 'bg-zinc-100/60 dark:bg-zinc-800/40 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
-                            : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/30'
+                            ? 'bg-zinc-100/60 dark:bg-zinc-800/40 hover:bg-zinc-100 dark:hover:bg-[var(--mf-hover)]'
+                            : 'hover:bg-[var(--mf-hover)]'
                         }`}
                       >
                         <div className="min-w-0 flex-1">
@@ -543,11 +546,11 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
                                 isChecked ? 'bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-600'
                               }`}
                             />
-                            <span className="text-xs font-semibold text-zinc-900 dark:text-white truncate">
+                            <span className="text-xs font-semibold text-[var(--mf-text-primary)] truncate">
                               {isAr ? perm.nameAr : perm.nameEn}
                             </span>
                           </div>
-                          <p className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500 truncate mt-0.5 ps-3.5">
+                          <p className="text-[10px] font-mono text-[var(--mf-text-muted)] truncate mt-0.5 ps-3.5">
                             {perm.code}
                           </p>
                         </div>
@@ -589,7 +592,7 @@ const RolePermissionsEditor: React.FC<RolePermissionsEditorProps> = ({
       {/* 5. Bottom Sticky Action Bar */}
       {isDirty && !isSuperAdmin && (
         <div className="fixed bottom-6 start-1/2 -translate-x-1/2 z-40 w-full max-w-lg px-4">
-          <Card className="p-3 bg-zinc-950/90 dark:bg-zinc-900/95 backdrop-blur-md border-zinc-800 shadow-2xl flex items-center justify-between text-white rounded-2xl">
+          <Card className="p-3 bg-zinc-950/90 dark:bg-[#141418]  border-zinc-800 shadow-2xl flex items-center justify-between text-white rounded-lg">
             <div className="flex items-center gap-2 text-xs ps-1">
               <span className="flex h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
               <span className="font-semibold">
@@ -649,9 +652,9 @@ export const RolePermissionsPage: React.FC = () => {
   // 2. Role Not Found State
   if (!role) {
     return (
-      <div className="p-12 text-center rounded-3xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#121215] space-y-4 my-8">
+      <div className="p-12 text-center rounded-lg border border-dashed border-[var(--mf-border)] bg-[var(--mf-surface)] space-y-4 my-8">
         <Shield className="h-12 w-12 text-zinc-400 mx-auto" />
-        <h2 className="text-lg font-bold text-zinc-900 dark:text-white">
+        <h2 className="text-lg font-bold text-[var(--mf-text-primary)]">
           {pI18n.roleNotFound}
         </h2>
         <p className="text-xs text-zinc-500 max-w-sm mx-auto">

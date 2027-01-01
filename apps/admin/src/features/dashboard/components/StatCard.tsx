@@ -35,7 +35,7 @@ export const StatCard: React.FC<{ kpi: DashboardKPI }> = ({ kpi }) => {
           <span className="text-zinc-400 font-medium">vs last month</span>
         </div>
       </div>
-      <div className={`flex h-12 w-12 items-center justify-center rounded-2xl ${color} shadow-sm`}>
+      <div className={`flex h-12 w-12 items-center justify-center rounded-lg ${color} shadow-sm`}>
         <Icon className="h-6 w-6" />
       </div>
     </Card>

@@ -14,11 +14,11 @@ export const AuditLogsCardsSkeleton: React.FC<AuditLogsCardsSkeletonProps> = ({
       {Array.from({ length: count }).map((_, i) => (
         <Card
           key={i}
-          className="p-4 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800 flex flex-col justify-between space-y-4 shadow-2xs animate-pulse"
+          className="p-4 bg-[var(--mf-surface)] border-[var(--mf-border)] flex flex-col justify-between space-y-4 shadow-2xs animate-pulse"
         >
           {/* Header: Action Icon + Status Badge */}
           <div className="flex items-start justify-between gap-3">
-            <div className="h-11 w-11 rounded-2xl bg-zinc-200 dark:bg-zinc-800 shrink-0" />
+            <div className="h-11 w-11 rounded-lg bg-zinc-200 dark:bg-zinc-800 shrink-0" />
             <div className="flex items-center gap-1.5">
               <div className="h-5 w-16 rounded-full bg-zinc-200 dark:bg-zinc-800" />
             </div>
@@ -43,7 +43,7 @@ export const AuditLogsCardsSkeleton: React.FC<AuditLogsCardsSkeletonProps> = ({
           </div>
 
           {/* Footer: Date & Details Button */}
-          <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80 flex justify-between items-center">
+          <div className="pt-2 border-t border-[var(--mf-border)] flex justify-between items-center">
             <div className="h-3.5 w-24 rounded bg-zinc-200 dark:bg-zinc-800" />
             <div className="h-7 w-16 rounded-xl bg-zinc-200 dark:bg-zinc-800" />
           </div>
@@ -63,10 +63,10 @@ export const AuditLogsTableSkeleton: React.FC<AuditLogsTableSkeletonProps> = ({
   const { t } = useLocale();
 
   return (
-    <Card className="p-0 overflow-hidden bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs min-h-[380px]">
+    <Card className="p-0 overflow-hidden bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs min-h-[380px]">
       <div className="overflow-x-auto">
         <table className="w-full text-left rtl:text-right text-xs">
-          <thead className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/50 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+          <thead className="border-b border-[var(--mf-border)] bg-[var(--mf-surface-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--mf-text-secondary)]">
             <tr>
               <th className="py-3.5 px-6">{t.auditLogs.table.action}</th>
               <th className="py-3.5 px-6">{t.auditLogs.table.targetResource}</th>
@@ -78,7 +78,7 @@ export const AuditLogsTableSkeleton: React.FC<AuditLogsTableSkeletonProps> = ({
               <th className="py-3.5 px-6 text-center">{t.auditLogs.table.details}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-200/70 dark:divide-zinc-800/60">
+          <tbody className="divide-y divide-zinc-200/70 dark:divide-[#27272A]">
             {Array.from({ length: count }).map((_, i) => (
               <tr key={i} className="animate-pulse">
                 {/* Action */}

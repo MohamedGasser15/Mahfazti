@@ -25,11 +25,11 @@ import { useCategories } from '../hooks/useCategories';
 import { Card } from '../../../core/components/ui/Card';
 import { Badge } from '../../../core/components/ui/Badge';
 import { Button } from '../../../core/components/ui/Button';
+import { PageHeader } from '../../../core/components/ui/PageHeader';
 import type { CategoryItem, UpdateCategoryDto } from '../types';
 import { CategoryFormModal } from '../components/CategoryFormModal';
 import { CategoriesTable } from '../components/CategoriesTable';
 import { CategoriesSkeleton } from '../components/CategoriesSkeleton';
-import { CategoriesKpiCards } from '../components/CategoriesKpiCards';
 import { renderCategoryIcon } from '../utils/categoryIcons';
 
 export const CategoriesPage: React.FC = () => {
@@ -248,66 +248,61 @@ export const CategoriesPage: React.FC = () => {
   const endRecord = Math.min(currentPage * pageSize, totalFilteredCount);
 
   return (
-    <div dir={dir} className="space-y-6">
+    <div dir={dir} className="space-y-7">
       {/* 1. Page Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 font-bold shadow-xs">
-              <Layers className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-zinc-950 dark:text-white">
-                {isAr ? 'تصنيفات النظام المالية' : 'System Financial Categories'}
-              </h1>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                {isAr
-                  ? 'إدارة وتخصيص التصنيفات المالية المعتمدة لكافة محافظ ومعاملات المستخدمين في محفظتي'
-                  : 'Manage and customize global predefined categories provisioned across user wallets and transactions'}
-              </p>
-            </div>
-          </div>
-        </div>
+      <PageHeader
+        title={isAr ? 'التصنيفات' : 'Categories'}
+        description={
+          isAr
+            ? 'نظّم تصنيفات الدخل والمصروفات في مكان واحد.'
+            : 'Organize income and expense categories in one place.'
+        }
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => refetch()}
+              disabled={isLoading}
+              className="min-h-[40px]"
+            >
+              <RotateCcw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>{isAr ? 'تحديث البيانات' : 'Refresh Feed'}</span>
+            </Button>
 
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => refetch()}
-            disabled={isLoading}
-            className="font-bold border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300"
-          >
-            <RotateCcw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''} me-1.5`} />
-            <span>{isAr ? 'تحديث البيانات' : 'Refresh Feed'}</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            onClick={openCreateModal}
-            className="font-bold shadow-xs"
-          >
-            <Plus className="h-4 w-4 me-1.5" />
-            <span>{isAr ? 'إضافة تصنيف جديد' : 'New Category'}</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* 2. Top KPI Metrics Summary Cards */}
-      <CategoriesKpiCards
-        stats={counts}
-        isLoading={isLoading}
-        hasCategories={rawCategories.length > 0}
-        isAr={isAr}
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={openCreateModal}
+              className="min-h-[40px]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'إضافة تصنيف جديد' : 'New Category'}</span>
+            </Button>
+          </>
+        }
       />
 
-      {/* 3. Filter Tabs & Search Bar */}
-      <div className="space-y-3">
+      {/* Error Banner */}
+      {error && (
+        <div className="p-4 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span className="font-semibold">{error}</span>
+          </div>
+          <Button size="sm" variant="danger" onClick={() => refetch()}>
+            {isAr ? 'إعادة المحاولة' : 'Try Again'}
+          </Button>
+        </div>
+      )}
+
+      {/* Unified Categories Table / Cards Container */}
+      <div className="rounded-xl border border-[var(--mf-border)] bg-[var(--mf-surface)] overflow-hidden">
         {/* Status Tabs Bar & View Mode Toggle */}
-        <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1">
-          <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-zinc-200/50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--mf-border)] px-4 pt-2">
+          <div className="flex max-w-full overflow-x-auto items-center gap-5">
             {(
               [
                 { id: 'all', label: isAr ? 'كافة التصنيفات' : 'All Categories', count: counts.all },
@@ -322,37 +317,29 @@ export const CategoriesPage: React.FC = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  className={`flex shrink-0 items-center gap-2 border-b-2 px-0 pb-3 pt-2 text-sm font-medium transition-colors cursor-pointer ${
                     isActive
-                      ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'
+                      ? 'border-[var(--mf-text-primary)] text-[var(--mf-text-primary)]'
+                      : 'border-transparent text-[var(--mf-text-secondary)] hover:text-[var(--mf-text-primary)]'
                   }`}
                 >
                   <span>{tab.label}</span>
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                      isActive
-                        ? 'bg-zinc-800 dark:bg-zinc-200 text-zinc-100 dark:text-zinc-900'
-                        : 'bg-zinc-300/60 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
-                    }`}
-                  >
-                    {tab.count}
-                  </span>
+                  <span className="text-xs tabular-nums text-[var(--mf-text-muted)]">{tab.count}</span>
                 </button>
               );
             })}
           </div>
 
           {/* View Mode Toggle (Table / Cards) */}
-          <div className="flex items-center gap-1 p-1 rounded-2xl bg-zinc-200/50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800">
+          <div className="hidden lg:flex items-center gap-1 pb-2">
             <button
               type="button"
               onClick={() => setViewMode('table')}
               title={isAr ? 'عرض الجدول' : 'Table View'}
-              className={`p-1.5 rounded-xl text-xs transition-all cursor-pointer ${
+              className={`p-2 rounded-md text-xs transition-colors cursor-pointer ${
                 viewMode === 'table'
-                  ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                  ? 'bg-[var(--mf-hover)] text-[var(--mf-text-primary)]'
+                  : 'text-[var(--mf-text-secondary)] hover:text-[var(--mf-text-primary)]'
               }`}
             >
               <LayoutList className="h-4 w-4" />
@@ -361,10 +348,10 @@ export const CategoriesPage: React.FC = () => {
               type="button"
               onClick={() => setViewMode('cards')}
               title={isAr ? 'عرض الكروت' : 'Cards View'}
-              className={`p-1.5 rounded-xl text-xs transition-all cursor-pointer ${
+              className={`p-2 rounded-md text-xs transition-colors cursor-pointer ${
                 viewMode === 'cards'
-                  ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                  ? 'bg-[var(--mf-hover)] text-[var(--mf-text-primary)]'
+                  : 'text-[var(--mf-text-secondary)] hover:text-[var(--mf-text-primary)]'
               }`}
             >
               <LayoutGrid className="h-4 w-4" />
@@ -372,22 +359,22 @@ export const CategoriesPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Search & Selection Bar */}
-        <Card className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs">
-          <div className="relative flex-1">
-            <Search className="absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
+        {/* Integrated Search & Selection Toolbar */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--mf-border)] p-4">
+          <div className="relative w-full sm:max-w-sm">
+            <Search className="absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-[var(--mf-text-muted)]" />
             <input
               type="text"
               placeholder={isAr ? 'بحث بالاسم العربي أو الإنجليزي...' : 'Search categories...'}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/80 py-2 ps-10 pe-9 text-xs text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 focus:border-zinc-950 dark:focus:border-white focus:outline-none transition-colors"
+              className="h-10 w-full rounded-lg border border-[var(--mf-border)] bg-[var(--mf-input)] py-2 ps-10 pe-9 text-sm text-[var(--mf-text-primary)] placeholder:text-[var(--mf-text-muted)] focus:border-[var(--mf-focus)] focus:bg-[var(--mf-surface)] focus:outline-none transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute top-1/2 end-3 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
+                className="absolute top-1/2 end-3 -translate-y-1/2 text-[var(--mf-text-muted)] hover:text-[var(--mf-text-primary)] cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -400,17 +387,19 @@ export const CategoriesPage: React.FC = () => {
               variant="outline"
               size="sm"
               onClick={() => (isAllSelected ? clearSelection() : selectAll())}
-              className={`text-xs font-semibold px-3 py-2 shadow-2xs border ${
+              className={`min-h-[36px] text-xs font-semibold px-3 border ${
+                viewMode === 'table' ? 'lg:hidden' : ''
+              } ${
                 isAllSelected
-                  ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 border-zinc-950 dark:border-white'
-                  : 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200'
+                  ? 'bg-[var(--mf-btn-primary-bg)] text-[var(--mf-btn-primary-fg)] border-transparent'
+                  : 'border-[var(--mf-border)] text-[var(--mf-text-primary)]'
               }`}
             >
               <div
-                className={`h-4 w-4 rounded-md flex items-center justify-center transition-colors border me-1.5 ${
+                className={`h-4 w-4 rounded flex items-center justify-center transition-colors border me-1.5 ${
                   isAllSelected
-                    ? 'bg-white text-zinc-950 dark:bg-zinc-950 dark:text-white border-transparent'
-                    : 'border-zinc-400 dark:border-zinc-500 bg-transparent'
+                    ? 'bg-[var(--mf-surface)] text-[var(--mf-text-primary)] border-transparent'
+                    : 'border-[var(--mf-border-strong)] bg-transparent'
                 }`}
               >
                 {isAllSelected && <Check className="h-3 w-3 stroke-[3]" />}
@@ -426,81 +415,70 @@ export const CategoriesPage: React.FC = () => {
               </span>
             </Button>
           )}
-        </Card>
-      </div>
+        </div>
 
-      {/* Error Banner */}
-      {error && (
-        <div className="p-4 rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between shadow-2xs">
-          <div className="flex items-center gap-2.5">
-            <AlertTriangle className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
-            <span className="font-semibold">{error}</span>
+        {/* Categories Grid, Table, or Skeletons */}
+        {isLoading ? (
+          <div className="p-4">
+            <CategoriesSkeleton count={pageSize} viewMode={viewMode} isAr={isAr} />
           </div>
-          <Button size="sm" variant="danger" onClick={() => refetch()}>
-            {isAr ? 'إعادة المحاولة' : 'Try Again'}
-          </Button>
-        </div>
-      )}
-
-      {/* Categories Grid, Table, or Skeletons */}
-      {isLoading ? (
-        <CategoriesSkeleton count={pageSize} viewMode={viewMode} isAr={isAr} />
-      ) : categories.length === 0 ? (
-        <div className="p-12 text-center rounded-3xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xs">
-          <Layers className="h-12 w-12 text-zinc-300 dark:text-zinc-600 mx-auto mb-3" />
-          <h3 className="text-base font-bold text-zinc-900 dark:text-white">
-            {activeTab === 'Archived'
-              ? isAr
-                ? 'لا توجد تصنيفات مؤرشفة'
-                : 'No Archived Categories'
-              : isAr
-              ? 'لم يتم العثور على تصنيفات'
-              : 'No Categories Found'}
-          </h3>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 max-w-sm mx-auto leading-relaxed">
-            {activeTab === 'Archived'
-              ? isAr
-                ? 'كافة التصنيفات نشطة ولا توجد تصنيفات مؤرشفة حالياً.'
-                : 'All categories are active. No categories have been archived.'
-              : searchQuery
-              ? isAr
-                ? `لا توجد نتائج مطابقة لبحثك عن "${searchQuery}". جرب كلمة بحث أخرى.`
-                : `No categories match "${searchQuery}". Try a different keyword.`
-              : isAr
-              ? 'لم تتم إضافة أي تصنيفات في النظام بعد. ابدأ بإضافة أول تصنيف مالي.'
-              : 'No system categories have been created yet. Get started by adding one.'}
-          </p>
-          {searchQuery ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setSearchQuery('')}
-              className="mt-4 shadow-2xs"
-            >
-              {isAr ? 'مسح البحث' : 'Clear Search'}
-            </Button>
-          ) : activeTab !== 'Archived' ? (
-            <Button size="sm" onClick={openCreateModal} className="mt-4 shadow-xs">
-              <Plus className="h-3.5 w-3.5" />
-              <span>{isAr ? 'إضافة أول تصنيف' : 'Create First Category'}</span>
-            </Button>
-          ) : null}
-        </div>
-      ) : viewMode === 'table' ? (
-        <CategoriesTable
-          categories={categories}
-          selectedIds={selectedIds}
-          onToggleSelect={toggleSelect}
-          onSelectAll={selectAll}
-          onClearSelection={clearSelection}
-          isAllSelected={isAllSelected}
-          onEdit={openEditModal}
-          onDelete={(category) => setDeletingCategory(category)}
-          onRestore={handleRestore}
-          isAr={isAr}
-        />
-      ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        ) : categories.length === 0 ? (
+          <div className="p-12 text-center">
+            <Layers className="h-12 w-12 text-[var(--mf-text-muted)] opacity-50 mx-auto mb-3" />
+            <h3 className="text-base font-bold text-[var(--mf-text-primary)]">
+              {activeTab === 'Archived'
+                ? isAr
+                  ? 'لا توجد تصنيفات مؤرشفة'
+                  : 'No Archived Categories'
+                : isAr
+                ? 'لم يتم العثور على تصنيفات'
+                : 'No Categories Found'}
+            </h3>
+            <p className="text-xs text-[var(--mf-text-secondary)] mt-1 max-w-sm mx-auto leading-relaxed">
+              {activeTab === 'Archived'
+                ? isAr
+                  ? 'كافة التصنيفات نشطة ولا توجد تصنيفات مؤرشفة حالياً.'
+                  : 'All categories are active. No categories have been archived.'
+                : searchQuery
+                ? isAr
+                  ? `لا توجد نتائج مطابقة لبحثك عن "${searchQuery}". جرب كلمة بحث أخرى.`
+                  : `No categories match "${searchQuery}". Try a different keyword.`
+                : isAr
+                ? 'لم تتم إضافة أي تصنيفات في النظام بعد. ابدأ بإضافة أول تصنيف مالي.'
+                : 'No system categories have been created yet. Get started by adding one.'}
+            </p>
+            {searchQuery ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setSearchQuery('')}
+                className="mt-4"
+              >
+                {isAr ? 'مسح البحث' : 'Clear Search'}
+              </Button>
+            ) : activeTab !== 'Archived' ? (
+              <Button size="sm" onClick={openCreateModal} className="mt-4">
+                <Plus className="h-3.5 w-3.5" />
+                <span>{isAr ? 'إضافة أول تصنيف' : 'Create First Category'}</span>
+              </Button>
+            ) : null}
+          </div>
+        ) : (
+          <>
+          {viewMode === 'table' && <div className="hidden lg:block"><CategoriesTable
+            embedded
+            categories={categories}
+            selectedIds={selectedIds}
+            onToggleSelect={toggleSelect}
+            onSelectAll={selectAll}
+            onClearSelection={clearSelection}
+            isAllSelected={isAllSelected}
+            onEdit={openEditModal}
+            onDelete={(category) => setDeletingCategory(category)}
+            onRestore={handleRestore}
+            isAr={isAr}
+          /></div>}
+          <div className={`p-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${viewMode === 'table' ? 'lg:hidden' : ''}`}>
           {categories.map((category) => {
             const isIncome = category.type === 'Income';
             const isSelected = selectedIds.has(category.id);
@@ -509,20 +487,19 @@ export const CategoriesPage: React.FC = () => {
             return (
               <Card
                 key={category.id}
-                className={`group relative transition-all duration-200 p-5 flex flex-col justify-between bg-white dark:bg-zinc-900/90 border border-zinc-200/90 dark:border-zinc-800/90 shadow-2xs ${
+                className={`group relative transition-all duration-200 p-5 flex flex-col justify-between bg-[var(--mf-surface)] border border-zinc-200/90 dark:border-[#27272A] ${
                   isSelected
-                    ? 'ring-2 ring-zinc-950 dark:ring-white border-zinc-950 dark:border-white shadow-md bg-zinc-50/80 dark:bg-zinc-800/40'
-                    : 'hover:shadow-md hover:border-zinc-300 dark:hover:border-zinc-700'
+                    ? 'border-zinc-500 dark:border-zinc-500 bg-zinc-50 dark:bg-zinc-800/40'
+                    : 'hover:border-zinc-300 dark:hover:border-[var(--mf-border-strong)]'
                 } ${isArchived ? 'opacity-85' : ''}`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     {/* Category Icon */}
                     <div
-                      className="flex h-12 w-12 items-center justify-center rounded-2xl shadow-xs text-white transition-transform group-hover:scale-105 shrink-0"
+                      className="flex h-12 w-12 items-center justify-center rounded-lg text-white shrink-0"
                       style={{
                         backgroundColor: category.color,
-                        boxShadow: `0 4px 14px 0 ${category.color}40`,
                       }}
                     >
                       {renderCategoryIcon(category.icon, 'h-6 w-6')}
@@ -570,22 +547,22 @@ export const CategoriesPage: React.FC = () => {
                   </div>
 
                   <div className="mt-4 space-y-1">
-                    <h3 className="font-bold text-base text-zinc-950 dark:text-white tracking-tight">
-                      {category.nameEn}
+                    <h3 className="font-bold text-base text-[var(--mf-text-primary)] tracking-tight">
+                      {isAr ? category.nameAr : category.nameEn}
                     </h3>
                     <p className="text-xs text-zinc-600 dark:text-zinc-300 font-semibold font-arabic">
-                      {category.nameAr}
+                      {isAr ? category.nameEn : category.nameAr}
                     </p>
                   </div>
                 </div>
 
-                <div className="mt-5 flex items-center justify-between border-t border-zinc-200/80 dark:border-zinc-800/90 pt-3 text-xs">
+                <div className="mt-5 flex items-center justify-between border-t border-zinc-200/80 dark:border-[#27272A] pt-3 text-xs">
                   {/* Transaction Count Indicator */}
                   <span
                     className={`inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded-md border ${
                       category.transactionCount > 0
-                        ? 'bg-zinc-100 dark:bg-zinc-800/80 text-zinc-800 dark:text-zinc-200 border-zinc-200 dark:border-zinc-700/60 font-semibold'
-                        : 'bg-zinc-50 dark:bg-zinc-900/50 text-zinc-500 dark:text-zinc-400 border-zinc-200/60 dark:border-zinc-800'
+                        ? 'bg-zinc-100 dark:bg-zinc-800/80 text-zinc-800 dark:text-zinc-200 border-[var(--mf-border)]/60 font-semibold'
+                        : 'bg-[var(--mf-input)] text-[var(--mf-text-secondary)] border-zinc-200/60 dark:border-[#27272A]'
                     }`}
                     title={
                       isAr
@@ -633,14 +610,14 @@ export const CategoriesPage: React.FC = () => {
                       <>
                         <button
                           onClick={() => openEditModal(category)}
-                          className="rounded-lg p-1.5 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white border border-transparent hover:border-zinc-200 dark:hover:border-zinc-700 transition cursor-pointer"
+                          className="rounded-lg p-1.5 text-[var(--mf-text-secondary)] hover:bg-zinc-100 dark:hover:bg-[var(--mf-hover)] hover:text-zinc-900 dark:hover:text-white border border-transparent hover:border-zinc-200 dark:hover:border-[var(--mf-border-strong)] transition cursor-pointer"
                           title={isAr ? 'تعديل التصنيف' : 'Edit Category'}
                         >
                           <Edit2 className="h-3.5 w-3.5" />
                         </button>
                         <button
                           onClick={() => setDeletingCategory(category)}
-                          className="rounded-lg p-1.5 text-zinc-500 dark:text-zinc-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 hover:text-rose-600 dark:hover:text-rose-300 border border-transparent hover:border-rose-200 dark:hover:border-rose-900/60 transition cursor-pointer"
+                          className="rounded-lg p-1.5 text-[var(--mf-text-secondary)] hover:bg-rose-50 dark:hover:bg-rose-950/60 hover:text-rose-600 dark:hover:text-rose-300 border border-transparent hover:border-rose-200 dark:hover:border-rose-900/60 transition cursor-pointer"
                           title={
                             category.transactionCount > 0
                               ? isAr
@@ -665,23 +642,24 @@ export const CategoriesPage: React.FC = () => {
             );
           })}
         </div>
+        </>
       )}
 
-      {/* 5. Pagination Toolbar */}
+      {/* 5. Integrated Pagination Toolbar */}
       {!isLoading && totalFilteredCount > 0 && (
-        <Card className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center sm:text-start">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-[var(--mf-border)] bg-[var(--mf-surface-subtle)] px-4 2xl:px-5 py-3.5">
+          <p className="text-[13px] text-[var(--mf-text-secondary)] text-center sm:text-start tabular-nums">
             {isAr ? (
               <>
-                عرض <strong className="text-zinc-900 dark:text-white font-mono">{startRecord}</strong> إلى{' '}
-                <strong className="text-zinc-900 dark:text-white font-mono">{endRecord}</strong> من أصل{' '}
-                <strong className="text-zinc-900 dark:text-white font-mono">{totalFilteredCount}</strong> تصنيف
+                عرض <strong className="text-[var(--mf-text-primary)] font-mono">{startRecord}</strong> إلى{' '}
+                <strong className="text-[var(--mf-text-primary)] font-mono">{endRecord}</strong> من أصل{' '}
+                <strong className="text-[var(--mf-text-primary)] font-mono">{totalFilteredCount}</strong> تصنيف
               </>
             ) : (
               <>
-                Showing <strong className="text-zinc-900 dark:text-white font-mono">{startRecord}</strong> to{' '}
-                <strong className="text-zinc-900 dark:text-white font-mono">{endRecord}</strong> of{' '}
-                <strong className="text-zinc-900 dark:text-white font-mono">{totalFilteredCount}</strong> categories
+                Showing <strong className="text-[var(--mf-text-primary)] font-mono">{startRecord}</strong> to{' '}
+                <strong className="text-[var(--mf-text-primary)] font-mono">{endRecord}</strong> of{' '}
+                <strong className="text-[var(--mf-text-primary)] font-mono">{totalFilteredCount}</strong> categories
               </>
             )}
           </p>
@@ -715,7 +693,7 @@ export const CategoriesPage: React.FC = () => {
                         className={`h-8 w-8 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                           currentPage === p
                             ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                            : 'border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                            : 'border border-[var(--mf-border)] text-[var(--mf-text-secondary)] hover:bg-zinc-100 dark:hover:bg-[var(--mf-hover)]'
                         }`}
                       >
                         {p}
@@ -737,8 +715,9 @@ export const CategoriesPage: React.FC = () => {
               {isAr ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
             </Button>
           </div>
-        </Card>
+        </div>
       )}
+      </div>
 
       {/* Floating Bulk Actions Bar */}
       <AnimatePresence>
@@ -750,7 +729,7 @@ export const CategoriesPage: React.FC = () => {
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className="fixed bottom-6 inset-x-0 mx-auto max-w-lg z-40 px-4"
           >
-            <div className="flex items-center justify-between gap-3 px-5 py-3 rounded-2xl bg-zinc-950/95 dark:bg-zinc-900/95 backdrop-blur-md text-white border border-zinc-800 shadow-2xl">
+            <div className="flex items-center justify-between gap-3 px-5 py-3 rounded-lg bg-zinc-950/95 dark:bg-[#141418]  text-white border border-zinc-800 shadow-2xl">
               <div className="flex items-center gap-3">
                 <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-white/15 text-xs font-mono font-bold">
                   {selectedIds.size}
@@ -833,7 +812,7 @@ export const CategoriesPage: React.FC = () => {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
             onClick={closeModals}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 "
           >
             <motion.div
               key="delete-modal-content"
@@ -842,17 +821,17 @@ export const CategoriesPage: React.FC = () => {
               exit={{ opacity: 0, scale: 0.94, y: 10 }}
               transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-md rounded-3xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#121215] p-6 shadow-2xl space-y-4 text-zinc-900 dark:text-white"
+              className="relative w-full max-w-md rounded-lg border border-[var(--mf-border)] bg-[var(--mf-surface)] p-6 shadow-2xl space-y-4 text-[var(--mf-text-primary)]"
             >
               {deletingCategory.transactionCount > 0 ? (
                 /* Archive Confirmation View */
                 <>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 shadow-xs">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 shadow-xs">
                       <Archive className="h-5 w-5" />
                     </div>
                     <div>
-                      <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+                      <h3 className="text-sm font-bold text-[var(--mf-text-primary)]">
                         {isAr ? 'أرشفة التصنيف المالي' : 'Archive Financial Category'}
                       </h3>
                       <p className="text-xs text-amber-700 dark:text-amber-400 font-semibold">
@@ -861,7 +840,7 @@ export const CategoriesPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/50 space-y-2 text-xs">
+                  <div className="p-3.5 rounded-lg bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/50 space-y-2 text-xs">
                     <div className="flex items-start gap-2 text-amber-800 dark:text-amber-300">
                       <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
                       <p className="leading-relaxed">
@@ -872,12 +851,12 @@ export const CategoriesPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-950/80 border border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                  <div className="p-3.5 rounded-lg bg-[var(--mf-input)] border border-[var(--mf-border)] flex items-center justify-between">
                     <div>
-                      <p className="text-xs font-bold text-zinc-900 dark:text-white">
+                      <p className="text-xs font-bold text-[var(--mf-text-primary)]">
                         {deletingCategory.nameEn} ({deletingCategory.nameAr})
                       </p>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
+                      <p className="text-[11px] text-[var(--mf-text-secondary)] font-mono">
                         ID: #{deletingCategory.id}
                       </p>
                     </div>
@@ -918,11 +897,11 @@ export const CategoriesPage: React.FC = () => {
                 /* Permanent Delete Confirmation View */
                 <>
                   <div className="flex items-center gap-3">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 shadow-xs">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 shadow-xs">
                       <Trash2 className="h-5 w-5" />
                     </div>
                     <div>
-                      <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+                      <h3 className="text-sm font-bold text-[var(--mf-text-primary)]">
                         {isAr ? 'تأكيد الحذف النهائي' : 'Permanent Delete'}
                       </h3>
                       <p className="text-xs text-rose-600 dark:text-rose-400">
@@ -937,11 +916,11 @@ export const CategoriesPage: React.FC = () => {
                       : 'There are no transactions associated with this category. It will be permanently removed from the database.'}
                   </p>
 
-                  <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-950/80 border border-zinc-200 dark:border-zinc-800">
-                    <p className="text-xs font-bold text-zinc-900 dark:text-white">
+                  <div className="p-3.5 rounded-lg bg-[var(--mf-input)] border border-[var(--mf-border)]">
+                    <p className="text-xs font-bold text-[var(--mf-text-primary)]">
                       {deletingCategory.nameEn} ({deletingCategory.nameAr})
                     </p>
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 font-mono">
+                    <p className="text-[11px] text-[var(--mf-text-secondary)] mt-1 font-mono">
                       ID: #{deletingCategory.id}
                     </p>
                   </div>
@@ -983,7 +962,7 @@ export const CategoriesPage: React.FC = () => {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
             onClick={closeModals}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 "
           >
             <motion.div
               key="bulk-delete-modal-content"
@@ -992,17 +971,17 @@ export const CategoriesPage: React.FC = () => {
               exit={{ opacity: 0, scale: 0.94, y: 10 }}
               transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-md rounded-3xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#121215] p-6 shadow-2xl space-y-4 text-zinc-900 dark:text-white"
+              className="relative w-full max-w-md rounded-lg border border-[var(--mf-border)] bg-[var(--mf-surface)] p-6 shadow-2xl space-y-4 text-[var(--mf-text-primary)]"
             >
               <div className="flex items-center gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 shadow-xs">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 shadow-xs">
                   <Trash2 className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+                  <h3 className="text-sm font-bold text-[var(--mf-text-primary)]">
                     {isAr ? 'تأكيد الحذف الجماعي والتصنيف' : 'Bulk Delete & Protection'}
                   </h3>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <p className="text-xs text-[var(--mf-text-secondary)]">
                     {isAr
                       ? `تم تحديد ${selectedStats.total} تصنيف للإجراء`
                       : `${selectedStats.total} categories selected for action`}
@@ -1012,7 +991,7 @@ export const CategoriesPage: React.FC = () => {
 
               <div className="space-y-2.5">
                 {selectedStats.withTxCount > 0 && (
-                  <div className="p-3 rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/50 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
+                  <div className="p-3 rounded-lg bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/50 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
                     <Archive className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                     <div>
                       <p className="font-bold">
@@ -1030,7 +1009,7 @@ export const CategoriesPage: React.FC = () => {
                 )}
 
                 {selectedStats.withoutTxCount > 0 && (
-                  <div className="p-3 rounded-2xl bg-rose-50/80 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-900/50 flex items-start gap-2.5 text-xs text-rose-800 dark:text-rose-300">
+                  <div className="p-3 rounded-lg bg-rose-50/80 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-900/50 flex items-start gap-2.5 text-xs text-rose-800 dark:text-rose-300">
                     <Trash2 className="h-4 w-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
                     <div>
                       <p className="font-bold">
@@ -1048,7 +1027,7 @@ export const CategoriesPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-zinc-200/80 dark:border-zinc-800">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-zinc-200/80 dark:border-[#27272A]">
                 <Button
                   type="button"
                   variant="outline"

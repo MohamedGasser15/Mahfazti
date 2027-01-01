@@ -26,6 +26,8 @@ import { useUsers, type UserStatusTab, type UserRoleFilter } from '../hooks/useU
 import { Card } from '../../../core/components/ui/Card';
 import { Badge } from '../../../core/components/ui/Badge';
 import { Button } from '../../../core/components/ui/Button';
+import { PageHeader } from '../../../core/components/ui/PageHeader';
+import { tableClasses } from '../../../core/components/ui/tableClasses';
 import { formatDate } from '../../../core/utils/formatters';
 import type { UserItem } from '../types';
 import { UserDetailsModal } from '../components/UserDetailsModal';
@@ -190,48 +192,36 @@ export const UsersPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* 1. Page Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 font-bold shadow-xs">
-              <Users className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-zinc-950 dark:text-white">
-                {t.users.pageTitle}
-              </h1>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                {t.users.pageSubtitle}
-              </p>
-            </div>
-          </div>
-        </div>
+      <PageHeader
+        title={t.users.pageTitle}
+        description={t.users.pageSubtitle}
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={refetch}
+              disabled={isLoading}
+              className="min-h-[40px]"
+            >
+              <RotateCcw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>{t.users.refresh}</span>
+            </Button>
 
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={refetch}
-            disabled={isLoading}
-            className="font-bold border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300"
-          >
-            <RotateCcw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''} me-1.5`} />
-            <span>{t.users.refresh}</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            onClick={() => setIsAddModalOpen(true)}
-            className="font-bold shadow-xs"
-          >
-            <UserPlus className="h-4 w-4 me-1.5" />
-            <span>{t.users.addNewUser}</span>
-          </Button>
-        </div>
-      </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => setIsAddModalOpen(true)}
+              className="min-h-[40px]"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>{t.users.addNewUser}</span>
+            </Button>
+          </>
+        }
+      />
 
       {/* 2. Top KPI Metrics Summary Cards */}
       <UsersKpiCards
@@ -244,7 +234,7 @@ export const UsersPage: React.FC = () => {
       <div className="space-y-3">
         {/* Status Tabs Bar */}
         <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1">
-          <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-zinc-200/50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800">
+          <div className="flex items-center gap-1.5 p-1 rounded-lg bg-zinc-200/50 dark:bg-[#141418] border border-zinc-200/80 dark:border-[#27272A]">
             {(
               [
                 { id: 'all', label: t.users.tabs.all, count: stats.total },
@@ -262,7 +252,7 @@ export const UsersPage: React.FC = () => {
                   className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
                     isActive
                       ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'
+                      : 'text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-[var(--mf-hover)]'
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -270,7 +260,7 @@ export const UsersPage: React.FC = () => {
                     className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
                       isActive
                         ? 'bg-zinc-800 dark:bg-zinc-200 text-zinc-100 dark:text-zinc-900'
-                        : 'bg-zinc-300/60 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
+                        : 'bg-zinc-300/60 dark:bg-zinc-800 text-[var(--mf-text-secondary)]'
                     }`}
                   >
                     {tab.count}
@@ -281,7 +271,7 @@ export const UsersPage: React.FC = () => {
           </div>
 
           {/* View Mode Toggle (Table / Grid) */}
-          <div className="flex items-center gap-1 p-1 rounded-2xl bg-zinc-200/50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-zinc-200/50 dark:bg-[#141418] border border-zinc-200/80 dark:border-[#27272A]">
             <button
               type="button"
               onClick={() => setViewMode('table')}
@@ -289,7 +279,7 @@ export const UsersPage: React.FC = () => {
               className={`p-1.5 rounded-xl text-xs transition-all ${
                 viewMode === 'table'
                   ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                  : 'text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white'
               }`}
             >
               <LayoutList className="h-4 w-4" />
@@ -301,7 +291,7 @@ export const UsersPage: React.FC = () => {
               className={`p-1.5 rounded-xl text-xs transition-all ${
                 viewMode === 'cards'
                   ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                  : 'text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white'
               }`}
             >
               <LayoutGrid className="h-4 w-4" />
@@ -310,15 +300,15 @@ export const UsersPage: React.FC = () => {
         </div>
 
         {/* Search & Role Filter Bar */}
-        <Card className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs">
+        <Card className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs">
           <div className="relative flex-1">
-            <Search className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-zinc-400 dark:text-zinc-500" />
+            <Search className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--mf-text-muted)]" />
             <input
               type="text"
               placeholder={t.users.searchPlaceholder}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/80 py-2 pr-9 pl-10 text-xs text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 focus:border-zinc-950 dark:focus:border-white focus:outline-none transition-colors"
+              className="w-full rounded-xl border border-[var(--mf-border)] bg-zinc-50 dark:bg-[#141418] py-2 pr-9 pl-10 text-xs text-[var(--mf-text-primary)] placeholder-zinc-400 dark:placeholder-zinc-500 focus:border-zinc-950 dark:focus:border-white focus:outline-none transition-colors"
             />
             {searchTerm && (
               <button
@@ -333,13 +323,13 @@ export const UsersPage: React.FC = () => {
 
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
+              <span className="text-xs font-semibold text-[var(--mf-text-secondary)] whitespace-nowrap">
                 {t.users.roleFilterLabel}
               </span>
               <select
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value as UserRoleFilter)}
-                className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/80 px-3 py-2 text-xs font-bold text-zinc-900 dark:text-white focus:border-zinc-950 dark:focus:border-white focus:outline-none cursor-pointer"
+                className="rounded-xl border border-[var(--mf-border)] bg-zinc-50 dark:bg-[#141418] px-3 py-2 text-xs font-bold text-[var(--mf-text-primary)] focus:border-zinc-950 dark:focus:border-white focus:outline-none cursor-pointer"
               >
                 <option value="all">{t.users.allRoles}</option>
                 <option value="User">{t.users.roles.user}</option>
@@ -359,14 +349,14 @@ export const UsersPage: React.FC = () => {
           <UsersCardsSkeleton count={pageSize} />
         )
       ) : paginatedUsers.length === 0 ? (
-        <Card className="p-12 text-center bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800 space-y-3">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-100 dark:bg-zinc-800 text-zinc-400">
+        <Card className="p-12 text-center bg-[var(--mf-surface)] border-[var(--mf-border)] space-y-3">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-400">
             <Users className="h-6 w-6" />
           </div>
-          <h3 className="text-sm font-bold text-zinc-950 dark:text-white">
+          <h3 className="text-sm font-bold text-[var(--mf-text-primary)]">
             {t.users.emptyState.title}
           </h3>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto">
+          <p className="text-xs text-[var(--mf-text-secondary)] max-w-sm mx-auto">
             {t.users.emptyState.description}
           </p>
           {(searchTerm || statusTab !== 'all' || roleFilter !== 'all') && (
@@ -387,36 +377,36 @@ export const UsersPage: React.FC = () => {
         </Card>
       ) : viewMode === 'table' ? (
         /* TABLE VIEW */
-        <Card className="p-0 overflow-hidden bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs min-h-[380px]">
+        <div className="rounded-xl border border-[var(--mf-border)] bg-[var(--mf-surface)] overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left rtl:text-right text-xs">
-              <thead className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/50 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+            <table className={tableClasses.table}>
+              <thead className={tableClasses.thead}>
                 <tr>
                   <th className="py-3.5 px-4 w-10 text-center">
                     <input
                       type="checkbox"
                       checked={isAllSelected}
                       onChange={selectAll}
-                      className="h-4 w-4 rounded-md border-zinc-300 text-zinc-950 focus:ring-zinc-950 cursor-pointer"
+                      className="h-4 w-4 rounded accent-[var(--mf-accent)] cursor-pointer"
                     />
                   </th>
-                  <th className="py-3.5 px-4">{t.users.table.user}</th>
-                  <th className="py-3.5 px-4">{t.users.table.role}</th>
-                  <th className="py-3.5 px-4">{t.users.table.currencyWallets}</th>
-                  <th className="py-3.5 px-4">{t.users.table.emailStatus}</th>
-                  <th className="py-3.5 px-4">{t.users.table.status}</th>
-                  <th className="py-3.5 px-4">{t.users.table.joined}</th>
-                  <th className="py-3.5 px-4 text-center">{t.users.table.actions}</th>
+                  <th className={tableClasses.th}>{t.users.table.user}</th>
+                  <th className={tableClasses.th}>{t.users.table.role}</th>
+                  <th className={tableClasses.th}>{t.users.table.currencyWallets}</th>
+                  <th className={tableClasses.th}>{t.users.table.emailStatus}</th>
+                  <th className={tableClasses.th}>{t.users.table.status}</th>
+                  <th className={tableClasses.th}>{t.users.table.joined}</th>
+                  <th className="py-3.5 px-4 2xl:px-5 text-center font-semibold whitespace-nowrap">{t.users.table.actions}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-200/70 dark:divide-zinc-800/60 text-zinc-700 dark:text-zinc-300">
+              <tbody className={tableClasses.tbody}>
                 {paginatedUsers.map((user, index) => {
                   const isSelected = selectedIds.includes(user.id);
                   return (
                     <tr
                       key={user.id}
-                      className={`hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors ${
-                        isSelected ? 'bg-zinc-50 dark:bg-zinc-900/60' : ''
+                      className={`${tableClasses.tr} ${
+                        isSelected ? 'bg-[var(--mf-surface-subtle)]' : ''
                       }`}
                     >
                       <td className="py-3 px-4 text-center">
@@ -438,11 +428,11 @@ export const UsersPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setSelectedUserForDetails(user)}
-                              className="font-bold text-zinc-950 dark:text-white hover:underline text-start"
+                              className="font-bold text-[var(--mf-text-primary)] hover:underline text-start"
                             >
                               {user.fullName}
                             </button>
-                            <div className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1 font-mono">
+                            <div className="text-[11px] text-[var(--mf-text-secondary)] flex items-center gap-1 font-mono">
                               <Mail className="h-3 w-3 shrink-0" />
                               <span className="truncate max-w-[170px]">{user.email}</span>
                             </div>
@@ -468,9 +458,12 @@ export const UsersPage: React.FC = () => {
                             {user.currency}
                           </span>
                           <span className="text-zinc-300 dark:text-zinc-700">&bull;</span>
-                          <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--mf-text-secondary)]">
                             <Wallet className="h-3 w-3 text-blue-500" />
-                            {user.walletsCount} {t.users.table.walletsCount}
+                            {user.walletsCount}{' '}
+                            {!isAr && user.walletsCount === 1
+                              ? 'Wallet'
+                              : t.users.table.walletsCount}
                           </span>
                         </div>
                       </td>
@@ -498,7 +491,7 @@ export const UsersPage: React.FC = () => {
                       </td>
 
                       {/* Joined Date */}
-                      <td className="py-3 px-4 text-zinc-500 dark:text-zinc-400 text-[11px]">
+                      <td className="py-3 px-4 text-[var(--mf-text-secondary)] text-[11px]">
                         {formatDate(user.createdAt)}
                       </td>
 
@@ -509,7 +502,7 @@ export const UsersPage: React.FC = () => {
                             type="button"
                             onClick={() => setSelectedUserForDetails(user)}
                             title={t.users.actionsMenu.viewDetails}
-                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors"
+                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--mf-border)] bg-zinc-50 hover:bg-zinc-100 dark:bg-[#141418] dark:hover:bg-[var(--mf-hover)] text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white transition-colors"
                           >
                             <Eye className="h-4 w-4" />
                           </button>
@@ -518,7 +511,7 @@ export const UsersPage: React.FC = () => {
                             type="button"
                             onClick={() => setSelectedUserForEdit(user)}
                             title={t.users.actionsMenu.editProfile}
-                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors"
+                            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--mf-border)] bg-zinc-50 hover:bg-zinc-100 dark:bg-[#141418] dark:hover:bg-[var(--mf-hover)] text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white transition-colors"
                           >
                             <Edit2 className="h-4 w-4" />
                           </button>
@@ -537,8 +530,8 @@ export const UsersPage: React.FC = () => {
                             }
                             className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-colors ${
                               isCurrentUser(user)
-                                ? 'border-zinc-200/50 dark:border-zinc-800/50 opacity-30 cursor-not-allowed text-zinc-400'
-                                : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 hover:bg-rose-50 dark:bg-zinc-900 dark:hover:bg-rose-950/40 text-zinc-600 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400'
+                                ? 'border-zinc-200/50 dark:border-[#27272A] opacity-30 cursor-not-allowed text-zinc-400'
+                                : 'border-[var(--mf-border)] bg-zinc-50 hover:bg-rose-50 dark:bg-[#141418] dark:hover:bg-rose-950/40 text-zinc-600 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400'
                             }`}
                           >
                             <Trash2 className="h-4 w-4" />
@@ -567,7 +560,7 @@ export const UsersPage: React.FC = () => {
               </tbody>
             </table>
           </div>
-        </Card>
+        </div>
       ) : (
         /* CARDS VIEW */
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -576,10 +569,10 @@ export const UsersPage: React.FC = () => {
             return (
               <Card
                 key={user.id}
-                className={`p-4 relative transition-all bg-white dark:bg-[#121215] border flex flex-col justify-between space-y-4 shadow-2xs ${
+                className={`p-4 relative transition-all bg-[var(--mf-surface)] border flex flex-col justify-between space-y-4 shadow-2xs ${
                   isSelected
                     ? 'border-zinc-950 dark:border-white ring-2 ring-zinc-950/10 dark:ring-white/10'
-                    : 'border-zinc-200 dark:border-zinc-800'
+                    : 'border-[var(--mf-border)]'
                 }`}
               >
                 {/* Checkbox top-right / top-left */}
@@ -594,10 +587,10 @@ export const UsersPage: React.FC = () => {
 
                 {/* Profile Header */}
                 <div className="flex items-start gap-3">
-                  <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-zinc-950 dark:bg-zinc-800 text-white font-bold text-base shadow-xs">
+                  <div className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-zinc-950 dark:bg-zinc-800 text-white font-bold text-base shadow-xs">
                     {user.fullName.charAt(0).toUpperCase()}
                     <span
-                      className={`absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white dark:border-zinc-900 ${
+                      className={`absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white dark:border-[#27272A] ${
                         user.isActive ? 'bg-emerald-500' : 'bg-rose-500'
                       }`}
                     />
@@ -606,11 +599,11 @@ export const UsersPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setSelectedUserForDetails(user)}
-                      className="text-sm font-bold text-zinc-950 dark:text-white hover:underline truncate block max-w-[150px] text-start"
+                      className="text-sm font-bold text-[var(--mf-text-primary)] hover:underline truncate block max-w-[150px] text-start"
                     >
                       {user.fullName}
                     </button>
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono truncate max-w-[160px]">
+                    <p className="text-[11px] text-[var(--mf-text-secondary)] font-mono truncate max-w-[160px]">
                       {user.email}
                     </p>
                     <div className="mt-1.5 flex items-center gap-1.5">
@@ -625,9 +618,9 @@ export const UsersPage: React.FC = () => {
                 </div>
 
                 {/* Card Meta Stats */}
-                <div className="p-2.5 rounded-xl bg-zinc-50/80 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 grid grid-cols-2 gap-2 text-[11px]">
+                <div className="p-2.5 rounded-xl bg-zinc-50/80 dark:bg-[#141418] border border-zinc-200/80 dark:border-[#27272A] grid grid-cols-2 gap-2 text-[11px]">
                   <div>
-                    <span className="text-zinc-400 dark:text-zinc-500 block text-[10px]">
+                    <span className="text-[var(--mf-text-muted)] block text-[10px]">
                       {t.users.cards.walletsAndCurrency}
                     </span>
                     <span className="font-bold text-zinc-800 dark:text-zinc-200">
@@ -635,7 +628,7 @@ export const UsersPage: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-zinc-400 dark:text-zinc-500 block text-[10px]">
+                    <span className="text-[var(--mf-text-muted)] block text-[10px]">
                       {t.users.cards.email}
                     </span>
                     <span
@@ -651,7 +644,7 @@ export const UsersPage: React.FC = () => {
                 </div>
 
                 {/* Action Buttons */}
-                <div className="flex items-center gap-1.5 pt-1 border-t border-zinc-100 dark:border-zinc-800/80">
+                <div className="flex items-center gap-1.5 pt-1 border-t border-[var(--mf-border)]">
                   <Button
                     type="button"
                     variant="outline"
@@ -700,14 +693,14 @@ export const UsersPage: React.FC = () => {
 
       {/* 5. Pagination Toolbar */}
       {!isLoading && totalFilteredCount > 0 && (
-        <Card className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center sm:text-start">
+        <Card className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs">
+          <p className="text-xs text-[var(--mf-text-secondary)] text-center sm:text-start">
             {t.users.pagination.showing}{' '}
-            <strong className="text-zinc-900 dark:text-white font-mono">{startRecord}</strong>{' '}
+            <strong className="text-[var(--mf-text-primary)] font-mono">{startRecord}</strong>{' '}
             {t.users.pagination.to}{' '}
-            <strong className="text-zinc-900 dark:text-white font-mono">{endRecord}</strong>{' '}
+            <strong className="text-[var(--mf-text-primary)] font-mono">{endRecord}</strong>{' '}
             {t.users.pagination.of}{' '}
-            <strong className="text-zinc-900 dark:text-white font-mono">{totalFilteredCount}</strong>{' '}
+            <strong className="text-[var(--mf-text-primary)] font-mono">{totalFilteredCount}</strong>{' '}
             {t.users.pagination.users}
           </p>
 
@@ -733,7 +726,7 @@ export const UsersPage: React.FC = () => {
                   className={`h-8 w-8 rounded-xl text-xs font-bold transition-colors ${
                     currentPage === p
                       ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                      : 'border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      : 'border border-[var(--mf-border)] text-[var(--mf-text-secondary)] hover:bg-zinc-100 dark:hover:bg-[var(--mf-hover)]'
                   }`}
                 >
                   {p}

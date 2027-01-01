@@ -12,10 +12,10 @@ export const UsersTableSkeleton: React.FC<UsersTableSkeletonProps> = ({
   const { t } = useLocale();
 
   return (
-    <Card className="p-0 overflow-hidden bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs min-h-[380px]">
+    <Card className="p-0 overflow-hidden bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs min-h-[380px]">
       <div className="overflow-x-auto">
         <table className="w-full text-left rtl:text-right text-xs">
-          <thead className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/50 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+          <thead className="border-b border-[var(--mf-border)] bg-[var(--mf-surface-subtle)] text-[11px] font-bold uppercase tracking-wider text-[var(--mf-text-secondary)]">
             <tr>
               <th className="py-3.5 px-4 w-10 text-center">
                 <div className="h-4 w-4 rounded-md bg-zinc-200 dark:bg-zinc-800 mx-auto" />
@@ -29,7 +29,7 @@ export const UsersTableSkeleton: React.FC<UsersTableSkeletonProps> = ({
               <th className="py-3.5 px-4 text-center">{t.users.table.actions}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-200/70 dark:divide-zinc-800/60">
+          <tbody className="divide-y divide-zinc-200/70 dark:divide-[#27272A]">
             {Array.from({ length: count }).map((_, i) => (
               <tr key={i} className="animate-pulse">
                 {/* Checkbox */}
@@ -111,12 +111,12 @@ export const UsersCardsSkeleton: React.FC<UsersCardsSkeletonProps> = ({ count = 
       {Array.from({ length: count }).map((_, i) => (
         <Card
           key={i}
-          className="p-4 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800 flex flex-col justify-between space-y-4 shadow-2xs animate-pulse"
+          className="p-4 bg-[var(--mf-surface)] border-[var(--mf-border)] flex flex-col justify-between space-y-4 shadow-2xs animate-pulse"
         >
           {/* Header row: Checkbox & Avatar */}
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-3">
-              <div className="h-11 w-11 rounded-2xl bg-zinc-200 dark:bg-zinc-800 shrink-0" />
+              <div className="h-11 w-11 rounded-lg bg-zinc-200 dark:bg-zinc-800 shrink-0" />
               <div className="space-y-1.5 min-w-0">
                 <div
                   className="h-3.5 rounded-md bg-zinc-200 dark:bg-zinc-800"
@@ -138,13 +138,13 @@ export const UsersCardsSkeleton: React.FC<UsersCardsSkeletonProps> = ({ count = 
           </div>
 
           {/* Wallets & Date row */}
-          <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between">
+          <div className="pt-2 border-t border-[var(--mf-border)] flex items-center justify-between">
             <div className="h-3.5 w-24 rounded bg-zinc-200 dark:bg-zinc-800" />
             <div className="h-3 w-16 rounded bg-zinc-200/70 dark:bg-zinc-800/60" />
           </div>
 
           {/* Action buttons */}
-          <div className="flex items-center gap-1.5 pt-1 border-t border-zinc-100 dark:border-zinc-800/80">
+          <div className="flex items-center gap-1.5 pt-1 border-t border-[var(--mf-border)]">
             <div className="h-8 flex-1 rounded-xl bg-zinc-200 dark:bg-zinc-800" />
             <div className="h-8 flex-1 rounded-xl bg-zinc-200 dark:bg-zinc-800" />
             <div className="h-8 w-8 rounded-xl bg-zinc-200 dark:bg-zinc-800" />

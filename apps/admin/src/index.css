@@ -5,6 +5,8 @@
 @theme {
   --color-primary-black: #000000;
   --color-primary-white: #ffffff;
+  --color-dark-surface: #141418;
+  --color-dark-border: #27272a;
   
   --color-gray-50: #fafafa;
   --color-gray-100: #f5f5f5;
@@ -28,10 +30,48 @@
 @layer base {
   :root {
     color-scheme: light;
+    --mf-canvas: #eeeeee;
+    --mf-nav: #f5f5f5;
+    --mf-surface: #ffffff;
+    --mf-surface-subtle: #f5f5f5;
+    --mf-input: #f5f5f5;
+    --mf-hover: rgba(0, 0, 0, 0.04);
+    --mf-border: #e0e0e0;
+    --mf-border-strong: #bdbdbd;
+    --mf-focus: #424242;
+    --mf-text-primary: #212121;
+    --mf-text-secondary: #595959;
+    --mf-text-muted: #686868;
+    --mf-btn-primary-bg: #000000;
+    --mf-btn-primary-fg: #ffffff;
+    --mf-accent: #2962ff;
+    --mf-success: #00c853;
+    --mf-success-text: #008233;
+    --mf-danger: #d32f2f;
+    --mf-danger-text: #c62828;
+    --mf-warning: #ffd600;
+    --mf-warning-text: #735c00;
   }
 
   .dark, [data-theme="dark"] {
     color-scheme: dark;
+    --mf-canvas: #000000;
+    --mf-nav: #000000;
+    --mf-surface: #141418;
+    --mf-surface-subtle: #0d0d10;
+    --mf-input: #0d0d10;
+    --mf-hover: rgba(255, 255, 255, 0.05);
+    --mf-border: #27272a;
+    --mf-border-strong: #3f3f46;
+    --mf-focus: #757575;
+    --mf-text-primary: #ffffff;
+    --mf-text-secondary: #d4d4d8;
+    --mf-text-muted: #a1a1aa;
+    --mf-btn-primary-bg: #ffffff;
+    --mf-btn-primary-fg: #000000;
+    --mf-success-text: #00c853;
+    --mf-danger-text: #ef5350;
+    --mf-warning-text: #ffd600;
   }
 
   * {
@@ -65,8 +105,8 @@
     margin: 0;
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     min-height: 100vh;
-    background-color: #f8f9fa;
-    color: #121212;
+    background-color: var(--mf-canvas);
+    color: var(--mf-text-primary);
   }
 
   html[dir='rtl'] body,
@@ -76,8 +116,8 @@
 
   .dark body,
   [data-theme="dark"] body {
-    background-color: #000000;
-    color: #ffffff;
+    background-color: var(--mf-canvas);
+    color: var(--mf-text-primary);
   }
 }
 

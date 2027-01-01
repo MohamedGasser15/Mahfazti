@@ -7,7 +7,7 @@ export const RolePermissionsSkeleton: React.FC = () => {
       {/* 1. Header Skeleton */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-2xl bg-zinc-200 dark:bg-zinc-800 shrink-0" />
+          <div className="h-10 w-10 rounded-lg bg-zinc-200 dark:bg-zinc-800 shrink-0" />
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <div className="h-6 w-48 rounded-lg bg-zinc-200 dark:bg-zinc-800" />
@@ -28,7 +28,7 @@ export const RolePermissionsSkeleton: React.FC = () => {
         {Array.from({ length: 4 }).map((_, i) => (
           <Card
             key={i}
-            className="p-4 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs space-y-3"
+            className="p-4 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs space-y-3"
           >
             <div className="flex items-center justify-between">
               <div className="h-3.5 w-24 bg-zinc-200 dark:bg-zinc-800 rounded-md" />
@@ -43,7 +43,7 @@ export const RolePermissionsSkeleton: React.FC = () => {
       </div>
 
       {/* 3. Search Bar Skeleton */}
-      <Card className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs">
+      <Card className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs">
         <div className="h-9 flex-1 rounded-xl bg-zinc-200/80 dark:bg-zinc-800/80" />
         <div className="flex items-center gap-2 shrink-0">
           <div className="h-8 w-20 rounded-xl bg-zinc-200 dark:bg-zinc-800" />
@@ -56,10 +56,10 @@ export const RolePermissionsSkeleton: React.FC = () => {
         {Array.from({ length: 8 }).map((_, i) => (
           <Card
             key={i}
-            className="p-0 overflow-hidden bg-white dark:bg-[#121215] border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl shadow-2xs flex flex-col"
+            className="p-0 overflow-hidden bg-[var(--mf-surface)] border-zinc-200/80 dark:border-[#27272A] rounded-lg shadow-2xs flex flex-col"
           >
             {/* Header */}
-            <div className="p-4 border-b border-zinc-100 dark:border-zinc-800/80 bg-zinc-50/50 dark:bg-zinc-900/40 flex items-center justify-between">
+            <div className="p-4 border-b border-[var(--mf-border)] bg-zinc-50/50 dark:bg-[#0D0D10] flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="h-10 w-10 rounded-xl bg-zinc-200 dark:bg-zinc-800 shrink-0" />
                 <div className="space-y-1.5">

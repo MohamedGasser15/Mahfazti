@@ -22,6 +22,7 @@ import { useRoles, type RoleTabFilter } from '../hooks/useRoles';
 import { Card } from '../../../core/components/ui/Card';
 import { Badge } from '../../../core/components/ui/Badge';
 import { Button } from '../../../core/components/ui/Button';
+import { PageHeader } from '../../../core/components/ui/PageHeader';
 import type { RoleDefinition } from '../types';
 import { RolesKpiCards } from '../components/RolesKpiCards';
 import { RolesTable } from '../components/RolesTable';
@@ -112,48 +113,36 @@ export const RolesPage: React.FC = () => {
   return (
     <div className="space-y-6 pb-12">
       {/* 1. Executive Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 shadow-md">
-              <Key className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-zinc-950 dark:text-white">
-                {t.roles.pageTitle}
-              </h1>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                {t.roles.pageSubtitle}
-              </p>
-            </div>
-          </div>
-        </div>
+      <PageHeader
+        title={t.roles.pageTitle}
+        description={t.roles.pageSubtitle}
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={refetch}
+              disabled={isLoading}
+              className="min-h-[40px]"
+            >
+              <RotateCcw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>{t.roles.refresh}</span>
+            </Button>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={refetch}
-            disabled={isLoading}
-            className="font-bold border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300"
-          >
-            <RotateCcw className={`h-4 w-4 me-1.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>{t.roles.refresh}</span>
-          </Button>
-
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            onClick={openCreateModal}
-            className="font-bold shadow-xs"
-          >
-            <Plus className="h-4 w-4 me-1.5" />
-            <span>{t.roles.createNewRole}</span>
-          </Button>
-        </div>
-      </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={openCreateModal}
+              className="min-h-[40px]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{t.roles.createNewRole}</span>
+            </Button>
+          </>
+        }
+      />
 
       {/* 2. Top KPI Metrics Summary Cards */}
       <RolesKpiCards stats={stats} isLoading={isLoading} isAr={isAr} />
@@ -162,7 +151,7 @@ export const RolesPage: React.FC = () => {
       <div className="space-y-3">
         {/* Status / Category Tabs Bar & View Mode Toggle */}
         <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1">
-          <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-zinc-200/50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800">
+          <div className="flex items-center gap-1.5 p-1 rounded-lg bg-zinc-200/50 dark:bg-[#141418] border border-zinc-200/80 dark:border-[#27272A]">
             {[
               { id: 'all', label: t.roles.tabs.all, count: stats.totalRoles },
               { id: 'system', label: t.roles.tabs.system, count: stats.systemRolesCount },
@@ -177,7 +166,7 @@ export const RolesPage: React.FC = () => {
                   className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                     isActive
                       ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'
+                      : 'text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-[var(--mf-hover)]'
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -185,7 +174,7 @@ export const RolesPage: React.FC = () => {
                     className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
                       isActive
                         ? 'bg-zinc-800 dark:bg-zinc-200 text-zinc-100 dark:text-zinc-900'
-                        : 'bg-zinc-300/60 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
+                        : 'bg-zinc-300/60 dark:bg-zinc-800 text-[var(--mf-text-secondary)]'
                     }`}
                   >
                     {tab.count}
@@ -196,7 +185,7 @@ export const RolesPage: React.FC = () => {
           </div>
 
           {/* View Mode Toggle (Table / Cards Grid) */}
-          <div className="flex items-center gap-1 p-1 rounded-2xl bg-zinc-200/50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shrink-0">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-zinc-200/50 dark:bg-[#141418] border border-zinc-200/80 dark:border-[#27272A] shrink-0">
             <button
               type="button"
               onClick={() => setViewMode('table')}
@@ -204,7 +193,7 @@ export const RolesPage: React.FC = () => {
               className={`p-1.5 rounded-xl text-xs transition-all cursor-pointer ${
                 viewMode === 'table'
                   ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                  : 'text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white'
               }`}
             >
               <LayoutList className="h-4 w-4" />
@@ -216,7 +205,7 @@ export const RolesPage: React.FC = () => {
               className={`p-1.5 rounded-xl text-xs transition-all cursor-pointer ${
                 viewMode === 'cards'
                   ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                  : 'text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white'
               }`}
             >
               <LayoutGrid className="h-4 w-4" />
@@ -225,7 +214,7 @@ export const RolesPage: React.FC = () => {
         </div>
 
         {/* Search Bar */}
-        <Card className="flex items-center gap-3 p-3 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs">
+        <Card className="flex items-center gap-3 p-3 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs">
           <div className="relative flex-1 w-full">
             <Search className="absolute top-1/2 start-3.5 h-4 w-4 -translate-y-1/2 text-zinc-400" />
             <input
@@ -233,7 +222,7 @@ export const RolesPage: React.FC = () => {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder={t.roles.searchPlaceholder}
-              className="w-full rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900 py-2 ps-10 pe-9 text-xs font-semibold text-zinc-900 dark:text-white placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-white transition"
+              className="w-full rounded-xl border border-zinc-200/80 dark:border-[#27272A] bg-zinc-50/50 dark:bg-[#141418] py-2 ps-10 pe-9 text-xs font-semibold text-[var(--mf-text-primary)] placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-white transition"
             />
             {searchTerm && (
               <button
@@ -252,9 +241,9 @@ export const RolesPage: React.FC = () => {
       {isLoading ? (
         <RolesSkeleton count={pageSize} viewMode={viewMode} isAr={isAr} />
       ) : roles.length === 0 ? (
-        <div className="p-12 text-center rounded-3xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 backdrop-blur-xs space-y-3">
+        <div className="p-12 text-center rounded-lg border border-dashed border-[var(--mf-border)] bg-white/60 dark:bg-[#141418]  space-y-3">
           <ShieldCheck className="h-12 w-12 text-zinc-300 dark:text-zinc-600 mx-auto" />
-          <h3 className="text-base font-bold text-zinc-900 dark:text-white">
+          <h3 className="text-base font-bold text-[var(--mf-text-primary)]">
             {isAr ? 'لم يتم العثور على أي رتب مطابقة' : 'No Roles Found'}
           </h3>
           <p className="text-xs text-zinc-500 max-w-sm mx-auto">
@@ -291,17 +280,17 @@ export const RolesPage: React.FC = () => {
             return (
               <Card
                 key={role.id}
-                className="p-5 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between space-y-4"
+                className="p-5 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between space-y-4"
               >
                 <div>
                   {/* Top Bar: Icon & Type Badge */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white font-bold shadow-2xs">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-100 dark:bg-zinc-800 text-[var(--mf-text-primary)] font-bold shadow-2xs">
                         <Key className="h-5 w-5 text-blue-500" />
                       </div>
                       <div>
-                        <h3 className="text-sm font-black text-zinc-900 dark:text-white">
+                        <h3 className="text-sm font-black text-[var(--mf-text-primary)]">
                           {role.name}
                         </h3>
                         <span className="text-[10px] font-mono text-zinc-400 block mt-0.5">
@@ -316,12 +305,12 @@ export const RolesPage: React.FC = () => {
                   </div>
 
                   {/* Description */}
-                  <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-3 line-clamp-2 leading-relaxed">
+                  <p className="text-xs text-[var(--mf-text-secondary)] mt-3 line-clamp-2 leading-relaxed">
                     {role.description || (isAr ? 'لا يوجد وصف مخصص' : 'No description provided')}
                   </p>
 
                   {/* Permissions Pills */}
-                  <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800/80">
+                  <div className="mt-4 pt-3 border-t border-[var(--mf-border)]">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block mb-2">
                       {isAr ? 'الصلاحيات الممنوحة' : 'Granted Claims'} ({permsCount})
                     </span>
@@ -356,7 +345,7 @@ export const RolesPage: React.FC = () => {
                 </div>
 
                 {/* Card Action Buttons */}
-                <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between gap-1.5">
+                <div className="pt-3 border-t border-[var(--mf-border)] flex items-center justify-between gap-1.5">
                   <Button
                     type="button"
                     variant="outline"
@@ -372,7 +361,7 @@ export const RolesPage: React.FC = () => {
                     type="button"
                     onClick={() => openEditModal(role)}
                     title={t.roles.cards.edit}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors shrink-0"
+                    className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--mf-border)] bg-zinc-50 hover:bg-zinc-100 dark:bg-[#141418] dark:hover:bg-[var(--mf-hover)] text-[var(--mf-text-secondary)] hover:text-zinc-950 dark:hover:text-white transition-colors shrink-0"
                   >
                     <Edit2 className="h-3.5 w-3.5" />
                   </button>
@@ -391,8 +380,8 @@ export const RolesPage: React.FC = () => {
                     }
                     className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-colors shrink-0 ${
                       role.isSystem
-                        ? 'border-zinc-200/50 dark:border-zinc-800/50 opacity-30 cursor-not-allowed text-zinc-400'
-                        : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 hover:bg-rose-50 dark:bg-zinc-900 dark:hover:bg-rose-950/40 text-zinc-600 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400'
+                        ? 'border-zinc-200/50 dark:border-[#27272A] opacity-30 cursor-not-allowed text-zinc-400'
+                        : 'border-[var(--mf-border)] bg-zinc-50 hover:bg-rose-50 dark:bg-[#141418] dark:hover:bg-rose-950/40 text-zinc-600 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400'
                     }`}
                   >
                     <Trash2 className="h-4 w-4" />
@@ -406,14 +395,14 @@ export const RolesPage: React.FC = () => {
 
       {/* 5. Pagination Toolbar */}
       {!isLoading && totalCount > 0 && (
-        <Card className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5 bg-white dark:bg-[#121215] border-zinc-200 dark:border-zinc-800/80 shadow-2xs">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center sm:text-start">
+        <Card className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5 bg-[var(--mf-surface)] border-[var(--mf-border)] shadow-2xs">
+          <p className="text-xs text-[var(--mf-text-secondary)] text-center sm:text-start">
             {t.roles.pagination.showing}{' '}
-            <strong className="text-zinc-900 dark:text-white font-mono">{startRecord}</strong>{' '}
+            <strong className="text-[var(--mf-text-primary)] font-mono">{startRecord}</strong>{' '}
             {t.roles.pagination.to}{' '}
-            <strong className="text-zinc-900 dark:text-white font-mono">{endRecord}</strong>{' '}
+            <strong className="text-[var(--mf-text-primary)] font-mono">{endRecord}</strong>{' '}
             {t.roles.pagination.of}{' '}
-            <strong className="text-zinc-900 dark:text-white font-mono">{totalCount}</strong>{' '}
+            <strong className="text-[var(--mf-text-primary)] font-mono">{totalCount}</strong>{' '}
             {t.roles.pagination.roles}
           </p>
 
@@ -439,7 +428,7 @@ export const RolesPage: React.FC = () => {
                   className={`h-8 w-8 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                     currentPage === p
                       ? 'bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 shadow-xs'
-                      : 'border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      : 'border border-[var(--mf-border)] text-[var(--mf-text-secondary)] hover:bg-zinc-100 dark:hover:bg-[var(--mf-hover)]'
                   }`}
                 >
                   {p}
