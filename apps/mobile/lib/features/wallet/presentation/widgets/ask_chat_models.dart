@@ -10,14 +10,24 @@ import 'package:my_wallet/features/wallet/data/repositories/ai_financial_reposit
 class AskMessage {
   final String text;
   final bool isUser;
+  final bool isWelcome;
 
-  const AskMessage({required this.text, required this.isUser});
+  const AskMessage({
+    required this.text,
+    required this.isUser,
+    this.isWelcome = false,
+  });
 
-  Map<String, dynamic> toJson() => {'text': text, 'isUser': isUser};
+  Map<String, dynamic> toJson() => {
+    'text': text,
+    'isUser': isUser,
+    if (isWelcome) 'isWelcome': true,
+  };
 
   factory AskMessage.fromJson(Map<String, dynamic> json) => AskMessage(
     text: json['text']?.toString() ?? '',
     isUser: json['isUser'] == true,
+    isWelcome: json['isWelcome'] == true,
   );
 }
 
@@ -72,9 +82,9 @@ class AskHistoryStore {
   static Future<void> _pendingWrite = Future<void>.value();
 
   static String get currentUserScope => DataScope.sanitizeSegment(
-        WalletCacheService.resolveCurrentUserScope(),
-        fallback: 'guest',
-      );
+    WalletCacheService.resolveCurrentUserScope(),
+    fallback: 'guest',
+  );
 
   static String storageKeyForUser(String userScope) =>
       '$_scopedKeyPrefix${DataScope.sanitizeSegment(userScope, fallback: 'guest')}';

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 
 namespace Mahfazti.Core.DTOs.Ai
 {
@@ -8,6 +9,8 @@ namespace Mahfazti.Core.DTOs.Ai
         public string? ConversationId { get; set; }
         public string Message { get; set; } = string.Empty;
         public string Language { get; set; } = "ar";
+        [StringLength(500)]
+        public string? WelcomeMessage { get; set; }
     }
 
     public class AiChatResponseDto

@@ -105,6 +105,7 @@ class AiFinancialRepository {
     String message, {
     String? conversationId,
     String language = 'ar',
+    String? welcomeMessage,
   }) async {
     if (_useMock) {
       await Future.delayed(const Duration(milliseconds: 600));
@@ -119,6 +120,11 @@ class AiFinancialRepository {
 
     try {
       final body = <String, dynamic>{'message': message, 'language': language};
+      if ((conversationId == null || conversationId.isEmpty) &&
+          welcomeMessage != null &&
+          welcomeMessage.trim().isNotEmpty) {
+        body['welcomeMessage'] = welcomeMessage;
+      }
       if (conversationId != null && conversationId.isNotEmpty) {
         body['conversationId'] = conversationId;
       }

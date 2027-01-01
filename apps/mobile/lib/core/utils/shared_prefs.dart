@@ -81,7 +81,7 @@ class SharedPrefs {
 
   // User Data (stored securely)
   // Ask assistant (custom name)
-  static const String _defaultAssistantName = 'Mahfazti AI';
+  static const String _defaultAssistantName = 'محفوظ';
 
   static String get assistantName {
     final saved = _prefs.getString('ask_assistant_name')?.trim();
